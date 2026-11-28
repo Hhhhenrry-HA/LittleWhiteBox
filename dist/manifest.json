@@ -1,5 +1,5 @@
 {
-  "buildId": "421ce00c77aca94f9b8d",
+  "buildId": "434fe98a9e3abdfa82d0",
   "entries": {
     "apps/assistant": {
       "file": "apps/assistant-DGQZpePt.js",
@@ -36,7 +36,7 @@
       ]
     },
     "apps/story-summary": {
-      "file": "apps/story-summary-DortvzBC.js",
+      "file": "apps/story-summary-DsjNamBo.js",
       "css": [
         "assets/settings-ui-BTCFlfxm.css"
       ]
@@ -208,7 +208,7 @@
         "assets/settings-ui-BTCFlfxm.css"
       ]
     },
-    "apps/story-summary-DortvzBC.js": {
+    "apps/story-summary-DsjNamBo.js": {
       "imports": [
         "shared/relation-graph-B2HrlXG_.js",
         "shared/identifier-BmY7aKNz.js",
