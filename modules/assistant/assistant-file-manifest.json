@@ -1637,7 +1637,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/prompts/system-prompt.js",
       "relativePath": "modules/assistant/app-src/prompts/system-prompt.js",
       "extension": ".js",
-      "sizeBytes": 13188
+      "sizeBytes": 13522
     },
     {
       "source": "littlewhitebox",
@@ -3135,14 +3135,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/skill/references/prompt-organization.md",
       "relativePath": "modules/card-workspace/skill/references/prompt-organization.md",
       "extension": ".md",
-      "sizeBytes": 22708
+      "sizeBytes": 22711
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/skill/references/writing.md",
       "relativePath": "modules/card-workspace/skill/references/writing.md",
       "extension": ".md",
-      "sizeBytes": 7705
+      "sizeBytes": 9570
     },
     {
       "source": "littlewhitebox",

@@ -1,8 +1,8 @@
 {
-  "buildId": "f7c486483e10efd8a523",
+  "buildId": "e65ee531f966a6be7884",
   "entries": {
     "apps/assistant": {
-      "file": "apps/assistant-DG2Atcu2.js",
+      "file": "apps/assistant-CqXfgLlD.js",
       "css": []
     },
     "apps/debug-panel": {
@@ -98,7 +98,7 @@
     }
   },
   "resources": {
-    "apps/assistant-DG2Atcu2.js": {
+    "apps/assistant-CqXfgLlD.js": {
       "imports": [
         "shared/build-assets-CzCSC94G.js",
         "shared/async-errors-C4kfchr9.js",
