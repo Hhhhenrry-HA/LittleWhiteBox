@@ -1,4 +1,4 @@
-import{C as V,D as q,E as _,S as A,T as B,w as C}from"./settings-model-Db4oHhL2.js";import{vt as P,yt as W}from"./draw-common-BaqKgmzJ.js";import{M as $}from"./floor-image-job-jLWsMH1D.js";var v=8,S=8,T=(e,t,n)=>Math.max(t,Math.min(e,n));function F(e=window){const t=e.visualViewport,n=t?.offsetLeft??0,a=t?.offsetTop??0,r=t?.width??e.innerWidth,o=t?.height??e.innerHeight;return{left:n,top:a,width:r,height:o,right:n+r,bottom:a+o}}var ae=`
+import{C as V,D as q,E as _,S as A,T as B,w as C}from"./settings-model-ChbD_kWn.js";import{vt as P,yt as W}from"./draw-common-CYUjU1g8.js";import{M as $}from"./floor-image-job-DV2ZtNtX.js";var v=8,S=8,T=(e,t,n)=>Math.max(t,Math.min(e,n));function F(e=window){const t=e.visualViewport,n=t?.offsetLeft??0,a=t?.offsetTop??0,r=t?.width??e.innerWidth,o=t?.height??e.innerHeight;return{left:n,top:a,width:r,height:o,right:n+r,bottom:a+o}}var ae=`
 .nd-floating-global[data-menu-side].expanded,
 .nd-floating-global[data-menu-side].show-detail { transition: none; }
 .nd-floating-global[data-menu-side] .nd-menu,
