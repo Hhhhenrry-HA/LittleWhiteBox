@@ -3135,14 +3135,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/skill/references/prompt-organization.md",
       "relativePath": "modules/card-workspace/skill/references/prompt-organization.md",
       "extension": ".md",
-      "sizeBytes": 22711
+      "sizeBytes": 22747
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/skill/references/writing.md",
       "relativePath": "modules/card-workspace/skill/references/writing.md",
       "extension": ".md",
-      "sizeBytes": 9570
+      "sizeBytes": 10385
     },
     {
       "source": "littlewhitebox",
