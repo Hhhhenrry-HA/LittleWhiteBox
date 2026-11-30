@@ -7209,7 +7209,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/docs/recall-reuse.md",
       "relativePath": "modules/story-summary/docs/recall-reuse.md",
       "extension": ".md",
-      "sizeBytes": 13966
+      "sizeBytes": 14059
     },
     {
       "source": "littlewhitebox",
@@ -7315,6 +7315,13 @@
       "relativePath": "modules/story-summary/generate/generator.js",
       "extension": ".js",
       "sizeBytes": 14596
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/generate/injection-placement.js",
+      "relativePath": "modules/story-summary/generate/injection-placement.js",
+      "extension": ".js",
+      "sizeBytes": 2082
     },
     {
       "source": "littlewhitebox",
@@ -7804,7 +7811,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/story-summary.js",
       "relativePath": "modules/story-summary/story-summary.js",
       "extension": ".js",
-      "sizeBytes": 239166
+      "sizeBytes": 238965
     },
     {
       "source": "littlewhitebox",
@@ -8189,7 +8196,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/tests/message-visibility.test.js",
       "relativePath": "modules/story-summary/tests/message-visibility.test.js",
       "extension": ".js",
-      "sizeBytes": 8873
+      "sizeBytes": 9009
     },
     {
       "source": "littlewhitebox",
@@ -8365,6 +8372,13 @@
       "relativePath": "modules/story-summary/tests/summary-undo.test.js",
       "extension": ".js",
       "sizeBytes": 9087
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/tests/swipe-injection-depth.test.js",
+      "relativePath": "modules/story-summary/tests/swipe-injection-depth.test.js",
+      "extension": ".js",
+      "sizeBytes": 4212
     },
     {
       "source": "littlewhitebox",

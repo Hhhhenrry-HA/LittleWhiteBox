@@ -1,4 +1,5 @@
 import { handleTextApiRequest } from '../text-api/host.js';
+import { captureMemoryPlacement, createMemoryInjection } from './generate/injection-placement.js';
 // ═══════════════════════════════════════════════════════════════════════════
 // Story Summary - 主入口
 //
@@ -17,6 +18,7 @@ import {
     extension_prompts,
     extension_prompt_types,
     extension_prompt_roles,
+    getExtensionPromptMaxDepth,
     chat_metadata,
 } from "../../../../../../script.js";
 import { EXT_ID, extensionFolderPath } from "../../core/constants.js";
@@ -597,7 +599,6 @@ let backupDeleteUnsupportedReason = '';
 let backupManagerCleanup = null;
 
 const EXT_PROMPT_KEY = "LittleWhiteBox_StorySummary";
-const MIN_INJECTION_DEPTH = 2;
 
 function formatSafeFailure(code, httpStatus = null) {
     const safeCode = String(code || 'unknown').replace(/[^a-z0-9_:-]/gi, '').slice(0, 80) || 'unknown';
@@ -4343,7 +4344,6 @@ async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagn
             diagnostics,
             notice: null,
             chatId: preparedChatId,
-            depth: null,
             role: null,
             boundary: -1,
             reuseTicket,
@@ -4359,10 +4359,6 @@ async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagn
     const { chat, chatId } = context;
     preparedChatId = chatId || null;
     const chatLen = Array.isArray(chat) ? chat.length : 0;
-    // A swipe keeps the answer being replaced at the end of chat, but the host
-    // builds the prompt without it. Counting it would put the memory one floor
-    // earlier than in the request being swiped.
-    const promptChatLen = type === 'swipe' ? chatLen - 1 : chatLen;
     const reuse = recallReuse.prepare(context, type);
     reuseTicket = reuse.ticket;
     if (reuse.memory) {
@@ -4370,7 +4366,6 @@ async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagn
         const { text, boundary, role } = reuse.memory;
         return finish('reused', {
             text, boundary, role,
-            depth: Math.max(MIN_INJECTION_DEPTH, promptChatLen - boundary - 1),
             reuseMemory: reuse.memory,
         });
     }
@@ -4423,13 +4418,6 @@ async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagn
         return finish('no_boundary');
     }
 
-    // 计算深度：倒序插入，从末尾往前数
-    // 最小为 MIN_INJECTION_DEPTH，避免插入太靠近底部
-    const depth = Math.max(MIN_INJECTION_DEPTH, promptChatLen - boundary - 1);
-    if (depth < 0) {
-        return finish('invalid_depth');
-    }
-
     // 构建注入文本
     let text = "";
     let notice = null;
@@ -4459,7 +4447,6 @@ async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagn
     return finish(text.trim() ? 'prepared' : 'empty_prompt', {
         text,
         notice,
-        depth,
         role,
         boundary,
     });
@@ -4469,7 +4456,7 @@ async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagn
  * Publish a prepared result. The generate interceptor is the sole caller, so a
  * prefetched run can never write a Prompt or warning before it is joined.
  */
-async function commitMemoryPrompt(prepared, signal) {
+async function commitMemoryPrompt(prepared, signal, depthAt) {
     // A local edit or a pending save can lag behind this round. Only the owning
     // generation/chat may publish; ordinary maintenance does not revoke it.
     const assertActiveGeneration = () => {
@@ -4503,12 +4490,7 @@ async function commitMemoryPrompt(prepared, signal) {
     const committedPrompt = commitIfSignalActive(signal, () => {
         const hasText = !!String(prepared.text || '').trim();
         if (hasText) {
-            extension_prompts[EXT_PROMPT_KEY] = {
-                value: prepared.text,
-                position: extension_prompt_types.IN_CHAT,
-                depth: prepared.depth,
-                role: prepared.role,
-            };
+            extension_prompts[EXT_PROMPT_KEY] = createMemoryInjection(prepared, extension_prompt_types.IN_CHAT, depthAt);
         }
         const report = prepared.reuseMemory
             ? formatRecallReuseDiagnostics(prepared.diagnostics, prepared.reuseMemory)
@@ -4534,7 +4516,7 @@ async function commitMemoryPrompt(prepared, signal) {
 // generate_interceptor 消费者：宿主在用户消息入楼渲染后、Prompt 组装前 await。
 // 旧实现曾在过早的宿主事件中靠输入框缓存猜测焦点；现在直接读取真实 chat，
 // 普通发送以最后一条用户消息为焦点。
-async function runStorySummaryRecallInterceptor(_interceptorChat, _contextSize, abort, type, runContext) {
+async function runStorySummaryRecallInterceptor(interceptorChat, _contextSize, abort, type, runContext) {
     // quiet 不参与总结，也不触碰前台的记忆位置。
     if (!usesStoryRecall(type)) return;
     // 旧 Prompt 只在宿主真正走到 Prompt 组装前清理；提前召回不碰它。
@@ -4544,7 +4526,9 @@ async function runStorySummaryRecallInterceptor(_interceptorChat, _contextSize, 
         return;
     }
 
-    const { chat, chatId } = getContext();
+    const context = getContext();
+    const { chat, chatId } = context;
+    const depthAt = captureMemoryPlacement(context, interceptorChat, type, getExtensionPromptMaxDepth());
     const normalizedType = type || 'normal';
     const lastMessage = Array.isArray(chat) ? chat.at(-1) : null;
     const focusRef = normalizedType === 'normal' && lastMessage?.is_user === true
@@ -4562,7 +4546,7 @@ async function runStorySummaryRecallInterceptor(_interceptorChat, _contextSize, 
     try {
         const outcome = await runRequiredRecall({
             coordinator: recallPrefetch, run, abort,
-            commit: commitMemoryPrompt,
+            commit: (prepared, signal) => commitMemoryPrompt(prepared, signal, depthAt),
             onProgress: diagnostics => runContext?.reportProgress?.(diagnostics),
             onFailure: async error => {
                 const failure = recallFailureNotice(run.cancelReason, error, run.timeoutMs);
