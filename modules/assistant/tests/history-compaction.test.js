@@ -30,7 +30,7 @@ test('keep the three fitting batches and never round up to take a large fourth b
 });
 
 function harness(respond) {
-    const state = { messages: [message('user', 'historical '.repeat(2000)), ...batch('old-call'), message('assistant', 'previous task finished'),
+    const state = { messages: [{ ...message('user', 'historical '.repeat(2000)), handoff: 'card handoff fixture' }, ...batch('old-call'), message('assistant', 'previous task finished'),
         message('user', '开始写我的卡'), ...batch('latest')],
         compactions: [{ summary: 'original memory' }], contextStats: {} };
     const requests = [], stages = [];
@@ -86,6 +86,8 @@ for (const reason of ['stop', 'tool_calls', undefined]) {
         assert.ok(h.requests.length > 1);
         assert.ok(summarySource(h.requests[0]).includes('original memory'));
         assert.ok(h.requests.some(request => summarySource(request).includes('previous task finished')));
+        // The page handoff stored with an archived user message must survive into the summary.
+        assert.ok(h.requests.some(request => summarySource(request).includes('card handoff fixture')));
         for (let i = 1; i < h.requests.length; i++) assert.ok(summarySource(h.requests[i]).includes('merged memory ' + i));
         assert.deepEqual(messages.map(m => m.role), ['system', 'user', 'assistant', 'tool']);
         assert.equal(messages[1].content, '开始写我的卡');

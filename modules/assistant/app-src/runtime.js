@@ -1,6 +1,6 @@
 import { createModelRequestRetry, isModelRefusal } from './runtime/model-retry.js';
 import { ACTIVITY_COPY } from './ui/activity-copy.js';
-import { createImageMeasurements, createRequestImageProjection, hasImageParts, hasImageToolMessages } from './runtime/request-images.js';
+import { createEncodedCopyCache, createImageMeasurements, createRequestImageProjection, hasImageParts, hasImageToolMessages } from './runtime/request-images.js';
 import { readWorkspaceImageById } from '../shared/workspace-images.js';
 import { createDelegateDrawingResults } from '../../draw/assistant/delegate-results.js';
 import { currentHistorySummary, compactionPosition } from './state/compaction-history.js';
@@ -9,7 +9,9 @@ import { analyzeJavaScriptApiRequest } from '../runtime-src/jsapi-runtime.js';
 import { JSAPI_CANCEL_NOTICE } from '../shared/jsapi-contract.js';
 import { withAssistantJsApiManifest } from '../shared/extension-jsapi-manifest.ts';
 import { createDelegateRunner } from '../../agent-core/runtime/delegate-runner.js';
+import { parseToolCallArguments } from '../../agent-core/runtime/tool-arguments.js';
 import { agentErrorGuidance } from '../../agent-core/runtime/error-guidance.js';
+import { readPromptCacheUsage } from '../../agent-core/runtime/prompt-cache-usage.js';
 import { runWebSearchTool, runWebFetchTool } from '../../agent-core/web/tools.js';
 import { isWebTool } from './tooling.js';
 import { createWebResults } from '../../agent-core/runtime/web-results.js';
@@ -80,7 +82,6 @@ export function createAssistantRuntime(deps) {
         showToast,
         post,
         createRequestId,
-        safeJsonParse,
         describeError,
         formatToolResultDisplay,
         buildTextWithAttachmentSummary,
@@ -99,7 +100,6 @@ export function createAssistantRuntime(deps) {
         getDelegateProviderConfig,
         getSystemPrompt,
         isImageInputEnabled,
-        getEphemeralUserContextText,
         SYSTEM_PROMPT,
         HISTORY_SUMMARY_PREFIX,
         MAX_CONTEXT_TOKENS,
@@ -159,15 +159,21 @@ export function createAssistantRuntime(deps) {
     }
     const bindImages = role => deps.bindImageInput?.({ role }) ?? { enabled: () => imageInputEnabled(role) };
     const imageMeasurements = createImageMeasurements();
+    const encodedImageCopies = createEncodedCopyCache();
     const meterImages = createRequestImageProjection({ measurements: imageMeasurements });
     const mainProvider = () => state.activeRun?.providerConfig ?? getActiveProviderConfig();
 
     // One run-level cache serves both roles; each role projects only when its own preset accepts images.
     function runImageProjection(run) {
-        return run.imageProjection ??= createRequestImageProjection({ readBlob: readWorkspaceImageById, measurements: imageMeasurements });
+        return run.imageProjection ??= createRequestImageProjection({ readBlob: readWorkspaceImageById, measurements: imageMeasurements,
+            copies: encodedImageCopies });
     }
 
+    // One in-memory Anthropic breakpoint for the main conversation, shared across runs.
+    let anthropicPromptCache = {};
+
     function resetCompactionState() {
+        anthropicPromptCache = {};
         state.compactions = [];
         state.compactionPending = false;
         state.archivedSkillIds = [];
@@ -175,23 +181,6 @@ export function createAssistantRuntime(deps) {
             usedTokens: 0,
             budgetTokens: MAX_CONTEXT_TOKENS,
             summaryActive: false,
-        };
-    }
-
-    function buildHistorySummarySystemMessage(summary = currentHistorySummary(state)) {
-        if (!summary) return null;
-        return {
-            role: 'system',
-            content: `${HISTORY_SUMMARY_PREFIX}\n${summary}`,
-        };
-    }
-
-    function buildRepeatedToolErrorSystemMessage() {
-        const hint = state.activeRun?.lightBrakeMessage;
-        if (!hint) return null;
-        return {
-            role: 'system',
-            content: hint,
         };
     }
 
@@ -250,7 +239,7 @@ export function createAssistantRuntime(deps) {
 
     function pushMessage(message) {
         appendMessage(message);
-        persistSession();
+        return persistSession();
     }
 
     const {
@@ -309,37 +298,26 @@ export function createAssistantRuntime(deps) {
         render();
     }
 
+    // Request layout and its cache rules: ARCHITECTURE.md, "请求前缀与缓存".
     function toProviderMessages(baseMessages = state.messages, options = {}) {
         const imageInput = options.imageInput ?? imageInputEnabled('main');
         const systemPrompt = [options.delivery?.systemPrefix, resolveSystemPrompt({ imageInput })].filter(Boolean).join('\n\n');
         const messages = [{ role: 'system', content: systemPrompt }];
-        const summaryMessage = buildHistorySummarySystemMessage(options.historySummary);
-        const lightBrakeMessage = buildRepeatedToolErrorSystemMessage();
-        const finalAnswerReminder = String(options.finalAnswerReminderText || '').trim();
-        if (summaryMessage) messages.push(summaryMessage);
-        if (lightBrakeMessage) messages.push(lightBrakeMessage);
-        if (finalAnswerReminder) {
-            messages.push({
-                role: 'system',
-                content: finalAnswerReminder,
-            });
-        }
-        const latestUserMessage = getLatestUserMessage(baseMessages);
-        const ephemeralUserContextText = Object.prototype.hasOwnProperty.call(options, 'userContextSnapshotText')
-            ? String(options.userContextSnapshotText || '').trim()
-            : (
-                typeof getEphemeralUserContextText === 'function'
-                    ? String(getEphemeralUserContextText() || '').trim()
-                    : ''
-            );
         if (options.delivery) messages.push({ role: 'system', content: options.delivery.instructions });
-        messages.push(...buildProviderMessagesFromHistory(baseMessages, {
-            includeMessage: (message) => !message?.approvalRequest,
+        const summary = options.historySummary ?? currentHistorySummary(state);
+        const summaryText = summary ? `${HISTORY_SUMMARY_PREFIX}\n${summary}` : '';
+        const history = baseMessages.filter(message => !message?.approvalRequest);
+        // The summary opens the conversation: inside its first user message, or alone when history starts elsewhere.
+        const summaryCarrier = summaryText && history[0]?.role === 'user' ? history[0] : null;
+        if (summaryText && !summaryCarrier) messages.push({ role: 'user', content: summaryText });
+        messages.push(...buildProviderMessagesFromHistory(history, {
             buildUserContent: (message) => buildUserContentParts({
                 ...message,
-                contextPrefix: message === latestUserMessage ? ephemeralUserContextText : '',
+                content: [message === summaryCarrier ? summaryText : '', message.handoff, message.content].filter(Boolean).join('\n\n'),
             }, { imageInput }),
         }));
+        const finalAnswerReminder = String(options.finalAnswerReminderText || '').trim();
+        if (finalAnswerReminder) messages.push({ role: 'user', content: finalAnswerReminder });
         if (imageInput && options.estimateImages) {
             const available = new Set((state.localSources ?? []).flatMap(source => source.files?.filter(file => file.kind === 'image').map(file => file.blobId) ?? []));
             return meterImages.project(messages, { estimate: true, available });
@@ -478,16 +456,20 @@ export function createAssistantRuntime(deps) {
             async prepareRequest(task, messages, run, { imageInput }) {
                 if (!imageInput || (!task.messages && !hasImageParts(messages) && !hasImageToolMessages(messages))) return task;
                 const projection = runImageProjection(run);
-                const replay = task.messages || (task.finalAnswerReminderText ? [...messages, { role: 'system', content: task.finalAnswerReminderText }] : messages);
-                await projection.load(replay, run.controller.signal, policy.enabled);
-                if (imageInput !== policy.enabled()) return null;
-                const request = { ...task, messages: projection.project(replay) };
-                delete request.toolResponses;
-                delete request.finalAnswerReminderText;
-                return request;
+                const replay = task.messages || (task.finalAnswerReminderText ? [...messages, { role: 'user', content: task.finalAnswerReminderText }] : messages);
+                try {
+                    await projection.load(replay, run.controller.signal, policy.enabled);
+                    if (imageInput !== policy.enabled()) return null;
+                    const request = { ...task, messages: projection.project(replay) };
+                    delete request.toolResponses;
+                    delete request.finalAnswerReminderText;
+                    if (hasImageParts(request.messages)) request.retainSession = false;
+                    return request;
+                } finally {
+                    projection.release();
+                }
             },
             resolveToolDefinitions: ({ messages, imageInput } = {}) => resolveToolDefinitions({ role: 'delegate', messages, imageInput }),
-            safeJsonParse,
             isAbortError,
             TOOL_NAMES,
             executeToolCall: async (toolCall, parsedArguments, run, context = {}) => {
@@ -681,7 +663,8 @@ export function createAssistantRuntime(deps) {
                     const slashExecutionError = toolResult?.execution && typeof toolResult.execution === 'object'
                         ? String(toolResult.execution.errorMessage || toolResult.execution.abortReason || '').trim()
                         : '';
-                    recordToolErrorForLightBrake(run, toolCall.name, slashExecutionError || toolResult.error || 'tool_failed');
+                    const reminder = recordToolErrorForLightBrake(run, toolCall.name, slashExecutionError || toolResult.error || 'tool_failed');
+                    if (reminder) toolResult = { ...toolResult, reminder };
                 } else {
                     resetToolErrorLightBrake(run);
                 }
@@ -692,10 +675,8 @@ export function createAssistantRuntime(deps) {
                 throw error;
             }
             const failure = buildToolFailureResult(toolCall.name, parsedArguments, error);
-            if (trackToolErrors) {
-                recordToolErrorForLightBrake(run, toolCall.name, failure.error);
-            }
-            return failure;
+            const reminder = trackToolErrors && recordToolErrorForLightBrake(run, toolCall.name, failure.error);
+            return reminder ? { ...failure, reminder } : failure;
         }
     }
 
@@ -730,6 +711,8 @@ export function createAssistantRuntime(deps) {
         const webResults = createWebResults(createRequestId);
         run.imagePolicy = bindImages('main');
         const providerConfig = run.providerConfig = getActiveProviderConfig();
+        const nativeAnthropic = providerConfig.provider === 'anthropic';
+        if (!nativeAnthropic) anthropicPromptCache = {};
         const adapter = createAdapter(providerConfig);
         const retry = createRequestRetry();
         const delivery = createResponseDelivery(run.deliverySettings, providerConfig);
@@ -741,10 +724,7 @@ export function createAssistantRuntime(deps) {
         let finalAnswerReminderSent = false;
         let previousRequestSignature = '';
         let lastRequestCompactions;
-        const providerMessageOptions = {
-            userContextSnapshotText: String(run?.userContextSnapshotText || '').trim(),
-            finalAnswerReminderText: '',
-        };
+        const providerMessageOptions = { finalAnswerReminderText: '' };
 
         await maybeAutoReadSlashSkill(run);
 
@@ -783,7 +763,7 @@ export function createAssistantRuntime(deps) {
             run.requestContext = options;
             const { requestTools } = options;
             const allowedToolNames = new Set(requestTools.map(definition => definition.function.name));
-            const requestSignature = JSON.stringify({ tools: [...allowedToolNames].sort(), imageInput: options.imageInput });
+            let requestSignature = '';
             let result;
             try {
                 const requestTask = {
@@ -792,23 +772,32 @@ export function createAssistantRuntime(deps) {
                     temperature: providerConfig.temperature,
                     maxTokens: providerConfig.maxTokens,
                     reasoning: providerConfig.reasoning,
+                    ...(nativeAnthropic ? { anthropicPromptCache } : {}),
                     signal: run.controller.signal,
                     onStreamProgress: handleStreamProgress,
                 };
 
                 const imageInput = options.imageInput;
-                if (imageInput) {
-                    await runImageProjection(run).load(toProviderMessages(getActiveContextMessages(), { ...options, projectImages: false }),
-                        run.controller.signal, run.imagePolicy.enabled);
-                    if (!run.imagePolicy.enabled()) continue;
+                const projection = imageInput ? runImageProjection(run) : null;
+                let budgetMessages;
+                try {
+                    if (projection) {
+                        await projection.load(toProviderMessages(getActiveContextMessages(), { ...options, projectImages: false }),
+                            run.controller.signal, run.imagePolicy.enabled);
+                        if (!run.imagePolicy.enabled()) continue;
+                    }
+                    budgetMessages = await ensureContextBudget(adapter, run.controller.signal, options);
+                } finally {
+                    projection?.release();
                 }
-                const budgetMessages = await ensureContextBudget(adapter, run.controller.signal, options);
                 run.controller.signal.throwIfAborted();
                 // Compaction and persistence can await while the user changes the preset.
                 // Rebuild the request before dispatch so its tools and images use the current setting.
                 if (imageInput !== run.imagePolicy.enabled()) continue;
                 // Use the budgeted prompt so adapters merge it with history only once.
                 requestTask.systemPrompt = budgetMessages[0].content;
+                // Provider sessions retain their initial system prompt and tools; a changed identity or permission must replay.
+                requestSignature = JSON.stringify({ systemPrompt: requestTask.systemPrompt, tools: [...allowedToolNames].sort(), imageInput });
                 // Provider sessions retain their initial tools, so both history and tools must still match.
                 // Projected images live only in full replays, so they cannot ride on a session continuation.
                 // Compare with the last main dispatch: a discarded preparation may already have compacted.
@@ -841,9 +830,21 @@ export function createAssistantRuntime(deps) {
                 });
                 // A failure of this exact request may come from a model that cannot read images.
                 run.requestHadImages = hasImageParts(requestTask.messages);
+                // A request carrying images is never continued as a session, so the
+                // provider need not retain its image bytes until the next request.
+                if (run.requestHadImages) requestTask.retainSession = false;
+                // The adapter may await before dispatch; it must not send a request built for an old image setting.
+                requestTask.isCurrent = () => imageInput === run.imagePolicy.enabled();
                 try {
                     result = await adapter.chat(requestTask, retry.transport);
                 } catch (error) {
+                    if (error?.code === 'AGENT_REQUEST_STALE') {
+                        streamActive = false;
+                        run.requestHadImages = false;
+                        dropStreamingAssistantMessage(streamingAssistantMessage);
+                        previousRequestSignature = '';
+                        continue;
+                    }
                     streamActive = false;
                     // Refusal prose is not a usable answer, including the final exhausted attempt.
                     if (isModelRefusal(error)) {
@@ -866,10 +867,12 @@ export function createAssistantRuntime(deps) {
                 run.requestHadImages = false;
                 previousRequestSignature = requestSignature;
                 lastRequestCompactions = requestCompactions;
+                const promptCache = readPromptCacheUsage(result?.usage);
                 console.info('[Assistant][ModelRequest] round:result', {
                     round: rounds,
                     provider: String(providerConfig?.provider || ''),
                     finishReason: String(result?.finishReason || ''),
+                    ...(promptCache ? { promptCache } : {}),
                     textLength: typeof result?.text === 'string' ? result.text.length : 0,
                     toolCallCount: Array.isArray(result?.toolCalls) ? result.toolCalls.length : 0,
                     hasProviderPayload: !!(result?.providerPayload && typeof result.providerPayload === 'object'),
@@ -922,13 +925,15 @@ export function createAssistantRuntime(deps) {
                     if (run.controller.signal.aborted) {
                         throw new Error('assistant_aborted');
                     }
-                    const parsedArguments = safeJsonParse(toolCall.arguments, {});
+                    const { args: parsedArguments, failure } = parseToolCallArguments(toolCall);
                     state.progressLabel = '工具中';
                     advanceToolActivity(toolCall, run, 'preparing');
                     // Only the adapter knows how this batch arrived; call arguments and replay payloads cannot prove provenance.
-                    const toolResult = await executeAssistantToolCall(toolCall, parsedArguments, run, {
-                        webResults, allowedToolNames, delivery, toolCallsAreNative: result.toolCallsAreNative === true,
-                    });
+                    const reminder = failure && recordToolErrorForLightBrake(run, toolCall.name, failure.error);
+                    const toolResult = failure ? { ...failure, ...(reminder ? { reminder } : {}) }
+                        : await executeAssistantToolCall(toolCall, parsedArguments, run, {
+                            webResults, allowedToolNames, delivery, toolCallsAreNative: result.toolCallsAreNative === true,
+                        });
                     if (toolCall.name === TOOL_DELIVER && toolResult?.ok === true) delivered = true;
                     pushMessage(buildToolResultMessage({
                         toolCallId: toolCall.id,

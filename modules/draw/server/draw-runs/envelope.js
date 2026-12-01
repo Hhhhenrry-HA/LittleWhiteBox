@@ -306,7 +306,7 @@ function validateGenerationRecipe(provider, value, imageCount) {
         recipe = assertExactKeys(value, [
             'apiBaseUrl', 'apiKey', 'insecureTLS', 'timeout', 'requestDelay', 'overrideSize',
             'baseHref', 'resolveForBackend', 'params', 'positivePrefix', 'negativePrefix',
-            'knownCharacters', 'autoLearnEnabled', 'autoLearnMode', 'seeds', 'vibeReferences', 'presetId',
+            'knownCharacters', 'autoLearnEnabled', 'autoLearnMode', 'seeds', 'vibeReferences', 'presetId', 'preferCharacterReference',
         ], path, [
             'apiBaseUrl', 'apiKey', 'insecureTLS', 'timeout', 'requestDelay', 'overrideSize',
             'resolveForBackend', 'params', 'positivePrefix', 'negativePrefix', 'knownCharacters',

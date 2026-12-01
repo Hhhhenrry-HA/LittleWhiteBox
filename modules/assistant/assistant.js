@@ -98,6 +98,7 @@ const CONFIG_SAVE_ERROR = 'xb-assistant:config-save-error';
 const SKILLS_UPDATED = 'xb-assistant:skills-updated';
 const LOCAL_SOURCES_UPDATED = WORKSPACE_MESSAGE_TYPES.UPDATED;
 const EDITOR_CONTEXT_UPDATED = 'xb-assistant:editor-context';
+const HANDOFF_STORED = 'xb-assistant:handoff-stored';
 const WORKSPACE_PREFIX = 'LittleWhiteBox_Assistant_';
 const DEFAULT_WORKSPACE_FILE = `${WORKSPACE_PREFIX}Worklog.md`;
 const DEFAULT_IDENTITY_FILE = `${WORKSPACE_PREFIX}Identity.md`;
@@ -132,6 +133,7 @@ let settingsCache = null;
 let settingsLoaded = false;
 let localSourcesCache = [];
 let editorContextCache = null;
+let editorContextSequence = 0;
 let pendingCardReload = null;
 const assistantPermission = createAssistantPermissionPreference(AssistantPermissionStorage, () => AssistantStorage.getStrict(SHARED_AGENT_SETTINGS_KEY));
 let localSourcesToolRuntime = null;
@@ -150,11 +152,12 @@ function summarizeLocalSourcesForDebug(localSources) {
     };
 }
 
+// Selected code is whitespace-sensitive: blank input is dropped, other text stays verbatim.
 function trimEditorContextText(text = '', limit = 1200) {
-    const normalized = String(text || '').trim();
-    if (!normalized) return '';
-    if (normalized.length <= limit) return normalized;
-    return `${normalized.slice(0, limit)}...`;
+    const value = String(text || '');
+    if (!value.trim()) return '';
+    if (value.length <= limit) return value;
+    return `${value.slice(0, limit)}...`;
 }
 
 function normalizeEditorContextPayload(payload = null) {
@@ -180,9 +183,11 @@ function normalizeEditorContextPayload(payload = null) {
     };
 }
 
+// The handoff stays here until the assistant reports it stored in a sent user message,
+// so closing the window before sending keeps it, and a stored one is never sent again.
 function postEditorContextToIframe() {
     const iframe = getAssistantHostWindow().getIframe();
-    if (!iframe) return false;
+    if (!assistantFrameReady || !iframe) return false;
     postToIframe(iframe, {
         type: EDITOR_CONTEXT_UPDATED,
         payload: editorContextCache,
@@ -191,7 +196,8 @@ function postEditorContextToIframe() {
 }
 
 function setAssistantEditorContext(payload = null) {
-    editorContextCache = normalizeEditorContextPayload(payload);
+    const context = normalizeEditorContextPayload(payload);
+    editorContextCache = context && { ...context, id: ++editorContextSequence };
     postEditorContextToIframe();
     return editorContextCache;
 }
@@ -3225,16 +3231,17 @@ function getAssistantHostWindow() {
             overlayId: OVERLAY_ID,
             minimizedStyleId: MINIMIZED_STYLE_ID,
             htmlPath: HTML_PATH,
-            onCloseRequest: () => closeAssistant(),
+            onCloseRequest: requestAssistantClose,
         });
     }
     return hostWindow;
 }
 
+// The draft stays here until a window reports taking it; a closing window defers it,
+// so the draft reaches the next window instead of being discarded with the old one.
 function revealDraftMessage() {
     if (!pendingDraftMessage || !assistantFrameReady) return;
     postToIframe(getAssistantHostWindow().getIframe(), { type: 'xb-assistant:compose', payload: { text: pendingDraftMessage } });
-    pendingDraftMessage = '';
 }
 
 export async function syncAssistantWorkspaceDirectory(fromPath, toPath) {
@@ -3340,13 +3347,18 @@ function openAssistantSettings() {
     }
 }
 
+function requestAssistantClose() {
+    const iframe = getAssistantHostWindow().getIframe();
+    if (assistantFrameReady && postToIframe(iframe, { type: 'xb-assistant:prepare-close' })) return;
+    closeAssistant();
+}
+
 function closeAssistant() {
     window.removeEventListener('message', handleIframeMessageEvent);
     getAssistantHostWindow().close();
     getLocalSourcesToolRuntime().clearLocalSources();
     assistantFrameReady = false;
     pendingOpenSettingsReveal = false;
-    pendingDraftMessage = '';
     pendingCardReload = null;
 }
 
@@ -3369,6 +3381,7 @@ async function reloadCardFromComposer(iframe, args, requestId, options) {
     const workspace = getLocalSourcesToolRuntime();
     await workspace.hydrateLocalSources(localSources);
     onLocalSourcesUpdated(localSources, workspace.getWorkspaceState());
+    // A handoff about the previous card no longer describes this workspace.
     if (editorContextCache?.source === 'card-files') clearAssistantEditorContext();
     return card;
 }
@@ -3396,6 +3409,12 @@ async function handleIframeMessage(event) {
         }
         case 'xb-assistant:close':
             closeAssistant();
+            break;
+        case HANDOFF_STORED:
+            if (editorContextCache && editorContextCache.id === payload?.id) editorContextCache = null;
+            break;
+        case 'xb-assistant:compose-taken':
+            if (pendingDraftMessage === payload?.text) pendingDraftMessage = '';
             break;
         case 'xb-assistant:minimize':
             getAssistantHostWindow().minimize();
@@ -3612,7 +3631,7 @@ export async function initAssistant() {
     window.xiaobaixAssistant = {
         open: openAssistant,
         openSettings: openAssistantSettings,
-        closeSettings: closeAssistant,
+        closeSettings: requestAssistantClose,
         getSettings: () => ({ ...getAssistantSettings() }),
         refreshConfig: () => {
             settingsLoaded = false;

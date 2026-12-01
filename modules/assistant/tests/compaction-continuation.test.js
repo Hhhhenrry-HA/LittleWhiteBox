@@ -81,8 +81,13 @@ for (const { sessions, skip, changeImageInput } of [{sessions: false}, {sessions
         assert.ok(main[1].messages.some(m => m.tool_calls?.some(c => c.function.arguments.includes('END-OF-WRITE'))));
         assert.ok(main[2].toolResponses, 'incremental requests resume on the rebuilt main session');
     } else {
-        assert.ok(main[1].messages.some(m => typeof m.content === 'string' && m.content.includes(state.compactions[0].summary)));
-        if (!changeImageInput) assert.equal(main[1].messages.at(-1).content, user);
+        // The summary opens the retained history (cache-stable position), carried by the pinned user turn.
+        const firstUser = main[1].messages.find(m => m.role === 'user');
+        const text = m => typeof m.content === 'string' ? m.content : m.content[0].text;
+        assert.ok(text(firstUser).includes(state.compactions[0].summary));
+        assert.ok(text(firstUser).endsWith(user));
+        assert.equal(main[1].messages.filter(m => m.role === 'system').every(m => !m.content.includes(state.compactions[0].summary)), true);
+        if (!changeImageInput) assert.equal(main[1].messages.at(-1), firstUser);
     }
     assert.equal(main[1].toolResponses, undefined, 'Do not continue the stale provider session');
     assert.deepEqual(state.messages.filter(m => m.role === 'user').map(m => m.content), [user]);

@@ -7,9 +7,9 @@ import { createChatUi } from '../app-src/ui/chat-ui.js';
 const image = { kind: 'image', name: 'portrait.png', type: 'image/png', size: 7, dataUrl: 'data:image/png;base64,Zml4dHVyZQ==' };
 const acceptedImageMimeTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 
-test('disabled uploads retain user text, context and filenames without modifying the original attachments', () => {
+test('disabled uploads retain user text and filenames without modifying the original attachments', () => {
     const manager = createAttachmentsManager({ acceptedImageMimeTypes });
-    const message = { content: 'Check this portrait.', contextPrefix: 'Selected text.', attachments: [image] };
+    const message = { content: 'Check this portrait.', attachments: [image] };
     const original = structuredClone(message);
     const enabled = manager.buildUserContentParts(message);
     const disabled = manager.buildUserContentParts(message, { imageInput: false });

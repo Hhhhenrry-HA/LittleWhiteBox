@@ -76,11 +76,12 @@ async function checkInBrowser() {
 
     for (const type of ['image/png', 'image/jpeg', 'image/webp']) {
         const small = await makeImage(12, 8, type);
-        await sameBlob(await fromUrl((await encodeModelImage(small)).url), small);
+        if (type === 'image/jpeg') await sameBlob(await fromUrl((await encodeModelImage(small)).url), small);
+        else await inspect(`small ${type}`, await encodeModelImage(small), 'image/jpeg', 12, 8);
         const portrait = type === 'image/webp';
         const source = await makeImage(portrait ? 1000 : 2000, portrait ? 2000 : 1000, type);
         const original = new Blob([await source.arrayBuffer()], { type });
-        await inspect(type, await encodeModelImage(source), type === 'image/jpeg' ? type : 'image/png',
+        await inspect(type, await encodeModelImage(source), 'image/jpeg',
             portrait ? 784 : 1568, portrait ? 1568 : 784, ([r, g, b, a]) => r > 220 && g < 75 && b < 50 && a === 255);
         await sameBlob(source, original);
         const bitmap = await createImageBitmap(source);
@@ -91,12 +92,12 @@ async function checkInBrowser() {
     // A 2×1 GIF with a red first frame and a blue second frame.
     const gif = await fromUrl('data:image/gif;base64,R0lGODlhAgABAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAgABAAAIBQABAAgIACH5BAEKAAEALAAAAAACAAEAgQAA/wAAAAAAAAAAAAgFAAEACAgAOw==');
     const gifBefore = new Blob([await gif.arrayBuffer()], { type: gif.type });
-    await inspect('GIF first frame', await encodeModelImage(gif), 'image/png', 2, 1,
-        ([r, g, b, a]) => r === 255 && g === 0 && b === 0 && a === 255);
+    await inspect('GIF first frame', await encodeModelImage(gif), 'image/jpeg', 2, 1,
+        ([r, g, b, a]) => r > 220 && g < 60 && b < 60 && a === 255);
     await sameBlob(gif, gifBefore);
 
     // Deterministic RGB noise makes PNG larger than the cap without exceeding the dimension limit.
-    // Leave the first rows transparent to check the JPEG fallback's white background.
+    // Leave the first rows transparent to check the JPEG copy's white background.
     const canvas = new OffscreenCanvas(1200, 1200);
     const ctx = canvas.getContext('2d');
     const noisy = ctx.createImageData(canvas.width, canvas.height);

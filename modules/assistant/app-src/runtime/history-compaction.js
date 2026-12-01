@@ -82,7 +82,9 @@ export function createHistoryCompactionController(deps) {
             const toolLines = message.toolCalls.map((toolCall) => `工具: ${toolCall.name} ${toolCall.arguments || '{}'}`.trim());
             return normalizeSummarySourceText([message.content || '', ...toolLines].filter(Boolean).join('\n'));
         }
-        return normalizeSummarySourceText(buildTextWithAttachmentSummary(message.content || '', message.attachments));
+        // The page handoff is part of what the user sent; keep it in the summary source.
+        const text = [message.handoff, message.content].filter(Boolean).join('\n\n');
+        return normalizeSummarySourceText(buildTextWithAttachmentSummary(text, message.attachments));
     }
 
     function messageLabel(message) {

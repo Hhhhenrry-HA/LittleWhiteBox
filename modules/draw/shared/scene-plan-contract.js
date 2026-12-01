@@ -280,6 +280,7 @@ function normalizeCharacter(value, path, presentCharacters, centerMode, resolved
     resolvedForms.push(known ? {
         name: known.name, type: known.type, appearance: known.appearance,
         danbooruTag: known.danbooruTag, negativeTags: known.negativeTags,
+        ...(known.libraryCharacterId ? { libraryCharacterId: known.libraryCharacterId } : {}),
     } : null);
 
     return {

@@ -27,7 +27,7 @@ function published({ chat, included, type, api = 'openai', prefill = false, tool
         isToolCallingSupported: () => tools };
     const projected = included.map((floor, index) => ({ ...chat[floor], floor, index }));
     if (type === 'swipe') projected.pop();
-    const depthAt = captureMemoryPlacement(context, projected, type, max);
+    const depthAt = captureMemoryPlacement(context, projected, type, max, { floorOf: message => message.floor });
     return prepare(chat, reused)(type).then(result => ({
         projected, memory: createMemoryInjection(result, 1, depthAt),
     }));
@@ -72,4 +72,30 @@ test('short history retains the two-message gap; a deep boundary still injects a
     const capped = await published({ chat, included: [0, 1, 2, 3, 4, 5, 6, 7], type: 'normal', max: 3 });
     assert.equal(short.memory.depth, 2);
     assert.equal(capped.memory.depth, 3);
+});
+
+// Acceptance: host assembly must retain the summary boundary across visibility
+// changes and interceptor edits. Wrong placement silently changes model context.
+test('a hide after the host copied its messages cannot change this request boundary', () => {
+    const chat = Array.from({ length: 12 }, (_, floor) => ({ mes: 'same', floor }));
+    const projected = chat.map((message, index) => ({ ...message, index }));
+    chat[2].is_system = true;
+    const context = { chat, mainApi: 'openai', chatCompletionSettings: {}, isToolCallingSupported: () => false };
+    const placement = captureMemoryPlacement(context, projected, 'normal', 10000, { floorOf: message => message.floor });
+    const memory = createMemoryInjection({ boundary: 5, text: 'memory', role: 0 }, 1, placement);
+    assert.equal(projected.at(-memory.depth - 1).floor, 5);
+});
+
+test('temporary interceptor messages count by position, including equal-length replacements', () => {
+    for (const replacement of [false, true]) {
+        const chat = Array.from({ length: 12 }, (_, floor) => ({ mes: 'same', floor }));
+        const projected = chat.map((message, index) => ({ ...message, index }));
+        const context = { chat, mainApi: 'openai', chatCompletionSettings: {}, isToolCallingSupported: () => false };
+        const placement = captureMemoryPlacement(context, projected, 'normal', 10000, { floorOf: message => message.floor });
+        const memory = createMemoryInjection({ boundary: 5, text: 'memory', role: 0 }, 1, placement);
+        assert.equal(memory.depth, 6); // Another extension may inspect it first.
+        if (replacement) projected.splice(1, 1);
+        projected.splice(8, 0, { mes: 'temporary' });
+        assert.equal(projected.at(-memory.depth - 1).floor, 5);
+    }
 });

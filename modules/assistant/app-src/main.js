@@ -10,15 +10,16 @@ import { createDrawingRecovery } from '../../draw/assistant/recovery.js';
 import { createAssistantRuntime } from './runtime.js';
 import { isModelRefusal } from './runtime/model-retry.js';
 import { settleAssistantRunFailure } from './runtime/run-failure.js';
-import { buildCurrentPlansContextText } from '../../agent-core/current-plans.js';
 import { mergeThoughtBlocks } from '../../agent-core/runtime/protocol.js';
 import { copyText } from '../../agent-core/ui/message-markdown.js';
 import { resetMessageWindow } from '../../agent-core/ui/message-windowing.js';
 import {
     createAgentAdapter,
 } from '../../agent-core/provider-config.js';
-import { buildWorkspaceUserContextTextForState } from './context/current-context.js';
-import { readableCardWorkspacePath, storedCardWorkspacePath } from '../../card-workspace/paths.js';
+import { storedCardWorkspacePath } from '../../card-workspace/paths.js';
+import { captureHandoff, commitUserTurn } from './context/handoff.js';
+import { appendHostDraft, createSendWorkflow } from './runtime/send-workflow.js';
+import { clearWorkspaceSelection, reconcileWorkspaceSelection, updateSelectionFromDom, updateSelectionFromEditor } from './context/workspace-selection.js';
 import { INVALID_LOOKUP_SCOPE, describeInvalidLookupScope } from '../shared/lookup-scope.js';
 import { normalizeMemoryFiles } from './memory/memory-files.js';
 import {
@@ -75,8 +76,6 @@ import {
     WORKSPACE_KERNEL_VERSION,
     WORKSPACE_MESSAGE_TYPES,
 } from '../shared/workspace-protocol.js';
-import { createPlanLedger } from '../../agent-core/plan-ledger.js';
-import { plansTable as assistantPlansTable } from './state/session-db.js';
 import { observeBackgroundTask } from '../../../shared/common/async-errors.js';
 
 
@@ -94,7 +93,6 @@ const TOAST_DURATION_MAX_MS = 4200;
 const CONFIG_SAVE_TIMEOUT_MS = 5000;
 const CONFIG_SAVE_RESULT_MS = 1800;
 const CONTEXT_STATS_RENDER_THROTTLE_MS = 600;
-const currentPlanContextLedger = createPlanLedger({ plansTable: assistantPlansTable });
 const state = {
     config: null,
     configLoadError: '',
@@ -130,14 +128,8 @@ const state = {
         detail: '',
         percent: 0,
     },
-    workspaceSelectionContext: {
-        filePath: '',
-        viewerMode: '',
-        lineStart: '',
-        lineEnd: '',
-        text: '',
-    },
-    externalEditorContext: null,
+    pendingHandoff: null,
+    workspaceSelectionContext: null,
     modelOptionsByProvider: {},
     pullStateByProvider: {},
     draftAttachments: [],
@@ -233,14 +225,6 @@ function resolveHostRequest(payload = {}) {
     }
 }
 
-function safeJsonParse(text, fallback = {}) {
-    try {
-        return JSON.parse(text || '{}');
-    } catch {
-        return fallback;
-    }
-}
-
 function getWorkspaceRuntimeMeta(runtime = state.runtime) {
     const workspace = runtime?.workspace && typeof runtime.workspace === 'object'
         ? runtime.workspace
@@ -313,14 +297,32 @@ function restoreSession() {
     return sessionStore?.restoreSession();
 }
 
+const deferredHostDrafts = [];
+
+function takeHostDraft(text) {
+    const input = document.querySelector('#xb-assistant-input');
+    if (appendHostDraft(input, text)) {
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+        input.scrollTop = input.scrollHeight;
+    }
+    post('xb-assistant:compose-taken', { text });
+}
+
 async function closeAssistantAfterWorkspaceFlush() {
-    return closeAssistantWorkspace({
+    const closed = await sendWorkflow.closeWith(() => closeAssistantWorkspace({
         state, cancelRun: () => cancelActiveRun(''),
+        waitForPendingSend: sendWorkflow.waitForPendingSend,
         flushEditorChanges: flushPendingWorkspaceChanges,
+        // The handoff notice is posted before this same-origin host round trip, so
+        // its matching-ID handler runs before we can post close and detach the iframe.
         flushHostWrites: () => requestHost(WORKSPACE_MESSAGE_TYPES.FLUSH),
         workspaceStore, hasPendingChanges: hasPendingWorkspaceChanges,
         close: () => post('xb-assistant:close'), render, showToast, describeError,
-    });
+    }));
+    if (!closed) for (const text of deferredHostDrafts.splice(0)) takeHostDraft(text);
+    return closed;
 }
 
 function getWorkspaceContainers(root) {
@@ -341,8 +343,11 @@ function renderWorkspaceOnly() {
     applyWorkspaceLayout(root, state);
     renderWorkspacePanel(getWorkspaceContainers(root), {
         disabled: state.isBusy || state.isClosingAssistant,
-        onEditorSelectionChange: handleWorkspaceEditorSelectionChange,
     });
+}
+
+function handleWorkspaceEditorSelectionChange(payload) {
+    updateSelectionFromEditor(state, payload);
 }
 
 function normalizeSkillFiles(skillFiles = []) {
@@ -394,7 +399,9 @@ function ensureSkillSelection(options = {}) {
     const shouldFallbackToFirst = options.fallbackToFirst !== false;
     state.skillFiles = normalizedSkillFiles;
     const selectedPath = String(state.selectedSkillFilePath || '').trim();
-    if (selectedPath && normalizedSkillFiles.some((file) => file.path === selectedPath)) {
+    const selected = normalizedSkillFiles.find(file => file.path === selectedPath);
+    if (selected) {
+        if (state.viewerMode === 'diff' && !isTrackedFileModified(selected)) state.viewerMode = 'current';
         return;
     }
     if (shouldFallbackToFirst) {
@@ -416,6 +423,7 @@ function setWorkspacePanelMode(mode = 'workspace', options = {}) {
     } else {
         ensureSkillSelection();
     }
+    reconcileWorkspaceSelection(state);
     if (options.persist !== false) {
         observeBackgroundTask(persistWorkspaceUiState(), { source: import.meta.url, operation: "setWorkspacePanelMode" });
     }
@@ -438,6 +446,7 @@ function selectSkillFile(targetPath = '', options = {}) {
     state.selectedSkillFilePath = selectedFile.path;
     state.viewerMode = 'current';
     state.selectedTreePath = '';
+    reconcileWorkspaceSelection(state);
     if (options.persist !== false) {
         observeBackgroundTask(persistWorkspaceUiState(), { source: import.meta.url, operation: "selectSkillFile" });
     }
@@ -594,9 +603,10 @@ async function editCardFiles(path = '') {
 }
 
 function renderWorkspacePanel(containers, options = {}) {
-    options = { ...options, showViewer: !!state.isWorkspaceOpen };
+    options = { ...options, showViewer: !!state.isWorkspaceOpen, onEditorSelectionChange: handleWorkspaceEditorSelectionChange };
     if (state.workspacePanelMode === 'memory') {
         ensureSkillSelection({ fallbackToFirst: false });
+        reconcileWorkspaceSelection(state);
         const normalizedSkills = normalizeSkillFiles(state.skillFiles);
         const skillSources = buildSkillPanelSources(normalizedSkills);
         const summary = summarizeSkillFiles(normalizedSkills);
@@ -702,6 +712,7 @@ function renderWorkspacePanel(containers, options = {}) {
             ];
         },
     });
+    reconcileWorkspaceSelection(state);
 }
 
 function openVariableWorkbench(path, tab) {
@@ -932,6 +943,7 @@ const attachmentsManager = createAttachmentsManager({
     acceptedImageMimeTypes: ACCEPTED_IMAGE_MIME_TYPES,
     maxImageAttachments: MAX_IMAGE_ATTACHMENTS,
     maxImageFileBytes: MAX_IMAGE_FILE_BYTES,
+    getReservedAttachmentSlots: () => sendWorkflow.reservedAttachmentSlots(),
     isImageInputEnabled: () => settingsPanel.isImageInputEnabled(),
 });
 
@@ -956,14 +968,12 @@ const localSourcesManager = createLocalSourcesManager({
         const chat = document.getElementById('xb-assistant-chat');
         if (chat) renderMessages(chat);
     },
-    onWorkspaceClosed: clearWorkspaceSelectionContext,
+    onWorkspaceClosed: () => clearWorkspaceSelection(state),
     onWorkspaceDirectoryChanged: (fromPath, toPath) => {
         relocateWorkspaceEditor(document.getElementById('xb-assistant-workspace-panel'), fromPath, toPath);
-        clearWorkspaceSelectionContext();
+        clearWorkspaceSelection(state);
     },
-    onWorkspaceSelectionChanged: () => {
-        clearWorkspaceSelectionContext();
-    },
+    onWorkspaceSelectionChanged: () => clearWorkspaceSelection(state),
     post,
     callHostTool: (...args) => workspaceToolBridge.callHostTool?.(...args),
     renderWorkspaceUi,
@@ -1119,182 +1129,6 @@ function getInjectedSystemPrompt({ role = 'main', imageInput = settingsPanel.isI
     return sections.filter(Boolean).join('\n\n');
 }
 
-function trimContextSnippet(text, limit = 600) {
-    const normalized = String(text || '').replace(/\s+/g, ' ').trim();
-    if (!normalized) return '';
-    if (normalized.length <= limit) return normalized;
-    return `${normalized.slice(0, limit)}...`;
-}
-
-function normalizeWorkspaceSelectionContext(next = {}) {
-    return {
-        filePath: String(next.filePath || '').trim(),
-        viewerMode: String(next.viewerMode || '').trim(),
-        lineStart: String(next.lineStart || '').trim(),
-        lineEnd: String(next.lineEnd || '').trim(),
-        text: trimContextSnippet(next.text || '', 600),
-    };
-}
-
-function clearWorkspaceSelectionContext() {
-    state.workspaceSelectionContext = normalizeWorkspaceSelectionContext();
-}
-
-function resolveTextareaSelectionLines(value = '', selectionStart = 0, selectionEnd = 0) {
-    const text = String(value || '');
-    const start = Math.max(0, Math.min(text.length, Number(selectionStart) || 0));
-    const end = Math.max(0, Math.min(text.length, Number(selectionEnd) || 0));
-    const lower = Math.min(start, end);
-    const upper = Math.max(start, end);
-    const lineStart = text.slice(0, lower).split('\n').length;
-    const lineEnd = text.slice(0, upper).split('\n').length;
-    return {
-        lineStart: String(lineStart || ''),
-        lineEnd: String(lineEnd || ''),
-    };
-}
-
-function handleWorkspaceEditorSelectionChange(payload = {}) {
-    const filePath = String(payload.filePath || '').trim();
-    const activeFilePath = state.workspacePanelMode === 'memory'
-        ? String(state.selectedSkillFilePath || '').trim()
-        : String(state.selectedFilePath || '').trim();
-    if (!filePath || filePath !== activeFilePath) return;
-    const selectionStart = Math.max(0, Number(payload.selectionStart) || 0);
-    const selectionEnd = Math.max(0, Number(payload.selectionEnd) || 0);
-    const lineStart = String(payload.lineStart || '').trim();
-    const lineEnd = String(payload.lineEnd || '').trim();
-    const isCollapsed = 'collapsed' in payload ? !!payload.collapsed : selectionStart === selectionEnd;
-    const userInteracted = !!payload.userInteracted;
-    if (isCollapsed) {
-        if (userInteracted && lineStart) {
-            const nextSelectionContext = normalizeWorkspaceSelectionContext({
-                filePath,
-                viewerMode: 'current',
-                lineStart,
-                lineEnd: lineEnd || lineStart,
-                text: '',
-            });
-            const prevSelectionContext = normalizeWorkspaceSelectionContext(state.workspaceSelectionContext);
-            if (JSON.stringify(prevSelectionContext) !== JSON.stringify(nextSelectionContext)) {
-                state.workspaceSelectionContext = nextSelectionContext;
-            }
-            return;
-        }
-        if (state.workspaceSelectionContext?.text) {
-            clearWorkspaceSelectionContext();
-            return;
-        }
-        return;
-    }
-    const value = String(payload.value || '');
-    const lower = Math.min(selectionStart, selectionEnd);
-    const upper = Math.max(selectionStart, selectionEnd);
-    const selectedText = trimContextSnippet(value.slice(lower, upper), 600);
-    if (!selectedText) {
-        if (state.workspaceSelectionContext?.text) {
-            clearWorkspaceSelectionContext();
-        }
-        return;
-    }
-    const lines = resolveTextareaSelectionLines(value, selectionStart, selectionEnd);
-    const nextSelectionContext = normalizeWorkspaceSelectionContext({
-        filePath,
-        viewerMode: 'current',
-        lineStart: lines.lineStart,
-        lineEnd: lines.lineEnd,
-        text: selectedText,
-    });
-    const prevSelectionContext = normalizeWorkspaceSelectionContext(state.workspaceSelectionContext);
-    if (JSON.stringify(prevSelectionContext) === JSON.stringify(nextSelectionContext)) {
-        return;
-    }
-    state.workspaceSelectionContext = nextSelectionContext;
-}
-
-function normalizeExternalEditorContext(payload = null) {
-    if (!payload || typeof payload !== 'object') return null;
-    const filePath = String(payload.filePath || payload.path || '').trim();
-    const note = String(payload.note || '').trim();
-    const selectionText = trimContextSnippet(payload.selectionText || payload.selectedText || '', 600);
-    const lineStart = String(payload.lineStart || payload.startLine || '').trim();
-    const lineEnd = String(payload.lineEnd || payload.endLine || '').trim();
-    const source = String(payload.source || 'external-editor').trim() || 'external-editor';
-    if (!filePath && !note && !selectionText) return null;
-    return {
-        source,
-        filePath,
-        note,
-        selectionText,
-        lineStart,
-        lineEnd,
-    };
-}
-
-function buildWorkspaceUserContextText() {
-    if (!state.isWorkspaceOpen) return '';
-    return buildWorkspaceUserContextTextForState(state);
-}
-
-function buildExternalEditorContextText() {
-    const context = normalizeExternalEditorContext(state.externalEditorContext);
-    if (!context) return '';
-    const filePath = readableCardWorkspacePath(context.filePath);
-
-    const lines = ['[Current context]'];
-    if (context.filePath) {
-        lines.push(`用户当前打开了文件：${filePath}`);
-    }
-    if (context.lineStart) {
-        lines.push(
-            context.filePath
-                ? (
-                    context.lineEnd && context.lineEnd !== context.lineStart
-                        ? `用户当前选中了 ${filePath} 的第 ${context.lineStart} 到 ${context.lineEnd} 行：`
-                        : `用户当前选中了 ${filePath} 的第 ${context.lineStart} 行：`
-                )
-                : (
-                    context.lineEnd && context.lineEnd !== context.lineStart
-                        ? `用户当前选中了第 ${context.lineStart} 到 ${context.lineEnd} 行：`
-                        : `用户当前选中了第 ${context.lineStart} 行：`
-                ),
-        );
-    }
-    if (context.selectionText) {
-        lines.push(context.selectionText);
-    }
-    if (context.note) {
-        lines.push(context.note);
-    }
-    lines.push('');
-    lines.push('这些信息可能与当前任务有关，也可能无关，请自然地了解即可。');
-    return lines.join('\n').trim();
-}
-
-function getEphemeralUserContextText() {
-    return [
-        buildExternalEditorContextText(),
-        buildWorkspaceUserContextText(),
-    ].filter(Boolean).join('\n\n').trim();
-}
-
-async function getRunUserContextSnapshotText() {
-    const currentContextText = getEphemeralUserContextText();
-    let currentPlansText = '';
-    try {
-        currentPlansText = await buildCurrentPlansContextText({
-            sessionId: state.assistantSessionId,
-            ledger: currentPlanContextLedger,
-        });
-    } catch (error) {
-        console.warn('[Assistant] 读取当前计划失败:', error);
-    }
-    return [
-        currentContextText,
-        currentPlansText,
-    ].filter(Boolean).join('\n\n').trim();
-}
-
 const runtime = createAssistantRuntime({
     state,
     pendingToolCalls,
@@ -1304,7 +1138,6 @@ const runtime = createAssistantRuntime({
     showToast,
     post,
     createRequestId,
-    safeJsonParse,
     describeError,
     formatToolResultDisplay,
     buildTextWithAttachmentSummary,
@@ -1324,7 +1157,6 @@ const runtime = createAssistantRuntime({
     getSystemPrompt: getInjectedSystemPrompt,
     isImageInputEnabled: options => settingsPanel.isImageInputEnabled(options),
     bindImageInput: options => settingsPanel.bindImageInput(options),
-    getEphemeralUserContextText,
     flushPendingWorkspaceChanges,
     SYSTEM_PROMPT,
     HISTORY_SUMMARY_PREFIX,
@@ -1351,7 +1183,6 @@ workspaceToolBridge.callHostTool = callHostTool;
 
 sessionStore = createSessionStore({
     state,
-    safeJsonParse,
     createRequestId,
     normalizeAttachments,
     normalizeThoughtBlocks,
@@ -1386,6 +1217,8 @@ async function reloadCurrentCard(run) {
         if (!await confirmCardReload(dialog, preview, signal)) return;
         const card = await runtime.loadCurrentCard(run, options =>
             callHostTool(TOOL_NAMES.CARD_FILES, { action: 'apply', id: preview.id }, { ...options, requestType }));
+        // A handoff about the previous card no longer describes this workspace; the host drops its copy too.
+        state.pendingHandoff = null;
         openWorkspacePanelTarget(storedCardWorkspacePath(`${card.root}card.json`));
         if (card.warnings?.length) showToast(card.warnings.map(item => item.message).join('\n'));
     } finally {
@@ -1419,30 +1252,36 @@ async function executeComposerAction(action) {
     }
 }
 
-async function createAssistantRun() {
+const sendWorkflow = createSendWorkflow({
+    state, normalizeAttachments,
+    freezeHandoff: () => captureHandoff(state),
+    commit: ({ content, attachments, handoff }) => commitUserTurn({ state, pushMessage, post, content, attachments, handoff }),
+    prepareRun: () => {
+        const run = createAssistantRun({ activate: false });
+        resumeChatFollowing();
+        resetMessageWindow(state);
+        return run;
+    },
+    executeRun: executeAssistantRun,
+    cancelRun: () => cancelActiveRun('本轮请求已终止。'),
+    render, describeError,
+    reportFailure: error => showToast(MESSAGE_ACTION_COPY.saveFailed(error)),
+});
+
+function createAssistantRun({ activate = true } = {}) {
     const run = {
         id: createRequestId('run'),
         controller: new AbortController(),
         toolRequestIds: new Set(),
         workspaceBaseline: captureRunWorkspaceBaseline(),
-        userContextSnapshotText: '',
+        deliverySettings: deliverySettingsForRun(showToast),
         cancelNotice: '',
-        lightBrakeMessage: '',
         lastLightBrakeKey: '',
         toolErrorStreakKey: '',
         toolErrorStreakCount: 0,
     };
-    state.activeRun = run;
-    try {
-        run.deliverySettings = deliverySettingsForRun(showToast);
-        run.userContextSnapshotText = await getRunUserContextSnapshotText();
-        return run.controller.signal.aborted ? null : run;
-    } catch (error) {
-        if (state.activeRun === run) state.activeRun = null;
-        throw error;
-    } finally {
-        if (run.controller.signal.aborted && state.activeRun === run) state.activeRun = null;
-    }
+    if (activate) state.activeRun = run;
+    return run;
 }
 
 async function executeAssistantRun(run) {
@@ -1576,6 +1415,7 @@ function bindEvents(root) {
     const localFileInput = root.querySelector('#xb-assistant-local-file-input');
     const localDirectoryInput = root.querySelector('#xb-assistant-local-directory-input');
     const workspacePanel = root.querySelector('#xb-assistant-workspace-panel');
+    const selectionDocument = root.ownerDocument || document;
     const composeMenuRoot = root.querySelector('#xb-assistant-compose-more');
     const composeMenuToggle = root.querySelector('#xb-assistant-compose-menu-toggle');
     const closeComposeMenu = () => {
@@ -1587,73 +1427,6 @@ function bindEvents(root) {
     let workspaceResizeStartX = 0;
     let workspaceResizeStartWidth = 0;
     let workspaceResizeLastWidth = Number(state.workspaceWidth) || 520;
-    const selectionDocument = root.ownerDocument || document;
-    const isSelectionInsideWorkspace = (selection) => !!(
-        selection
-        && workspacePanel
-        && workspacePanel.contains(selection.anchorNode)
-        && workspacePanel.contains(selection.focusNode)
-    );
-    const getClosestWorkspaceRow = (node) => {
-        let current = node;
-        while (current) {
-            if (current instanceof Element && current.classList.contains('xb-assistant-workspace-code-row')) {
-                return current;
-            }
-            current = current.parentNode;
-        }
-        return null;
-    };
-    const updateWorkspaceSelectionContextFromDom = () => {
-        if (state.viewerMode !== 'diff' && state.selectedFilePath) {
-            return;
-        }
-        const selection = selectionDocument.getSelection?.();
-        if (!selection || selection.rangeCount <= 0) {
-            return;
-        }
-        const selectionInsideWorkspace = isSelectionInsideWorkspace(selection);
-        if (selection.isCollapsed) {
-            if (selectionInsideWorkspace && state.workspaceSelectionContext?.text) {
-                clearWorkspaceSelectionContext();
-            }
-            return;
-        }
-        if (!selectionInsideWorkspace) {
-            return;
-        }
-        const selectedText = trimContextSnippet(selection.toString(), 600);
-        if (!selectedText) {
-            if (state.workspaceSelectionContext?.text) {
-                clearWorkspaceSelectionContext();
-            }
-            return;
-        }
-        const anchorRow = getClosestWorkspaceRow(selection.anchorNode);
-        const focusRow = getClosestWorkspaceRow(selection.focusNode);
-        if (!anchorRow || !focusRow) {
-            if (state.workspaceSelectionContext?.text) {
-                clearWorkspaceSelectionContext();
-            }
-            return;
-        }
-        const rawStart = Number(anchorRow.dataset.lineNumber || anchorRow.dataset.lineIndex || 0);
-        const rawEnd = Number(focusRow.dataset.lineNumber || focusRow.dataset.lineIndex || 0);
-        const startLine = Number.isFinite(rawStart) && rawStart > 0 ? Math.min(rawStart, rawEnd || rawStart) : '';
-        const endLine = Number.isFinite(rawEnd) && rawEnd > 0 ? Math.max(rawStart || rawEnd, rawEnd) : '';
-        const nextSelectionContext = normalizeWorkspaceSelectionContext({
-            filePath: state.selectedFilePath,
-            viewerMode: state.viewerMode,
-            lineStart: startLine,
-            lineEnd: endLine,
-            text: selectedText,
-        });
-        const prevSelectionContext = normalizeWorkspaceSelectionContext(state.workspaceSelectionContext);
-        if (JSON.stringify(prevSelectionContext) === JSON.stringify(nextSelectionContext)) {
-            return;
-        }
-        state.workspaceSelectionContext = nextSelectionContext;
-    };
     const resizeComposer = () => {
         input.style.height = 'auto';
         const style = getComputedStyle(input);
@@ -1709,7 +1482,7 @@ function bindEvents(root) {
 
     root.querySelector('#xb-assistant-workspace-backdrop')?.addEventListener('click', () => {
         closeWorkspace();
-        clearWorkspaceSelectionContext();
+        clearWorkspaceSelection(state);
     });
 
     root.querySelector('#xb-assistant-workspace-resizer')?.addEventListener('mousedown', (event) => {
@@ -1874,8 +1647,7 @@ function bindEvents(root) {
             }
             state.isPreparingRun = true;
             try {
-                const run = await createAssistantRun();
-                if (!run) return;
+                const run = createAssistantRun();
                 state.pendingApproval = null;
                 state.editingMessageIndex = -1;
                 const saved = await saveHistoryEdit(rewindUserTurn(state, turnUserIndex, true));
@@ -2018,40 +1790,15 @@ function bindEvents(root) {
 
     root.querySelector('#xb-assistant-form').addEventListener('submit', async (event) => {
         event.preventDefault();
-        if (state.isBusy) {
-            cancelActiveRun('本轮请求已终止。');
-            return;
-        }
-        if (state.isClosingAssistant || state.isPreparingRun || state.isClearingConversation) return;
-        const value = input.value.trim();
-        const attachments = normalizeAttachments(state.draftAttachments);
-        if (!value && !attachments.length) return;
-
-        state.isPreparingRun = true;
         try {
-            const run = await createAssistantRun();
-            if (!run) return;
-            resumeChatFollowing();
-            resetMessageWindow(state);
-            pushMessage({ role: 'user', content: value, attachments });
-            input.value = '';
-            state.draftAttachments = [];
-            state.composeMenuOpen = false;
-            resizeComposer();
-            render();
-
-            state.editingMessageIndex = -1;
-            state.isPreparingRun = false;
-            await executeAssistantRun(run);
+            await sendWorkflow.submit(input, resizeComposer);
         } catch (error) {
-            showToast(WORKSPACE_COPY.saveFailed(describeError(error)));
-        } finally {
-            state.isPreparingRun = false;
+            showToast(MESSAGE_ACTION_COPY.saveFailed(describeError(error)));
         }
     });
 
     input.addEventListener('input', resizeComposer);
-    selectionDocument.addEventListener('selectionchange', updateWorkspaceSelectionContextFromDom);
+    selectionDocument.addEventListener('selectionchange', () => updateSelectionFromDom(state, selectionDocument.getSelection?.(), workspacePanel));
 
     root.querySelector('#xb-assistant-form').addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && state.composeMenuOpen) {
@@ -2136,17 +1883,10 @@ window.addEventListener('message', (event) => {
     }
 
     if (data.type === 'xb-assistant:compose') {
-        const input = document.querySelector('#xb-assistant-input');
-        const text = String(data.payload?.text || '').trim();
-        if (input && text) {
-            if (!input.value.trimEnd().endsWith(text)) {
-                input.value = input.value.trim() ? `${input.value}\n\n${text}` : text;
-            }
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            input.focus();
-            input.setSelectionRange(input.value.length, input.value.length);
-            input.scrollTop = input.scrollHeight;
-        }
+        const text = data.payload?.text;
+        // A window that is closing would discard the draft; the host keeps it until a window takes it.
+        if (state.isClosingAssistant) deferredHostDrafts.push(text);
+        else takeHostDraft(text);
         return;
     }
 
@@ -2205,7 +1945,7 @@ window.addEventListener('message', (event) => {
     }
 
     if (data.type === 'xb-assistant:editor-context') {
-        state.externalEditorContext = normalizeExternalEditorContext(data.payload);
+        state.pendingHandoff = data.payload ? { id: data.payload.id, context: data.payload } : null;
         return;
     }
 

@@ -860,6 +860,7 @@ export class GoogleAdapter {
             ...readResponseCompletion('google', finishReason),
             model: response.modelVersion || this.config.model,
             provider: this.provider,
+            ...(response?.usageMetadata ? { usage: response.usageMetadata } : {}),
             providerPayload: buildProviderPayloadFromContents(historyModelContents)
                 || buildProviderPayloadFromContent(streamedGoogleContent)
                 || buildProviderPayload(response),
@@ -910,6 +911,12 @@ export class GoogleAdapter {
         this.activeChat = created.chat;
         this.sessionConfig = created.sessionConfig;
         this.sessionReasoning = effectiveReasoning;
-        return this.sendTracked(created.sendPayload, task, effectiveReasoning, created.requestInspection);
+        try {
+            return await this.sendTracked(created.sendPayload, task, effectiveReasoning, created.requestInspection);
+        } finally {
+            // A caller that will replay the next request in full need not keep this
+            // history (e.g. its image bytes) alive between requests.
+            if (task.retainSession === false) this.activeChat = null;
+        }
     }
 }

@@ -1,5 +1,6 @@
 import { handleTextApiRequest } from '../text-api/host.js';
 import { captureMemoryPlacement, createMemoryInjection } from './generate/injection-placement.js';
+import { requestFloors, getMemoryToolProjection } from './generate/placement-host.js';
 // ═══════════════════════════════════════════════════════════════════════════
 // Story Summary - 主入口
 //
@@ -4239,6 +4240,7 @@ function handleMessageRendered(data) {
 }
 
 function clearExtensionPrompt() {
+    extension_prompts[EXT_PROMPT_KEY]?.dispose?.();
     delete extension_prompts[EXT_PROMPT_KEY];
 }
 
@@ -4281,6 +4283,7 @@ const recallPrefetch = createRecallPrefetchCoordinator({
 });
 
 function cancelActiveRecall(reason = 'cancelled', options = {}) {
+    requestFloors.clear();
     const interrupted = recallPrefetch.getActive();
     recallSourceSignal = null;
     const result = recallPrefetch.cancel(reason, {
@@ -4528,7 +4531,7 @@ async function runStorySummaryRecallInterceptor(interceptorChat, _contextSize, a
 
     const context = getContext();
     const { chat, chatId } = context;
-    const depthAt = captureMemoryPlacement(context, interceptorChat, type, getExtensionPromptMaxDepth());
+    const floorOf = requestFloors.take();
     const normalizedType = type || 'normal';
     const lastMessage = Array.isArray(chat) ? chat.at(-1) : null;
     const focusRef = normalizedType === 'normal' && lastMessage?.is_user === true
@@ -4546,7 +4549,11 @@ async function runStorySummaryRecallInterceptor(interceptorChat, _contextSize, a
     try {
         const outcome = await runRequiredRecall({
             coordinator: recallPrefetch, run, abort,
-            commit: (prepared, signal) => commitMemoryPrompt(prepared, signal, depthAt),
+            commit: async (prepared, signal) => {
+                const projectTurns = await getMemoryToolProjection(context.mainApi);
+                const depthAt = captureMemoryPlacement(context, interceptorChat, type, getExtensionPromptMaxDepth(), { floorOf, projectTurns });
+                return commitMemoryPrompt(prepared, signal, depthAt);
+            },
             onProgress: diagnostics => runContext?.reportProgress?.(diagnostics),
             onFailure: async error => {
                 const failure = recallFailureNotice(run.cancelReason, error, run.timeoutMs);
@@ -4591,6 +4598,7 @@ function handleGenerationAfterCommands(type, params, isDryRun) {
     // 仍是上面的 generate interceptor。
     cancelActiveRecall('superseded');
     recallSourceSignal = params?.signal || null;
+    if (isStorySummaryEnabledForCurrentChat()) requestFloors.begin(getContext(), recallSourceSignal);
 
     const normalizedType = type || 'normal';
     if (action !== 'watch') return;
@@ -4607,7 +4615,10 @@ function handleGenerationAfterCommands(type, params, isDryRun) {
 }
 
 function discardIdleRecallPrefetch() {
-    if (!isGenerating()) recallPrefetch.discardUnjoined();
+    if (!isGenerating()) {
+        requestFloors.clear();
+        recallPrefetch.discardUnjoined();
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -4780,9 +4791,13 @@ async function registerEvents() {
     initButtonsForAll();
 
     events.on(event_types.CHAT_CHANGED, handleChatChange);
-    events.on(event_types.MESSAGE_DELETED, () => runContentChangeSync(handleMessageDeleted));
+    events.on(event_types.MESSAGE_DELETED, () => {
+        requestFloors.refresh(getContext());
+        return runContentChangeSync(handleMessageDeleted);
+    });
     events.on(event_types.MESSAGE_RECEIVED, (data) => notifyStorySummaryAfterAi(data, "message_received"));
     events.on(event_types.MESSAGE_SENT, () => {
+        requestFloors.refresh(getContext());
         scheduleWithChatGuard(handleMessageSent, 150);
     });
     events.on(event_types.MESSAGE_SWIPED, (messageId) => runContentChangeSync(handleMessageSwiped, messageId));

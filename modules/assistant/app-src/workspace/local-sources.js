@@ -685,7 +685,7 @@ export function createLocalSourcesManager(deps) {
         }
 
         const selected = findLocalFileByPath(normalizedSources, state.selectedFilePath);
-        if (state.viewerMode === 'diff' && !hasOriginalSnapshot(selected?.file)) state.viewerMode = 'current';
+        if (state.viewerMode === 'diff' && !isLocalSourceFileModified(selected?.file)) state.viewerMode = 'current';
     }
 
     async function applyExternalLocalSources(nextSources, toastText = '') {
