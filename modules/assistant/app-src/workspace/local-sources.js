@@ -600,7 +600,7 @@ export function createLocalSourcesManager(deps) {
         const match = findLocalFileByPath(getDisplaySources(), targetPath);
         if (!match) return false;
 
-        if (options.reveal !== false) state.isWorkspaceOpen = true;
+        if (options.reveal ?? shouldAutoRevealWorkspace()) state.isWorkspaceOpen = true;
         state.selectedSourceId = 'all';
         state.selectedFilePath = match.file.path;
         state.selectedTreePath = match.file.path;
@@ -897,7 +897,7 @@ export function createLocalSourcesManager(deps) {
             const autoOpenTarget = resolveImportedWorkspaceTarget(importedSources);
             if (autoOpenTarget) {
                 if (autoOpenTarget.endsWith('/')) selectWorkspaceDirectory(autoOpenTarget);
-                else selectWorkspaceFile(autoOpenTarget, { reveal: shouldAutoRevealWorkspace() });
+                else selectWorkspaceFile(autoOpenTarget);
                 render?.();
             }
             return true;
@@ -1241,7 +1241,7 @@ export function createLocalSourcesManager(deps) {
             return false;
         }
         if (image) {
-            selectWorkspaceFile(normalizedNextPath, { reveal: shouldAutoRevealWorkspace() });
+            selectWorkspaceFile(normalizedNextPath);
             render?.();
         } else {
             primeWorkspaceSelection(normalizedNextPath);
@@ -1277,9 +1277,9 @@ export function createLocalSourcesManager(deps) {
         return true;
     }
 
-    function openWorkspace(targetPath = '') {
+    function focusWorkspaceTarget(targetPath = '', { reveal = shouldAutoRevealWorkspace() } = {}) {
         if (targetPath) {
-            const selectionOptions = { persist: false };
+            const selectionOptions = { persist: false, reveal: false };
             const opened = (isLocalRootPath(targetPath) && selectWorkspaceDirectory(LOCAL_SOURCE_PREFIX, selectionOptions))
                 || selectWorkspaceFile(targetPath, selectionOptions)
                 || selectWorkspaceDirectory(targetPath, selectionOptions);
@@ -1288,10 +1288,10 @@ export function createLocalSourcesManager(deps) {
                 return false;
             }
         } else {
-            state.isWorkspaceOpen = true;
             ensureWorkspaceSelection();
         }
 
+        if (reveal) state.isWorkspaceOpen = true;
         state.workspacePanelMode = 'workspace';
         persistWorkspaceUiStateImmediately();
         render?.();
@@ -1305,14 +1305,6 @@ export function createLocalSourcesManager(deps) {
         onWorkspaceClosed?.();
         persistWorkspaceUiStateImmediately();
         render?.();
-    }
-
-    function toggleWorkspace() {
-        if (state.isWorkspaceOpen) {
-            closeWorkspace();
-            return;
-        }
-        openWorkspace(state.selectedFilePath);
     }
 
     function selectWorkspaceNode(targetPath, options = {}) {
@@ -1338,6 +1330,7 @@ export function createLocalSourcesManager(deps) {
         const fileMatch = findLocalFileByPath(state.localSources, normalizedTargetPath);
         if (fileMatch) {
             const opened = selectWorkspaceFile(normalizedTargetPath, {
+                reveal: true,
                 preserveSourceFilter: true,
                 preserveSearch: true,
                 preserveModifiedOnly: true,
@@ -1476,6 +1469,7 @@ export function createLocalSourcesManager(deps) {
             },
             onSelectFile: (targetPath) => {
                 selectWorkspaceFile(targetPath, {
+                    reveal: true,
                     preserveSourceFilter: true,
                     preserveSearch: true,
                     preserveModifiedOnly: true,
@@ -1532,9 +1526,8 @@ export function createLocalSourcesManager(deps) {
         clearLocalSources,
         applyExternalLocalSources,
         applyExternalDirectoryChange,
-        openWorkspace,
+        focusWorkspaceTarget,
         closeWorkspace,
-        toggleWorkspace,
         selectWorkspaceFile,
         selectWorkspaceNode,
         setWorkspaceWidth,

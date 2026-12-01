@@ -41,8 +41,16 @@ export function mergeSharedAgentSettings(current = {}, patch = {}, options = {})
         Number.isFinite(requestedUpdatedAt) ? requestedUpdatedAt : 0,
         Number(normalizedCurrent.updatedAt || 0) + 1,
     );
+    const presets = patch.presets && typeof patch.presets === 'object' ? patch.presets : normalizedCurrent.presets;
+    const changedPreset = patch.presetChange;
+    let compactionPresetName = patch.compactionPresetName ?? normalizedCurrent.compactionPresetName;
+    if (compactionPresetName && changedPreset?.from === compactionPresetName
+        && !Object.hasOwn(presets, compactionPresetName)) {
+        compactionPresetName = changedPreset.to;
+    }
     return normalizeAgentSettings({
         ...normalizedCurrent,
+        compactionPresetName,
         workspaceFileName: patch.workspaceFileName ?? normalizedCurrent.workspaceFileName,
         ...normalizeWebSettings(patch, normalizedCurrent),
         currentPresetName: normalizePresetName(patch.currentPresetName || normalizedCurrent.currentPresetName),
@@ -58,9 +66,7 @@ export function mergeSharedAgentSettings(current = {}, patch = {}, options = {})
         delegateConfigured: typeof patch.delegateConfigured === 'boolean'
             ? patch.delegateConfigured
             : normalizedCurrent.delegateConfigured,
-        presets: patch.presets && typeof patch.presets === 'object'
-            ? patch.presets
-            : normalizedCurrent.presets,
+        presets,
         updatedAt,
         configVersion: AGENT_SETTINGS_CONFIG_VERSION,
     }, normalizeOptions);

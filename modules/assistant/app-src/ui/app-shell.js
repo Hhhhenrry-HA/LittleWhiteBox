@@ -5,9 +5,9 @@ import { chromeIcon } from './chrome-icons.js';
 import { contextMeterMarkup } from './context-meter.js';
 import { cardReloadDialogMarkup, composerActionsMarkup } from './composer.js';
 import { COMPOSER_COPY } from './composer-copy.js';
+import { compactionPanelMarkup } from './compaction-panel.js';
+import { SETTINGS_COPY as S } from './settings-menu.js';
 
-// Sidebar: API summary row (opens the full settings popover) above the
-// workspace tree. The right column only ever shows the selected file.
 export function buildAppMarkup(state) {
     const markup = `
         <div class="xb-assistant-shell ${state.sidebarCollapsed ? 'sidebar-collapsed' : ''}">
@@ -15,30 +15,26 @@ export function buildAppMarkup(state) {
                 <button id="xb-assistant-sidebar-toggle" type="button" class="xb-assistant-chrome-button xb-assistant-sidebar-toggle" aria-expanded="${!state.sidebarCollapsed}" aria-label="${C.sidebarToggle(state.sidebarCollapsed)}" title="${C.sidebarToggle(state.sidebarCollapsed)}">
                     ${chromeIcon('folder')}
                 </button>
-                <section class="xb-assistant-toolbar">
-                    <div class="xb-assistant-toolbar-cluster">
-                        ${contextMeterMarkup()}
-                        <button id="xb-assistant-clear" type="button" class="xb-assistant-chrome-button" aria-label="${C.clearConversation}" title="${C.clearConversation}">${chromeIcon('clear')}</button>
-                    </div>
-                </section>
-                <div class="xb-assistant-mobile-actions">
-                    <button id="xb-assistant-mobile-minimize" type="button" class="xb-assistant-chrome-button" aria-label="${C.minimizeAssistant}" title="${C.minimizeAssistant}">${chromeIcon('minimize')}</button>
-                    <button id="xb-assistant-mobile-close" type="button" class="xb-assistant-chrome-button" aria-label="${C.closeAssistant}" title="${C.closeAssistant}">${chromeIcon('close')}</button>
-                </div>
-            </header>
-            <aside class="xb-assistant-sidebar ${state.sidebarCollapsed ? 'is-collapsed' : ''}" id="xb-assistant-sidebar">
-                <div class="xb-assistant-sidebar-entries"><div class="xb-assistant-api-entry">
+                <div id="xb-assistant-settings-entry">
+                    <button id="xb-assistant-settings-toggle" type="button" class="xb-assistant-chrome-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="xb-assistant-settings-menu" aria-label="${S.settings}" title="${S.settings}">${chromeIcon('settings')}</button>
+                    <section id="xb-assistant-settings-menu" class="xb-assistant-api-popover" role="dialog" aria-label="${S.settings}" hidden>
+                    <header class="xb-assistant-api-popover-header" data-settings-home>
+                        <strong>${S.settings}</strong>
+                        <button id="xb-assistant-settings-close" type="button" class="xb-assistant-chrome-button" aria-label="${S.close}">${chromeIcon('close')}</button>
+                    </header>
+                    <div class="xb-assistant-settings-entries">
+                    <div class="xb-assistant-api-entry">
                     <button id="xb-assistant-api-summary" type="button" class="xb-assistant-api-summary" aria-haspopup="dialog" aria-expanded="false" aria-controls="xb-assistant-api-popover">
-                        <span class="xb-assistant-api-summary-icon" aria-hidden="true">${chromeIcon('settings')}</span>
+                        <span class="xb-assistant-api-summary-icon" aria-hidden="true">${chromeIcon('plug')}</span>
                         <span class="xb-assistant-api-summary-text">
-                            <strong id="xb-assistant-api-summary-preset"></strong>
-                            <small id="xb-assistant-api-summary-model"></small>
+                            <strong>${C.apiSettings}</strong>
+                            <small data-api-status></small>
                         </span>
                     </button>
-                    <section class="xb-assistant-api-popover" id="xb-assistant-api-popover" role="dialog" aria-label="${C.apiSettings}" hidden>
+                    <section class="xb-assistant-settings-page" id="xb-assistant-api-popover" aria-label="${C.apiSettings}" hidden>
                         <header class="xb-assistant-api-popover-header">
                             <strong>${C.apiSettings}</strong>
-                            <button id="xb-assistant-api-close" type="button" class="xb-assistant-chrome-button" aria-label="${C.closeApiSettings}" title="${C.closeApiSettings}">${chromeIcon('close')}</button>
+                            <button id="xb-assistant-api-close" type="button" class="xb-assistant-text-button">${S.back}</button>
                         </header>
                         <div class="xb-assistant-api-popover-body">
                             ${buildAgentSettingsPanelMarkup({
@@ -57,7 +53,22 @@ export function buildAppMarkup(state) {
                     </section>
                 </div>
                 ${deliveryPanelMarkup()}
+                ${compactionPanelMarkup()}
                 </div>
+                </section>
+                </div>
+                <section class="xb-assistant-toolbar">
+                    <div class="xb-assistant-toolbar-cluster">
+                        ${contextMeterMarkup()}
+                        <button id="xb-assistant-clear" type="button" class="xb-assistant-chrome-button" aria-label="${C.clearConversation}" title="${C.clearConversation}">${chromeIcon('clear')}</button>
+                    </div>
+                </section>
+                <div class="xb-assistant-mobile-actions">
+                    <button id="xb-assistant-mobile-minimize" type="button" class="xb-assistant-chrome-button" aria-label="${C.minimizeAssistant}" title="${C.minimizeAssistant}">${chromeIcon('minimize')}</button>
+                    <button id="xb-assistant-mobile-close" type="button" class="xb-assistant-chrome-button" aria-label="${C.closeAssistant}" title="${C.closeAssistant}">${chromeIcon('close')}</button>
+                </div>
+            </header>
+            <aside class="xb-assistant-sidebar ${state.sidebarCollapsed ? 'is-collapsed' : ''}" id="xb-assistant-sidebar">
                 <div class="xb-assistant-sidebar-tree" id="xb-assistant-workspace-nav"></div>
             </aside>
             <div class="xb-assistant-mobile-backdrop" id="xb-assistant-mobile-backdrop" hidden></div>

@@ -18,9 +18,10 @@ const operations = {
     remove: manager => manager.removeLocalSource(initial[0].sourceId),
 };
 
-function setup(t, deps = {}) {
+function setup(t, deps = {}, { mobile = false } = {}) {
     const previous = globalThis.window;
-    globalThis.window = { setTimeout, confirm: () => true, prompt: () => 'demo/renamed.md', matchMedia: () => ({ matches: false }) };
+    globalThis.window = { setTimeout, location: { search: mobile ? '?windowMode=mobile' : '' },
+        confirm: () => true, prompt: () => 'demo/renamed.md', matchMedia: () => ({ matches: false }) };
     t.after(() => { globalThis.window = previous; });
     t.mock.method(console, 'info', () => {});
     const state = { localSources: structuredClone(initial), workspaceDrafts: {}, runtime: {}, treeExpandedKeys: [] };
@@ -39,12 +40,22 @@ test('opening a file from memory switches and saves the workspace panel', t => {
         persistWorkspaceUiState: async () => { persisted.push(state.workspacePanelMode); },
     });
     Object.assign(state, { workspacePanelMode: 'memory', selectedSkillFilePath: 'memory/identity.md', isWorkspaceOpen: true });
-    assert.equal(manager.openWorkspace('local/absent.json'), false);
+    assert.equal(manager.focusWorkspaceTarget('local/absent.json'), false);
     assert.equal(state.workspacePanelMode, 'memory');
-    assert.equal(manager.openWorkspace(path), true);
+    assert.equal(manager.focusWorkspaceTarget(path), true);
     assert.equal(state.selectedFilePath, path);
     assert.deepEqual(persisted, ['workspace']);
 });
+
+for (const mobile of [true, false]) {
+    test(`focusing a file after an operation ${mobile ? 'keeps the mobile chat visible' : 'reveals the desktop viewer'}`, t => {
+        const { manager, state } = setup(t, {}, { mobile });
+        state.isWorkspaceOpen = false;
+        assert.equal(manager.focusWorkspaceTarget(path), true);
+        assert.equal(state.selectedFilePath, path);
+        assert.equal(state.isWorkspaceOpen, !mobile);
+    });
+}
 
 // UI failures must use the shared translator, retain structured validation,
 // and leave authoritative files untouched. Copy itself is not a contract.

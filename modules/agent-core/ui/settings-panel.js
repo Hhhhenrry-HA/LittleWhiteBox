@@ -161,6 +161,7 @@ export function createAgentSettingsPanel(deps = {}) {
         pullModels = pullModelsForProvider,
         describeError = defaultDescribeError,
         getRuntimeSummaryText,
+        getCompactionPresetName = () => state.config?.compactionPresetName,
         // 预设区布局：默认是下拉框 + 图标按钮；'list' 是可排序的预设列表（opt-in，需配套 markup 的 presetLayout: 'list'）。
         presetLayout = 'select',
         // 列表布局的列表视图（行、拖拽排序、折叠、“…”菜单）由宿主注入，agent-core 不依赖具体页面的共享模块：
@@ -819,7 +820,7 @@ export function createAgentSettingsPanel(deps = {}) {
      * 保存确认后再发布预设表；失败不改变本地配置或草稿。
      * selectName 用于删除当前预设后选中邻居，以及新建后选中新预设。
      */
-    function commitPresetChange(root, { transform, remap = name => name, requestPrefix, selectName = '', activate = false }) {
+    function commitPresetChange(root, { transform, remap = name => name, requestPrefix, selectName = '', activate = false, presetChange }) {
         const saved = getSavedConfig();
         const remapNames = (config, presets) => ({
             ...config,
@@ -839,7 +840,10 @@ export function createAgentSettingsPanel(deps = {}) {
             }
             const confirmed = normalizeAgentConfig(outcome.config || nextSaved);
             const draft = ensureConfigDraft();
-            state.config = normalizeAgentConfig(remapNames(state.config, confirmed.presets));
+            state.config = normalizeAgentConfig({
+                ...remapNames(state.config, confirmed.presets),
+                compactionPresetName: confirmed.compactionPresetName,
+            });
             presetBaseline = confirmed;
             presetOwned = state.config;
             state.configDraft = {
@@ -864,7 +868,7 @@ export function createAgentSettingsPanel(deps = {}) {
             result = saveConfig({
                 requestId,
                 config: nextSaved,
-                payload: buildConfigSavePayload(nextSaved),
+                payload: { ...buildConfigSavePayload(nextSaved), ...(presetChange ? { presetChange } : {}) },
             });
         } catch (error) {
             completePresetSave(requestId, { ok: false });
@@ -940,6 +944,7 @@ export function createAgentSettingsPanel(deps = {}) {
             transform: presets => renameRecordKey(presets, name, nextName),
             remap: current => (current === name ? nextName : current),
             requestPrefix: 'rename-preset',
+            presetChange: { from: name, to: nextName },
         });
     }
 
@@ -950,7 +955,8 @@ export function createAgentSettingsPanel(deps = {}) {
             return;
         }
         if (guardPresetBusy()) return;
-        if (!confirmAction(`确定删除预设“${name}”？`)) return;
+        const compactionNotice = getCompactionPresetName() === name ? '\n此预设也用于历史压缩，删除后压缩将跟随主助手。' : '';
+        if (!confirmAction(`确定删除预设“${name}”？${compactionNotice}`)) return;
         const rest = names.filter(item => item !== name);
         const neighbor = rest[Math.min(Math.max(names.indexOf(name), 0), rest.length - 1)];
         commitPresetChange(root, {
@@ -958,6 +964,7 @@ export function createAgentSettingsPanel(deps = {}) {
             remap: current => (current === name ? neighbor : current),
             selectName: getSelectedPresetName(names) === name ? neighbor : '',
             requestPrefix: 'delete-preset',
+            presetChange: { from: name, to: '' },
         });
     }
 

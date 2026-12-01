@@ -49,7 +49,7 @@ Responsibilities:
 - `assistant-overlay.html` 保持极薄，只负责挂载 `dist/assistant-app.js`
 - `main.js` 负责装配 state、session store、runtime、workspace、settings 和 render 调度
 - `app-shell.js` 负责根级 markup
-- `app-chrome.js` 负责 toolbar、sidebar、compose 区、workspace chrome 等壳层 UI
+- `app-chrome.js` 负责 toolbar、文件侧栏、compose 区、workspace chrome 等壳层 UI；`settings-menu.js` 独立管理设置入口和各页可见性，不重建表单。
 - `styles.js` 负责 iframe 全局样式
 
 `main.js` 应保持“装配器”角色，而不是重新长成一个全能大文件。
@@ -150,6 +150,7 @@ Files:
 - `app-src/runtime/approvals.js`
 - `app-src/runtime/context-stats.js`
 - `app-src/runtime/history-compaction.js`
+- `app-src/runtime/compaction-provider.js`
 - `app-src/runtime/host-tool-requests.js`
 - `app-src/runtime/streaming-messages.js`
 - `../agent-core/runtime/delegate-runner.js`
@@ -157,6 +158,7 @@ Files:
 Responsibilities:
 
 - `runtime.js` 负责主模型循环、tool calling、审批、context budget、历史压缩、streaming 消息维护
+- 压缩设置只在共享 Agent 设置里保存可选的后勤预设名；预设表仍是连接信息的唯一来源。预设改名或删除时随同一次预设写入更新引用。压缩实际开始才解析一次，分段共用该连接，主助手的预算和正常请求独立。明确指定的预设失效时保留原历史，不切换到主助手发摘要。
 - `tooling.js` 负责工具 schema、调用摘要、结果展示摘要
 - `agent-core/runtime/delegate-runner.js` 负责 `DelegateRun` 的子任务执行，不走 host 普通工具通道
 

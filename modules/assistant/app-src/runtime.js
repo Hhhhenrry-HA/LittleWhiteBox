@@ -98,6 +98,7 @@ export function createAssistantRuntime(deps) {
         getToolDefinitions,
         getActiveProviderConfig,
         getDelegateProviderConfig,
+        getCompactionProviderConfig,
         getSystemPrompt,
         isImageInputEnabled,
         SYSTEM_PROMPT,
@@ -337,6 +338,8 @@ export function createAssistantRuntime(deps) {
         getToolDefinitions: resolveToolDefinitions,
         getActiveProviderConfig: mainProvider,
         formatToolResultDisplay,
+        getCompactionProviderConfig,
+        createAdapter,
         buildTextWithAttachmentSummary,
         compactionThreshold,
         requestInputLimit,
@@ -1006,7 +1009,7 @@ export function createAssistantRuntime(deps) {
             run.providerConfig = getActiveProviderConfig();
             try {
                 const previousCount = state.compactions?.length || 0;
-                await ensureContextBudget(createAdapter(run.providerConfig), run.controller.signal,
+                await ensureContextBudget(null, run.controller.signal,
                     { ...mainRequestContext(null), manual: true, estimateImages: true });
                 if ((state.compactions?.length || 0) === previousCount) showToast(COMPOSER_COPY.noHistory);
             } finally {

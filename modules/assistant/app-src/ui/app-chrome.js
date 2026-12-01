@@ -3,6 +3,7 @@ import { ACTIVITY_COPY as C } from './activity-copy.js';
 import { renderApiSummary } from './api-entry.js';
 import { updateChromeIcon } from './chrome-icons.js';
 import { COMPOSER_COPY } from './composer-copy.js';
+import { ASSISTANT_NARROW_QUERY, isAssistantMobileDevice } from '../../shared/window-layout.js';
 
 function appendSvgPath(svg, d) {
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -143,21 +144,8 @@ export function renderAppChrome(root, state, options = {}) {
     toast.textContent = state.toast || '';
     toast.classList.toggle('visible', !!state.toast);
 
-    const shell = root.querySelector('.xb-assistant-shell');
-    const sidebar = root.querySelector('.xb-assistant-sidebar');
-    const sidebarToggle = root.querySelector('#xb-assistant-sidebar-toggle');
-    const mobileBackdrop = root.querySelector('#xb-assistant-mobile-backdrop');
-    const isMobile = window.matchMedia('(max-width: 900px)').matches;
-    const sidebarCollapsed = !!state.sidebarCollapsed || (isMobile && state.isWorkspaceOpen);
-    shell?.classList.toggle('sidebar-collapsed', sidebarCollapsed);
-    sidebar?.classList.toggle('is-collapsed', sidebarCollapsed);
-    mobileBackdrop?.toggleAttribute('hidden', !isMobile || sidebarCollapsed);
-    if (sidebarToggle) {
-        sidebarToggle.setAttribute('aria-expanded', sidebarCollapsed ? 'false' : 'true');
-        sidebarToggle.setAttribute('aria-label', C.sidebarToggle(sidebarCollapsed));
-        sidebarToggle.title = C.sidebarToggle(sidebarCollapsed);
-        sidebarToggle.classList.toggle('has-changes', localSourceSummary.modifiedFileCount > 0);
-    }
+    applySidebarLayout(root, state);
+    root.querySelector('#xb-assistant-sidebar-toggle').classList.toggle('has-changes', localSourceSummary.modifiedFileCount > 0);
 
     const draftGallery = root.querySelector('#xb-assistant-draft-gallery');
     renderAttachmentGallery(draftGallery, state.draftAttachments, {
@@ -216,13 +204,26 @@ export function renderAppChrome(root, state, options = {}) {
     toggleKey.textContent = apiKeyInput.type === 'password' ? '显示' : '隐藏';
 }
 
+export function applySidebarLayout(root, state) {
+    const narrow = window.matchMedia(ASSISTANT_NARROW_QUERY).matches;
+    const collapsed = narrow || isAssistantMobileDevice()
+        ? state.sidebarCollapsed || state.isWorkspaceOpen : state.desktopSidebarCollapsed;
+    root.querySelector('.xb-assistant-shell').classList.toggle('sidebar-collapsed', collapsed);
+    root.querySelector('.xb-assistant-sidebar').classList.toggle('is-collapsed', collapsed);
+    root.querySelector('#xb-assistant-mobile-backdrop').hidden = !narrow || collapsed;
+    const toggle = root.querySelector('#xb-assistant-sidebar-toggle');
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.title = C.sidebarToggle(collapsed);
+    toggle.setAttribute('aria-label', toggle.title);
+}
+
 // The viewer column exists only while a file is open (isWorkspaceOpen).
 export function applyWorkspaceLayout(root, state) {
     const workspaceShell = root.querySelector('#xb-assistant-workspace');
     const workspaceBackdrop = root.querySelector('#xb-assistant-workspace-backdrop');
     const mainBody = root.querySelector('.xb-assistant-main-body');
     if (!workspaceShell || !mainBody) return;
-    const isMobile = window.matchMedia('(max-width: 900px)').matches;
+    const isMobile = window.matchMedia(ASSISTANT_NARROW_QUERY).matches;
     const open = !!state.isWorkspaceOpen;
     const workspaceWidth = resolveWorkspaceWidth(mainBody, state.workspaceWidth);
     mainBody.classList.toggle('workspace-open', open);

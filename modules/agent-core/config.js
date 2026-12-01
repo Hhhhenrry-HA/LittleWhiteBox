@@ -218,6 +218,7 @@ export function normalizeAgentSettings(saved = {}, options = {}) {
     return {
         workspaceFileName: normalizeWorkspaceName(saved.workspaceFileName || defaultWorkspaceFileName),
         currentPresetName,
+        ...(saved.compactionPresetName ? { compactionPresetName: normalizePresetName(saved.compactionPresetName) } : {}),
         delegatePresetName,
         delegateConfig,
         delegateConfigured,
@@ -245,6 +246,7 @@ export function normalizeAgentConfig(config = {}) {
         workspaceFileName: String(config.workspaceFileName || ''),
         updatedAt: Number(config.updatedAt) || 0,
         currentPresetName,
+        ...(config.compactionPresetName ? { compactionPresetName: normalizePresetName(config.compactionPresetName) } : {}),
         delegatePresetName,
         delegateConfig,
         delegateConfigured,

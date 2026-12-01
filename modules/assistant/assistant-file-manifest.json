@@ -209,7 +209,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/assistant.md",
       "relativePath": "docs/user/assistant.md",
       "extension": ".md",
-      "sizeBytes": 10011
+      "sizeBytes": 10305
     },
     {
       "source": "littlewhitebox",
@@ -664,7 +664,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/manifest.json",
       "relativePath": "manifest.json",
       "extension": ".json",
-      "sizeBytes": 382
+      "sizeBytes": 383
     },
     {
       "source": "littlewhitebox",
@@ -818,7 +818,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/config.js",
       "relativePath": "modules/agent-core/config.js",
       "extension": ".js",
-      "sizeBytes": 10918
+      "sizeBytes": 11164
     },
     {
       "source": "littlewhitebox",
@@ -1070,7 +1070,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/settings-repository.js",
       "relativePath": "modules/agent-core/settings-repository.js",
       "extension": ".js",
-      "sizeBytes": 4827
+      "sizeBytes": 5192
     },
     {
       "source": "littlewhitebox",
@@ -1280,7 +1280,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/tests/settings-migration.test.js",
       "relativePath": "modules/agent-core/tests/settings-migration.test.js",
       "extension": ".js",
-      "sizeBytes": 10101
+      "sizeBytes": 11454
     },
     {
       "source": "littlewhitebox",
@@ -1455,7 +1455,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/ui/settings-panel.js",
       "relativePath": "modules/agent-core/ui/settings-panel.js",
       "extension": ".js",
-      "sizeBytes": 68567
+      "sizeBytes": 69088
     },
     {
       "source": "littlewhitebox",
@@ -1574,7 +1574,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/ARCHITECTURE.md",
       "relativePath": "modules/assistant/ARCHITECTURE.md",
       "extension": ".md",
-      "sizeBytes": 21298
+      "sizeBytes": 21798
     },
     {
       "source": "littlewhitebox",
@@ -1637,7 +1637,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/main.js",
       "relativePath": "modules/assistant/app-src/main.js",
       "extension": ".js",
-      "sizeBytes": 78963
+      "sizeBytes": 80779
     },
     {
       "source": "littlewhitebox",
@@ -1665,7 +1665,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime.js",
       "relativePath": "modules/assistant/app-src/runtime.js",
       "extension": ".js",
-      "sizeBytes": 48884
+      "sizeBytes": 48952
     },
     {
       "source": "littlewhitebox",
@@ -1683,6 +1683,13 @@
     },
     {
       "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime/compaction-provider.js",
+      "relativePath": "modules/assistant/app-src/runtime/compaction-provider.js",
+      "extension": ".js",
+      "sizeBytes": 437
+    },
+    {
+      "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime/compaction-range.js",
       "relativePath": "modules/assistant/app-src/runtime/compaction-range.js",
       "extension": ".js",
@@ -1693,7 +1700,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime/context-stats.js",
       "relativePath": "modules/assistant/app-src/runtime/context-stats.js",
       "extension": ".js",
-      "sizeBytes": 5506
+      "sizeBytes": 5537
     },
     {
       "source": "littlewhitebox",
@@ -1707,7 +1714,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime/history-compaction.js",
       "relativePath": "modules/assistant/app-src/runtime/history-compaction.js",
       "extension": ".js",
-      "sizeBytes": 13802
+      "sizeBytes": 14271
     },
     {
       "source": "littlewhitebox",
@@ -1805,7 +1812,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/styles.js",
       "relativePath": "modules/assistant/app-src/styles.js",
       "extension": ".js",
-      "sizeBytes": 85031
+      "sizeBytes": 86137
     },
     {
       "source": "littlewhitebox",
@@ -1819,28 +1826,28 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/activity-copy.js",
       "relativePath": "modules/assistant/app-src/ui/activity-copy.js",
       "extension": ".js",
-      "sizeBytes": 3627
+      "sizeBytes": 3885
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/api-entry.js",
       "relativePath": "modules/assistant/app-src/ui/api-entry.js",
       "extension": ".js",
-      "sizeBytes": 837
+      "sizeBytes": 679
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/app-chrome.js",
       "relativePath": "modules/assistant/app-src/ui/app-chrome.js",
       "extension": ".js",
-      "sizeBytes": 11419
+      "sizeBytes": 11439
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/app-shell.js",
       "relativePath": "modules/assistant/app-src/ui/app-shell.js",
       "extension": ".js",
-      "sizeBytes": 9695
+      "sizeBytes": 10478
     },
     {
       "source": "littlewhitebox",
@@ -1854,7 +1861,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/chrome-icons.js",
       "relativePath": "modules/assistant/app-src/ui/chrome-icons.js",
       "extension": ".js",
-      "sizeBytes": 2233
+      "sizeBytes": 2375
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/compaction-panel.js",
+      "relativePath": "modules/assistant/app-src/ui/compaction-panel.js",
+      "extension": ".js",
+      "sizeBytes": 3000
     },
     {
       "source": "littlewhitebox",
@@ -1900,6 +1914,13 @@
     },
     {
       "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/settings-menu.js",
+      "relativePath": "modules/assistant/app-src/ui/settings-menu.js",
+      "extension": ".js",
+      "sizeBytes": 1879
+    },
+    {
+      "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/settings-panel.js",
       "relativePath": "modules/assistant/app-src/ui/settings-panel.js",
       "extension": ".js",
@@ -1931,7 +1952,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/workspace/local-sources.js",
       "relativePath": "modules/assistant/app-src/workspace/local-sources.js",
       "extension": ".js",
-      "sizeBytes": 68051
+      "sizeBytes": 67929
     },
     {
       "source": "littlewhitebox",
@@ -2015,7 +2036,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/assistant.js",
       "relativePath": "modules/assistant/assistant.js",
       "extension": ".js",
-      "sizeBytes": 141271
+      "sizeBytes": 141937
     },
     {
       "source": "littlewhitebox",
@@ -2029,7 +2050,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/plugins/delivery/panel.js",
       "relativePath": "modules/assistant/plugins/delivery/panel.js",
       "extension": ".js",
-      "sizeBytes": 6128
+      "sizeBytes": 6185
     },
     {
       "source": "littlewhitebox",
@@ -2225,7 +2246,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/shared/window-layout.js",
       "relativePath": "modules/assistant/shared/window-layout.js",
       "extension": ".js",
-      "sizeBytes": 1013
+      "sizeBytes": 1075
     },
     {
       "source": "littlewhitebox",
@@ -2365,7 +2386,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/compaction-continuation.test.js",
       "relativePath": "modules/assistant/tests/compaction-continuation.test.js",
       "extension": ".js",
-      "sizeBytes": 7946
+      "sizeBytes": 12102
     },
     {
       "source": "littlewhitebox",
@@ -2400,7 +2421,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/delivery-panel.test.js",
       "relativePath": "modules/assistant/tests/delivery-panel.test.js",
       "extension": ".js",
-      "sizeBytes": 4505
+      "sizeBytes": 5753
     },
     {
       "source": "littlewhitebox",
@@ -2498,7 +2519,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/history-compaction.test.js",
       "relativePath": "modules/assistant/tests/history-compaction.test.js",
       "extension": ".js",
-      "sizeBytes": 7317
+      "sizeBytes": 8982
     },
     {
       "source": "littlewhitebox",
@@ -2694,7 +2715,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/workspace-ux.test.js",
       "relativePath": "modules/assistant/tests/workspace-ux.test.js",
       "extension": ".js",
-      "sizeBytes": 10723
+      "sizeBytes": 11276
     },
     {
       "source": "littlewhitebox",

@@ -139,6 +139,7 @@ const assistantPermission = createAssistantPermissionPreference(AssistantPermiss
 let localSourcesToolRuntime = null;
 let assistantFrameReady = false;
 let pendingOpenSettingsReveal = false;
+let pendingCardWorkspace = null;
 let pendingDraftMessage = '';
 const planLedger = createPlanLedger({ plansTable: assistantPlansTable });
 
@@ -216,16 +217,8 @@ function handleAssistantEditorContextEvent(event) {
     setAssistantEditorContext(detail);
 }
 
-async function persistAssistantSettings(settings, { silent = true } = {}) {
-    const next = normalizeAssistantSettings({
-        ...settings,
-        updatedAt: Date.now(),
-        configVersion: CONFIG_VERSION,
-    }, {
-        defaultWorkspaceFileName: DEFAULT_WORKSPACE_FILE,
-        normalizeWorkspaceName,
-    });
-    const result = await saveSharedAgentSettings(next, {
+async function persistAssistantSettings(patch, { silent = true } = {}) {
+    const result = await saveSharedAgentSettings(patch, {
         storage: AssistantStorage,
         silent,
         normalizeOptions: {
@@ -279,6 +272,7 @@ function buildRuntimeConfig() {
         provider: currentPreset.provider || 'openai-compatible',
         workspaceFileName: settings.workspaceFileName || DEFAULT_WORKSPACE_FILE,
         currentPresetName: settings.currentPresetName || DEFAULT_PRESET_NAME,
+        compactionPresetName: settings.compactionPresetName,
         delegatePresetName: settings.delegatePresetName || settings.currentPresetName || DEFAULT_PRESET_NAME,
         delegateConfig: settings.delegateConfig || {},
         delegateConfigured: settings.delegateConfigured === true,
@@ -3266,9 +3260,16 @@ export async function openCardWorkspace({ variables = false, version, path, mess
     await workspaceRepository.saveWorkspaceUiState({ ...workspace, isWorkspaceOpen: reveal || shouldAutoRevealWorkspace(), workspacePanelMode: 'workspace',
         selectedFilePath: request.selectedFilePath,
         fileSearchQuery: '', showModifiedOnly: false });
+    pendingCardWorkspace = { path: request.selectedFilePath, reveal, localSources: workspace.localSources };
     openAssistant({ draftMessage: request.draftMessage });
-    if (assistantFrameReady) postToIframe(getAssistantHostWindow().getIframe(), { type: 'xb-assistant:card-workspace', payload: { path: request.selectedFilePath, reveal, localSources: workspace.localSources } });
+    revealCardWorkspace();
     return card;
+}
+
+function revealCardWorkspace() {
+    if (!pendingCardWorkspace || !assistantFrameReady) return;
+    postToIframe(getAssistantHostWindow().getIframe(), { type: 'xb-assistant:card-workspace', payload: pendingCardWorkspace });
+    pendingCardWorkspace = null;
 }
 
 function openAssistant(options = {}) {
@@ -3360,6 +3361,7 @@ function closeAssistant() {
     assistantFrameReady = false;
     pendingOpenSettingsReveal = false;
     pendingCardReload = null;
+    pendingCardWorkspace = null;
 }
 
 async function reloadCardFromComposer(iframe, args, requestId, options) {
@@ -3400,6 +3402,7 @@ async function handleIframeMessage(event) {
                 if (iframe.isConnected) postToIframe(iframe, { type: 'xb-assistant:permission', payload: { permissionMode } });
             }), { source: import.meta.url, operation: 'loadAssistantPermission' });
             await pushAssistantConfigToIframe();
+            revealCardWorkspace();
             postEditorContextToIframe();
             revealDraftMessage();
             if (pendingOpenSettingsReveal) {
@@ -3458,13 +3461,16 @@ async function handleIframeMessage(event) {
                 normalizeWorkspaceName,
             });
 
-            const result = await persistAssistantSettings(next, { silent: false });
+            // Ordinary API saves do not overwrite a newer compression selection.
+            delete next.compactionPresetName;
+            const result = await persistAssistantSettings({ ...next, presetChange: patch.presetChange }, { silent: false });
             if (result.ok) {
                 postToIframe(iframe, {
                     type: CONFIG_SAVED,
                     payload: {
                         requestId,
                         config: buildRuntimeConfig(),
+                        presetChange: patch.presetChange,
                     },
                 });
             } else {
@@ -3476,6 +3482,12 @@ async function handleIframeMessage(event) {
                     },
                 });
             }
+            break;
+        }
+        case 'xb-assistant:save-compaction-preset': {
+            const result = await persistAssistantSettings({ compactionPresetName: payload.name });
+            postToIframe(iframe, { type: 'xb-assistant:compaction-preset-saved',
+                payload: { requestId: payload.requestId, ok: result.ok } });
             break;
         }
         case 'xb-assistant:set-permission': {

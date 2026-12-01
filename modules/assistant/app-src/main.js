@@ -38,13 +38,15 @@ import { closeAssistantWorkspace } from './workspace/workspace-lifecycle.js';
 import { ACTIVITY_COPY } from './ui/activity-copy.js';
 import { bindComposerActions, confirmCardReload } from './ui/composer.js';
 import { COMPOSER_COPY } from './ui/composer-copy.js';
-import { isAssistantMobileDevice, shouldAutoRevealWorkspace } from '../shared/window-layout.js';
+import { ASSISTANT_NARROW_QUERY, isAssistantMobileDevice, shouldAutoRevealWorkspace } from '../shared/window-layout.js';
 import { isLocalSourceFileModified } from '../shared/local-workspace-kernel.js';
 import { locateFile } from '../../card-workspace/files.js';
 import { COPY as CARD_COPY } from '../../card-workspace/copy.js';
 import { createAttachmentsManager } from './attachments.js';
-import { applyWorkspaceLayout, renderAppChrome, resolveWorkspaceWidth } from './ui/app-chrome.js';
-import { createSettingsPopoverGroup } from './ui/settings-popover-group.js';
+import { applySidebarLayout, applyWorkspaceLayout, renderAppChrome, resolveWorkspaceWidth } from './ui/app-chrome.js';
+import { bindSettingsMenu } from './ui/settings-menu.js';
+import { bindCompactionPanel } from './ui/compaction-panel.js';
+import { resolveCompactionProviderConfig } from './runtime/compaction-provider.js';
 import { bindDeliveryPanel } from '../plugins/delivery/panel.js';
 import { deliverySettingsForRun, loadDeliverySettings, saveDeliverySettings } from '../plugins/delivery/settings.js';
 import { deliveredText } from '../plugins/delivery/history.js';
@@ -150,6 +152,7 @@ const state = {
     skillTreeExpandedKeys: [],
     // Only narrow screens use this: the sidebar becomes a closed-by-default drawer.
     sidebarCollapsed: true,
+    desktopSidebarCollapsed: false,
     configPage: 'main',
     configFormSyncPending: true,
     editingMessageIndex: -1,
@@ -340,6 +343,7 @@ function renderWorkspaceOnly() {
     } else {
         ensureWorkspaceSelection();
     }
+    applySidebarLayout(root, state);
     applyWorkspaceLayout(root, state);
     renderWorkspacePanel(getWorkspaceContainers(root), {
         disabled: state.isBusy || state.isClosingAssistant,
@@ -441,7 +445,7 @@ function selectSkillFile(targetPath = '', options = {}) {
         return false;
     }
     state.skillFiles = normalizedSkillFiles;
-    if (options.reveal !== false) state.isWorkspaceOpen = true;
+    if (options.reveal ?? shouldAutoRevealWorkspace()) state.isWorkspaceOpen = true;
     state.workspacePanelMode = 'memory';
     state.selectedSkillFilePath = selectedFile.path;
     state.viewerMode = 'current';
@@ -593,10 +597,10 @@ async function editCardFiles(path = '') {
             showToast(result.ok ? (result.results.some(item => item.hasUnsavedEdits) ? CARD_COPY.savedLater : CARD_COPY.saved)
                 : result.results.filter(item => !item.saved).map(item => item.error).join('\n'));
             const moved = result.results.find(item => item.saved && item.fromPath === path);
-            if (moved) openWorkspacePanelTarget(moved.path);
+            if (moved) focusWorkspacePanelTarget(moved.path);
         }
         else {
-            openWorkspacePanelTarget(`${result.root}card.json`);
+            focusWorkspacePanelTarget(`${result.root}card.json`);
             if (result.warnings?.length) showToast(result.warnings.map(item => item.message).join('\n'));
         }
     } catch (error) { showToast(describeError(error)); }
@@ -670,7 +674,7 @@ function renderWorkspacePanel(containers, options = {}) {
                 renderWorkspaceOnly();
             },
             onSelectFile: (targetPath) => {
-                selectSkillFile(targetPath);
+                selectSkillFile(targetPath, { reveal: true });
                 renderWorkspaceOnly();
             },
             onSelectNode: () => {},
@@ -722,13 +726,13 @@ function openVariableWorkbench(path, tab) {
     })(), { source: import.meta.url, operation: 'openVariableWorkbench' });
 }
 
-function openWorkspacePanelTarget(targetPath = '') {
+function focusWorkspacePanelTarget(targetPath = '', options = {}) {
     const normalizedPath = String(targetPath || '').trim().replace(/\\/g, '/');
     if (!normalizedPath) {
-        return openWorkspace();
+        return focusWorkspaceTarget('', options);
     }
     if (normalizedPath.startsWith('memory/') || normalizedPath.startsWith('skills/')) {
-        const opened = selectSkillFile(normalizedPath);
+        const opened = selectSkillFile(normalizedPath, options);
         if (!opened) {
             showToast(`没有找到 ${normalizedPath}`);
             return false;
@@ -736,7 +740,7 @@ function openWorkspacePanelTarget(targetPath = '') {
         render();
         return true;
     }
-    return openWorkspace(normalizedPath);
+    return focusWorkspaceTarget(normalizedPath, options);
 }
 
 function buildSlashApprovalResult(command, approved) {
@@ -984,7 +988,7 @@ const {
     summarizeLocalSources,
     appendLocalSourceFiles,
     applyExternalLocalSources,
-    openWorkspace,
+    focusWorkspaceTarget,
     closeWorkspace,
     setWorkspaceWidth,
     ensureWorkspaceSelection,
@@ -1035,11 +1039,20 @@ function describeError(error, fallback) {
     return fallback ?? raw;
 }
 
+let compactionChoice;
+const getCompactionPresetName = () => compactionChoice?.name ?? state.config?.compactionPresetName ?? '';
+
+function chooseCompactionPreset(name) {
+    compactionChoice = { name, requestId: createRequestId('compaction-preset') };
+    post('xb-assistant:save-compaction-preset', compactionChoice);
+}
+
 const settingsPanel = createSettingsPanel({
     state,
     render,
     showToast,
     createRequestId,
+    getCompactionPresetName,
     describeError,
     saveConfig: ({ requestId, payload }) => {
         beginConfigSave(requestId);
@@ -1087,7 +1100,7 @@ const chatUi = createChatUi({
     renderAttachmentGallery,
     isImageInputEnabled: () => settingsPanel.isImageInputEnabled(),
     onLocalPathClick: (path) => {
-        return openWorkspacePanelTarget(path);
+        return focusWorkspacePanelTarget(path, { reveal: true });
     },
 });
 
@@ -1154,6 +1167,7 @@ const runtime = createAssistantRuntime({
     getToolDefinitions: getEnabledToolDefinitions,
     getActiveProviderConfig,
     getDelegateProviderConfig: () => getActiveProviderConfig({ role: 'delegate' }),
+    getCompactionProviderConfig: () => resolveCompactionProviderConfig(state.config, getCompactionPresetName()),
     getSystemPrompt: getInjectedSystemPrompt,
     isImageInputEnabled: options => settingsPanel.isImageInputEnabled(options),
     bindImageInput: options => settingsPanel.bindImageInput(options),
@@ -1189,7 +1203,7 @@ sessionStore = createSessionStore({
     getActiveContextMessages,
 });
 
-let deliveryPanel, openApiPopover;
+let deliveryPanel, compactionPanel, openApiPopover;
 
 function applyConfig(config) {
     const nextConfig = normalizeAssistantConfig(config || {});
@@ -1219,7 +1233,7 @@ async function reloadCurrentCard(run) {
             callHostTool(TOOL_NAMES.CARD_FILES, { action: 'apply', id: preview.id }, { ...options, requestType }));
         // A handoff about the previous card no longer describes this workspace; the host drops its copy too.
         state.pendingHandoff = null;
-        openWorkspacePanelTarget(storedCardWorkspacePath(`${card.root}card.json`));
+        focusWorkspacePanelTarget(storedCardWorkspacePath(`${card.root}card.json`));
         if (card.warnings?.length) showToast(card.warnings.map(item => item.message).join('\n'));
     } finally {
         post('xb-assistant:discard-card-reload', { id: preview.id });
@@ -1383,6 +1397,7 @@ function render() {
         state.configFormSyncPending = false;
     }
     deliveryPanel.refreshStatus();
+    compactionPanel.refresh();
     scheduleContextStatsUpdateForRender();
     ensureWorkspaceSelection();
     renderActivity();
@@ -1456,9 +1471,15 @@ function bindEvents(root) {
         setWorkspaceWidth(workspaceResizeLastWidth, { persist: false, render: false });
     };
 
-    // Desktop keeps the sidebar visible; on narrow screens it is a drawer.
+    const narrowLayout = window.matchMedia(ASSISTANT_NARROW_QUERY);
+    narrowLayout.addEventListener('change', () => {
+        applySidebarLayout(root, state);
+        applyWorkspaceLayout(root, state);
+    });
     root.querySelector('#xb-assistant-sidebar-toggle')?.addEventListener('click', () => {
-        if (state.isWorkspaceOpen) {
+        if (!narrowLayout.matches && !isAssistantMobileDevice()) {
+            state.desktopSidebarCollapsed = !state.desktopSidebarCollapsed;
+        } else if (state.isWorkspaceOpen) {
             state.sidebarCollapsed = false;
             closeWorkspace();
         } else {
@@ -1475,10 +1496,11 @@ function bindEvents(root) {
         post('xb-assistant:minimize');
     });
 
-    const bindPopover = createSettingsPopoverGroup(root);
-    openApiPopover = bindApiPopover(root, bindPopover);
+    const bindPage = bindSettingsMenu(root);
+    openApiPopover = bindApiPopover(root, bindPage);
     deliveryPanel = bindDeliveryPanel(root, { load: loadDeliverySettings, save: saveDeliverySettings,
-        getProviderConfig: getActiveProviderConfig, bindPopover, onSaved: scheduleContextStatsUpdateForRender });
+        getProviderConfig: getActiveProviderConfig, bindPopover: bindPage, onSaved: scheduleContextStatsUpdateForRender });
+    compactionPanel = bindCompactionPanel(root, { bindPage, getConfig: () => state.config, getChoice: getCompactionPresetName, choose: chooseCompactionPreset });
 
     root.querySelector('#xb-assistant-workspace-backdrop')?.addEventListener('click', () => {
         closeWorkspace();
@@ -1486,7 +1508,7 @@ function bindEvents(root) {
     });
 
     root.querySelector('#xb-assistant-workspace-resizer')?.addEventListener('mousedown', (event) => {
-        if (window.matchMedia('(max-width: 900px)').matches) return;
+        if (narrowLayout.matches) return;
         workspaceResizeActive = true;
         workspaceResizeStartX = event.clientX;
         const workspaceShell = root.querySelector('#xb-assistant-workspace');
@@ -1831,12 +1853,13 @@ window.addEventListener('message', (event) => {
     }
     const data = event.data || {};
     if (data.type === 'xb-assistant:card-workspace') {
+        const reveal = data.payload.reveal === true || shouldAutoRevealWorkspace();
+        if (!reveal) {
+            state.sidebarCollapsed = true;
+            closeWorkspace();
+        }
         observeBackgroundTask(applyExternalLocalSources(data.payload.localSources).then(() => {
             state.workspacePanelMode = 'workspace';
-            const reveal = data.payload.reveal || shouldAutoRevealWorkspace();
-            if (!reveal) {
-                closeWorkspace();
-            }
             localSourcesManager.selectWorkspaceFile(data.payload.path, { reveal });
             render();
         }),
@@ -1891,14 +1914,25 @@ window.addEventListener('message', (event) => {
     }
 
     if (data.type === 'xb-assistant:open-settings') {
-        state.sidebarCollapsed = false;
-        render();
         openApiPopover?.();
+        return;
+    }
+
+    if (data.type === 'xb-assistant:compaction-preset-saved') {
+        if (!compactionChoice || data.payload?.requestId !== compactionChoice.requestId) return;
+        if (data.payload.ok) {
+            state.config.compactionPresetName = compactionChoice.name;
+            compactionChoice = undefined;
+        } else {
+            showToast(ACTIVITY_COPY.compactionPresetSaveFailed);
+        }
         return;
     }
 
     if (data.type === 'xb-assistant:config-saved') {
         if (data.payload?.requestId !== state.configSave.requestId || state.configSave.status !== 'saving') return;
+        const change = data.payload.presetChange;
+        if (compactionChoice && change?.from === compactionChoice.name) compactionChoice.name = change.to;
         if (!settingsPanel.completePresetSave(data.payload?.requestId || '', { ok: true, config: data.payload?.config })) {
             applyConfig(data.payload?.config || {});
         }
@@ -1930,7 +1964,7 @@ window.addEventListener('message', (event) => {
             skillFiles: state.skillFiles,
         };
         const focusSkillPath = String(data.payload?.focusSkillPath || '').trim();
-        if (focusSkillPath && selectSkillFile(focusSkillPath, { persist: false, reveal: shouldAutoRevealWorkspace() })) {
+        if (focusSkillPath && selectSkillFile(focusSkillPath, { persist: false })) {
             render();
         } else {
             ensureSkillSelection({ fallbackToFirst: false });

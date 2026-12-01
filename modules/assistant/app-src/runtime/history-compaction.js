@@ -50,6 +50,8 @@ export function createHistoryCompactionController(deps) {
         persistSession,
         getToolDefinitions = () => [],
         getActiveProviderConfig,
+        getCompactionProviderConfig,
+        createAdapter,
         formatToolResultDisplay,
         buildTextWithAttachmentSummary,
         compactionThreshold,
@@ -98,8 +100,8 @@ export function createHistoryCompactionController(deps) {
     // Archived history can exceed one request (a long tool run may hold whole
     // written files). It is read in consecutive pieces of at most half the
     // request capacity, leaving the rest for the running summary it is folded into.
-    function buildSummaryChunks(turns, handoffs) {
-        const limit = Math.max(1, Math.floor(requestInputLimit() / 2));
+    function buildSummaryChunks(turns, handoffs, inputLimit) {
+        const limit = Math.max(1, Math.floor(inputLimit / 2));
         // A character is at most four UTF-8 bytes, so this slice fits the token limit.
         const pieceChars = Math.max(1, Math.floor(limit * 3.35 / 4));
         const pieces = turns.flatMap((turn, index) => [
@@ -132,15 +134,14 @@ export function createHistoryCompactionController(deps) {
         return state.messages.filter(message => !message.approvalRequest);
     }
 
-    async function summarizeMessages(adapter, messages, summary, signal, handoffs) {
-        const providerConfig = getActiveProviderConfig();
-
+    async function summarizeMessages({ adapter, providerConfig, presetName }, messages, summary, signal, handoffs) {
         try {
-            for (const lines of buildSummaryChunks(splitMessagesIntoTurns(messages), handoffs)) {
+            const inputLimit = requestInputLimit(providerConfig);
+            for (const lines of buildSummaryChunks(splitMessagesIntoTurns(messages), handoffs, inputLimit)) {
                 const request = buildSummaryRequest(buildSummarySource(lines, summary), providerConfig, signal);
                 const inputTokens = estimateConversationTokens({ messages: [{ role: 'system', content: request.systemPrompt }, ...request.messages],
                     tools: request.tools, providerConfig });
-                if (inputTokens > requestInputLimit()) throw new Error(ACTIVITY_COPY.summaryOverBudget(inputTokens, requestInputLimit()));
+                if (inputTokens > inputLimit) throw new Error(ACTIVITY_COPY.summaryOverBudget(inputTokens, inputLimit));
                 const retry = createRequestRetry();
                 let result;
                 while (true) {
@@ -154,14 +155,15 @@ export function createHistoryCompactionController(deps) {
             return summary;
         } catch (error) {
             if (signal?.aborted || error?.name === 'AbortError') throw error;
-            throw Object.assign(new Error(ACTIVITY_COPY.summaryFailed(error.message), { cause: error }), { code: 'assistant_summary_failed' });
+            throw Object.assign(new Error(ACTIVITY_COPY.summaryFailed(error.message, presetName), { cause: error }), { code: 'assistant_summary_failed' });
         }
     }
 
-    // One adapter per run. Do not buy a rejected summary of the same prefix again.
+    // Do not buy a rejected summary of the same prefix again within a run.
     const skippedThrough = new WeakMap();
 
-    async function ensureContextBudget(adapter, signal, options = {}) {
+    async function ensureContextBudget(mainAdapter, signal, options = {}) {
+        const runKey = mainAdapter ?? signal;
         signal?.throwIfAborted();
         const context = getActiveContextMessages();
         const original = toProviderMessages(context, options);
@@ -186,7 +188,7 @@ export function createHistoryCompactionController(deps) {
         const { archived, retained, priorCount } = options.manual
             ? { archived: context.slice(0, Math.max(0, recentStart)), retained: context.slice(Math.max(0, recentStart)), priorCount: Math.max(0, recentStart) }
             : selectCompactionRange(context, costs.slice(costs.length - context.length), limit, tailCapacity, pinnedMessages);
-        if (!archived.length || skippedThrough.get(adapter) === archived.at(-1)) {
+        if (!archived.length || skippedThrough.get(runKey) === archived.at(-1)) {
             checkLimit(before);
             return original;
         }
@@ -197,6 +199,10 @@ export function createHistoryCompactionController(deps) {
         state.progressLabel = ACTIVITY_COPY.compacting;
         render();
         try {
+            const selected = getCompactionProviderConfig?.();
+            const summarizer = selected
+                ? { adapter: createAdapter(selected), providerConfig: selected, presetName: selected.currentPresetName }
+                : { adapter: mainAdapter ?? createAdapter(providerConfig), providerConfig };
             // Fold up to the user's boundary first. A reroll can then keep just the
             // older memory, without storing raw tool output or resummarizing it.
             const prior = archived.slice(0, priorCount);
@@ -205,10 +211,10 @@ export function createHistoryCompactionController(deps) {
                 const outcome = delegateDrawingHandoff(message);
                 if (outcome) handoffs.set(message, outcome);
             }
-            const priorText = await summarizeMessages(adapter, prior, currentHistorySummary(state), signal, handoffs);
+            const priorText = await summarizeMessages(summarizer, prior, currentHistorySummary(state), signal, handoffs);
             const priorSummary = checkpointText({ summary: priorText, drawingHandoffs: prior.flatMap(message => handoffs.get(message) || []) });
             const hasCurrent = priorCount < archived.length;
-            const summary = hasCurrent ? await summarizeMessages(adapter, archived.slice(priorCount), priorSummary, signal, handoffs) : priorText;
+            const summary = hasCurrent ? await summarizeMessages(summarizer, archived.slice(priorCount), priorSummary, signal, handoffs) : priorText;
             // Keep exact handoffs through repeated compactions of this user turn.
             // On a later turn the previous handoff enters ordinary summary history.
             const records = state.compactions || [];
@@ -240,10 +246,10 @@ export function createHistoryCompactionController(deps) {
             const saved = await persistSession();
             if (saved?.ok === false) throw new Error(ACTIVITY_COPY.compactionSaveFailed(saved.error));
             if (record.skipped) {
-                skippedThrough.set(adapter, archived.at(-1));
+                skippedThrough.set(runKey, archived.at(-1));
                 return original;
             }
-            skippedThrough.delete(adapter);
+            skippedThrough.delete(runKey);
             resetMessageWindow(state);
             return next;
         } catch (error) {

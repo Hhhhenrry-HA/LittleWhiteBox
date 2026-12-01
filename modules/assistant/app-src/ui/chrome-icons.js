@@ -6,6 +6,8 @@ const PATHS = {
     minimize: ['M5 12h14'],
     workspace: ['M3 4h18v16H3Z', 'M15 4v16'],
     folder: ['M3 7V4h6l2 3h10v13H3Z'],
+    plug: ['M9 3v5m6-5v5M7 8h10v3a5 5 0 0 1-10 0V8Zm5 8v5'],
+    compress: ['M5 3h14M5 21h14', 'M12 5v5m-3-3 3 3 3-3M12 19v-5m-3 3 3-3 3 3'],
     memory: ['M5 3h15v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z', 'M7 3v18M11 8h5M11 12h5'],
     file: ['M5 3h9l5 5v13H5Z', 'M14 3v5h5'],
     original: ['M9 3h9v14H9Z', 'M6 7H3v14h9v-1'],

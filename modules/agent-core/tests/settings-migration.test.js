@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { upgradeAgentSettings } from '../settings-migration.js';
-import { loadSharedAgentSettings, saveSharedAgentSettings } from '../settings-repository.js';
+import { loadSharedAgentSettings, mergeSharedAgentSettings, saveSharedAgentSettings } from '../settings-repository.js';
 import { resolveActiveProviderConfig } from '../provider-resolution.js';
 import { AGENT_SETTINGS_CONFIG_VERSION } from '../config.js';
 import { loadAssistantPermission, saveAssistantPermission } from '../../assistant/shared/permission-settings.js';
@@ -31,6 +31,22 @@ function memoryStorage(initial) {
         setAndSave(key, value) { return this.updateAndSave(draft => { draft[key] = value; }); },
     };
 }
+
+test('compression selection persists independently of other API saves and follows explicit preset edits', async () => {
+    const storage = memoryStorage({ settings: { configVersion: AGENT_SETTINGS_CONFIG_VERSION, currentPresetName: 'Main',
+        presets: { Main: { model: 'main' }, Cheap: { model: 'cheap' } } } });
+    const previous = await loadSharedAgentSettings({ storage });
+    assert.equal(previous.compactionPresetName, undefined);
+    assert.ok((await saveSharedAgentSettings({ compactionPresetName: 'Cheap' }, { storage })).ok);
+    assert.ok((await saveSharedAgentSettings({ currentPresetName: 'Main' }, { storage })).ok);
+    const chosen = await loadSharedAgentSettings({ storage });
+    assert.equal(chosen.compactionPresetName, 'Cheap');
+    const { Cheap, ...rest } = chosen.presets;
+    const renamed = mergeSharedAgentSettings(chosen, { presets: { ...rest, Economy: Cheap }, presetChange: { from: 'Cheap', to: 'Economy' } });
+    assert.equal(renamed.compactionPresetName, 'Economy');
+    assert.equal(mergeSharedAgentSettings(renamed, { presets: rest }).compactionPresetName, 'Economy', 'Never silently substitute main for a missing explicit choice');
+    assert.equal(mergeSharedAgentSettings(renamed, { presets: rest, presetChange: { from: 'Economy', to: '' } }).compactionPresetName, undefined);
+});
 
 // Upgrading preserves the active permission, rather than a different preset's
 // permission. Switching permission and saving API settings never rewrite one another.

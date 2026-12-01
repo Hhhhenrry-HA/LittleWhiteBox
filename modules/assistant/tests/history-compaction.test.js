@@ -8,6 +8,7 @@ import { estimateConversationTokens } from '../../agent-core/runtime/context-tok
 import { readResponseCompletion } from '../../agent-core/runtime/response-completion.js';
 import { settleAssistantRunFailure } from '../app-src/runtime/run-failure.js';
 import { summaryResult, summarySource } from './helpers/summary.js';
+import { resolveCompactionProviderConfig } from '../app-src/runtime/compaction-provider.js';
 
 // Contracts: preserve the user's instruction and complete newest groups within budget
 // (lost work / invalid provider requests); use one visible operation even for chunked summaries.
@@ -29,7 +30,7 @@ test('keep the three fitting batches and never round up to take a large fourth b
     assert.deepEqual(latest.archived, [older, ...big]);
 });
 
-function harness(respond) {
+function harness(respond, options = {}) {
     const state = { messages: [{ ...message('user', 'historical '.repeat(2000)), handoff: 'card handoff fixture' }, ...batch('old-call'), message('assistant', 'previous task finished'),
         message('user', '开始写我的卡'), ...batch('latest')],
         compactions: [{ summary: 'original memory' }], contextStats: {} };
@@ -43,10 +44,39 @@ function harness(respond) {
         compactionThreshold: () => 3000, requestInputLimit: () => 4000,
         toProviderMessages: (messages, { historySummary = currentHistorySummary(state) } = {}) => [message('system', historySummary), ...buildProviderMessagesFromHistory(messages)],
         updateContextStats(messages) { state.contextStats = { usedTokens: estimateConversationTokens({ messages, providerConfig }) }; },
+        ...options,
     });
     const adapter = { chat: async request => { requests.push(request); return respond(request, requests.length); } };
     return { state, requests, stages, run: (signal, options) => controller.ensureContextBudget(adapter, signal, options), saves: () => saves };
 }
+
+test('manual compression takes one explicit preset snapshot; missing or failing connections never fall back to main', async () => {
+    let selection = 'cheap', resolutions = 0, chunks = 0;
+    const config = { currentPresetName: 'main', presets: {
+        main: { provider: 'openai-compatible', model: 'Main' },
+        cheap: { provider: 'openai-compatible', model: 'Cheap', maxTokens: 1000 },
+    } };
+    const options = {
+        getCompactionProviderConfig() { resolutions++; return resolveCompactionProviderConfig(config, selection); },
+        createAdapter(selected) {
+            assert.equal(selected.model, 'Cheap');
+            return { async chat() { chunks++; selection = 'missing'; return summaryResult('supplied by Cheap'); } };
+        },
+    };
+    const h = harness(assert.fail, options);
+    await h.run(new AbortController().signal, { manual: true });
+    assert.ok(chunks > 1);
+    assert.equal(resolutions, 1);
+    assert.equal(currentHistorySummary(h.state), 'supplied by Cheap');
+    for (const fail of ['missing', 'cheap']) {
+        selection = fail;
+        const broken = harness(assert.fail, { ...options, createAdapter: () => ({ async chat() { throw new Error('unavailable'); } }) });
+        const original = structuredClone(broken.state.messages);
+        await assert.rejects(broken.run(new AbortController().signal, { manual: true }), new RegExp(fail));
+        assert.deepEqual(broken.state.messages, original);
+        assert.equal(currentHistorySummary(broken.state), 'original memory');
+    }
+});
 
 // Manual action contracts (paid requests / lost conversation): below the threshold,
 // archive only older turns; no older turn means no request; failure leaves history intact.
