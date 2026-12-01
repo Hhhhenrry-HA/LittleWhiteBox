@@ -46,7 +46,7 @@ Files:
 
 Responsibilities:
 
-- `assistant-overlay.html` 保持极薄，只负责挂载 `dist/assistant-app.js`
+- `assistant-overlay.html` 保持极薄，只通过构建清单加载 `apps/assistant` 入口
 - `main.js` 负责装配 state、session store、runtime、workspace、settings 和 render 调度
 - `app-shell.js` 负责根级 markup
 - `app-chrome.js` 负责 toolbar、文件侧栏、compose 区、workspace chrome 等壳层 UI；`settings-menu.js` 独立管理设置入口和各页可见性，不重建表单。
