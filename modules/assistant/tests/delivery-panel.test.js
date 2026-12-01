@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseHTML } from 'linkedom';
+import { installSelectValue } from '../../agent-core/tests/helpers/select-value.js';
 import { bindDeliveryPanel } from '../plugins/delivery/panel.js';
 import { DEFAULT_REQUIREMENTS } from '../plugins/delivery/protocol.js';
 import { bindSettingsMenu } from '../app-src/ui/settings-menu.js';
@@ -70,18 +71,22 @@ test('unreadable preferences leave the shell available and require explicit rese
     assert.deepEqual(persisted, { enabled: false, requirements: DEFAULT_REQUIREMENTS });
 });
 
-test('choosing a saved compression preset never waits for persistence to let the user return to chat', () => {
-    const { root, bindPage, get, openSettings, event } = mount({ load: () => ({}), save: assert.fail });
-    let choice = '';
-    bindCompactionPanel(root, { bindPage, getConfig: () => ({ presets: { Cheap: {} } }), getChoice: () => choice,
-        choose(name) { choice = name; return new Promise(() => {}); } });
+test('choosing unconfigured logistics opens its API editor immediately; follow-main keeps the logistics settings', t => {
+    const { root, bindPage, get, openSettings, event, openApi } = mount({ load: () => ({}), save: assert.fail });
+    installSelectValue(t, root.ownerDocument.defaultView);
+    let choice = 'main', configured = false, opens = 0;
+    bindCompactionPanel(root, { bindPage, getConfig: () => ({ logisticsConfig: configured ? { model: 'Cheap' } : null }),
+        getChoice: () => choice, choose(role) { choice = role; }, openLogistics() { opens++; openApi(); } });
     openSettings();
     get('#xb-assistant-compaction-summary').click();
-    const select = get('#xb-assistant-compaction-preset');
-    select.querySelector('option[value="Cheap"]').selected = true;
-    select.dispatchEvent(event('change'));
-    assert.equal(choice, 'Cheap');
-    get('[data-compaction-back]').click();
-    get('#xb-assistant-settings-close').click();
+    const select = get('#xb-assistant-compaction-api');
+    select.value = 'logistics'; select.dispatchEvent(event('change'));
+    assert.equal(choice, 'logistics'); assert.equal(opens, 1);
+    assert.equal(get('#xb-assistant-api-popover').hidden, false);
+    configured = true;
+    get('#xb-assistant-api-close').click(); get('#xb-assistant-compaction-summary').click();
+    select.value = 'main'; select.dispatchEvent(event('change'));
+    assert.equal(choice, 'main'); assert.equal(opens, 1);
+    get('[data-compaction-back]').click(); get('#xb-assistant-settings-close').click();
     assert.ok(get('#xb-assistant-settings-menu').hidden);
 });

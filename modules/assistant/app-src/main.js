@@ -1040,11 +1040,11 @@ function describeError(error, fallback) {
 }
 
 let compactionChoice;
-const getCompactionPresetName = () => compactionChoice?.name ?? state.config?.compactionPresetName ?? '';
+const getCompactionApi = () => compactionChoice?.role ?? state.config?.compactionApi ?? 'main';
 
-function chooseCompactionPreset(name) {
-    compactionChoice = { name, requestId: createRequestId('compaction-preset') };
-    post('xb-assistant:save-compaction-preset', compactionChoice);
+function chooseCompactionApi(role) {
+    compactionChoice = { role, requestId: createRequestId('compaction-api') };
+    post('xb-assistant:save-compaction-api', compactionChoice);
 }
 
 const settingsPanel = createSettingsPanel({
@@ -1052,7 +1052,6 @@ const settingsPanel = createSettingsPanel({
     render,
     showToast,
     createRequestId,
-    getCompactionPresetName,
     describeError,
     saveConfig: ({ requestId, payload }) => {
         beginConfigSave(requestId);
@@ -1167,7 +1166,7 @@ const runtime = createAssistantRuntime({
     getToolDefinitions: getEnabledToolDefinitions,
     getActiveProviderConfig,
     getDelegateProviderConfig: () => getActiveProviderConfig({ role: 'delegate' }),
-    getCompactionProviderConfig: () => resolveCompactionProviderConfig(state.config, getCompactionPresetName()),
+    getCompactionProviderConfig: () => resolveCompactionProviderConfig(state.config, getCompactionApi()),
     getSystemPrompt: getInjectedSystemPrompt,
     isImageInputEnabled: options => settingsPanel.isImageInputEnabled(options),
     bindImageInput: options => settingsPanel.bindImageInput(options),
@@ -1500,7 +1499,13 @@ function bindEvents(root) {
     openApiPopover = bindApiPopover(root, bindPage);
     deliveryPanel = bindDeliveryPanel(root, { load: loadDeliverySettings, save: saveDeliverySettings,
         getProviderConfig: getActiveProviderConfig, bindPopover: bindPage, onSaved: scheduleContextStatsUpdateForRender });
-    compactionPanel = bindCompactionPanel(root, { bindPage, getConfig: () => state.config, getChoice: getCompactionPresetName, choose: chooseCompactionPreset });
+    compactionPanel = bindCompactionPanel(root, { bindPage, getConfig: () => state.config, getChoice: getCompactionApi, choose: chooseCompactionApi,
+        openLogistics() {
+            openApiPopover();
+            const tab = root.querySelector('#xb-assistant-config-tab-logistics');
+            tab.click();
+            tab.focus();
+        } });
 
     root.querySelector('#xb-assistant-workspace-backdrop')?.addEventListener('click', () => {
         closeWorkspace();
@@ -1918,21 +1923,19 @@ window.addEventListener('message', (event) => {
         return;
     }
 
-    if (data.type === 'xb-assistant:compaction-preset-saved') {
+    if (data.type === 'xb-assistant:compaction-api-saved') {
         if (!compactionChoice || data.payload?.requestId !== compactionChoice.requestId) return;
         if (data.payload.ok) {
-            state.config.compactionPresetName = compactionChoice.name;
+            state.config.compactionApi = compactionChoice.role;
             compactionChoice = undefined;
         } else {
-            showToast(ACTIVITY_COPY.compactionPresetSaveFailed);
+            showToast(ACTIVITY_COPY.compactionApiSaveFailed);
         }
         return;
     }
 
     if (data.type === 'xb-assistant:config-saved') {
         if (data.payload?.requestId !== state.configSave.requestId || state.configSave.status !== 'saving') return;
-        const change = data.payload.presetChange;
-        if (compactionChoice && change?.from === compactionChoice.name) compactionChoice.name = change.to;
         if (!settingsPanel.completePresetSave(data.payload?.requestId || '', { ok: true, config: data.payload?.config })) {
             applyConfig(data.payload?.config || {});
         }

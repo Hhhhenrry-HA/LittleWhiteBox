@@ -48,7 +48,6 @@ import {
     DEFAULT_PRESET_NAME,
     buildDefaultPreset,
     normalizeAssistantSettings,
-    normalizePresetName,
 } from "../agent-core/config.js";
 import { createPlanLedger, isPlanToolName } from "../agent-core/plan-ledger.js";
 import {
@@ -272,7 +271,8 @@ function buildRuntimeConfig() {
         provider: currentPreset.provider || 'openai-compatible',
         workspaceFileName: settings.workspaceFileName || DEFAULT_WORKSPACE_FILE,
         currentPresetName: settings.currentPresetName || DEFAULT_PRESET_NAME,
-        compactionPresetName: settings.compactionPresetName,
+        compactionApi: settings.compactionApi,
+        logisticsConfig: settings.logisticsConfig,
         delegatePresetName: settings.delegatePresetName || settings.currentPresetName || DEFAULT_PRESET_NAME,
         delegateConfig: settings.delegateConfig || {},
         delegateConfigured: settings.delegateConfigured === true,
@@ -3440,37 +3440,13 @@ async function handleIframeMessage(event) {
         case 'xb-assistant:save-config': {
             const patch = payload && typeof payload === 'object' ? payload : {};
             const requestId = String(patch.requestId || '');
-            const current = getAssistantSettings();
-            const next = normalizeAssistantSettings({
-                ...current,
-                workspaceFileName: normalizeWorkspaceName(patch.workspaceFileName || current.workspaceFileName),
-                ...normalizeWebSettings(patch, current),
-                currentPresetName: normalizePresetName(patch.currentPresetName || current.currentPresetName),
-                delegatePresetName: normalizePresetName(patch.delegatePresetName || current.delegatePresetName || patch.currentPresetName || current.currentPresetName),
-                delegateConfig: patch.delegateConfig && typeof patch.delegateConfig === 'object'
-                    ? patch.delegateConfig
-                    : current.delegateConfig,
-                delegateConfigured: typeof patch.delegateConfigured === 'boolean'
-                    ? patch.delegateConfigured
-                    : current.delegateConfigured,
-                presets: patch.presets && typeof patch.presets === 'object'
-                    ? patch.presets
-                    : current.presets,
-            }, {
-                defaultWorkspaceFileName: DEFAULT_WORKSPACE_FILE,
-                normalizeWorkspaceName,
-            });
-
-            // Ordinary API saves do not overwrite a newer compression selection.
-            delete next.compactionPresetName;
-            const result = await persistAssistantSettings({ ...next, presetChange: patch.presetChange }, { silent: false });
+            const result = await persistAssistantSettings(patch, { silent: false });
             if (result.ok) {
                 postToIframe(iframe, {
                     type: CONFIG_SAVED,
                     payload: {
                         requestId,
                         config: buildRuntimeConfig(),
-                        presetChange: patch.presetChange,
                     },
                 });
             } else {
@@ -3484,9 +3460,9 @@ async function handleIframeMessage(event) {
             }
             break;
         }
-        case 'xb-assistant:save-compaction-preset': {
-            const result = await persistAssistantSettings({ compactionPresetName: payload.name });
-            postToIframe(iframe, { type: 'xb-assistant:compaction-preset-saved',
+        case 'xb-assistant:save-compaction-api': {
+            const result = await persistAssistantSettings({ compactionApi: payload.role });
+            postToIframe(iframe, { type: 'xb-assistant:compaction-api-saved',
                 payload: { requestId: payload.requestId, ok: result.ok } });
             break;
         }

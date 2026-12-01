@@ -42,15 +42,10 @@ export function mergeSharedAgentSettings(current = {}, patch = {}, options = {})
         Number(normalizedCurrent.updatedAt || 0) + 1,
     );
     const presets = patch.presets && typeof patch.presets === 'object' ? patch.presets : normalizedCurrent.presets;
-    const changedPreset = patch.presetChange;
-    let compactionPresetName = patch.compactionPresetName ?? normalizedCurrent.compactionPresetName;
-    if (compactionPresetName && changedPreset?.from === compactionPresetName
-        && !Object.hasOwn(presets, compactionPresetName)) {
-        compactionPresetName = changedPreset.to;
-    }
     return normalizeAgentSettings({
         ...normalizedCurrent,
-        compactionPresetName,
+        logisticsConfig: patch.logisticsConfig ?? normalizedCurrent.logisticsConfig,
+        compactionApi: patch.compactionApi ?? normalizedCurrent.compactionApi,
         workspaceFileName: patch.workspaceFileName ?? normalizedCurrent.workspaceFileName,
         ...normalizeWebSettings(patch, normalizedCurrent),
         currentPresetName: normalizePresetName(patch.currentPresetName || normalizedCurrent.currentPresetName),

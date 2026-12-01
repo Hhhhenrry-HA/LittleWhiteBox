@@ -50,17 +50,22 @@ function harness(respond, options = {}) {
     return { state, requests, stages, run: (signal, options) => controller.ensureContextBudget(adapter, signal, options), saves: () => saves };
 }
 
-test('manual compression takes one explicit preset snapshot; missing or failing connections never fall back to main', async () => {
-    let selection = 'cheap', resolutions = 0, chunks = 0;
-    const config = { currentPresetName: 'main', presets: {
-        main: { provider: 'openai-compatible', model: 'Main' },
-        cheap: { provider: 'openai-compatible', model: 'Cheap', maxTokens: 1000 },
-    } };
+test('manual compression takes one logistics snapshot per run; an unavailable logistics API never bills main', async () => {
+    let resolutions = 0, chunks = 0;
+    const cheap = { provider: 'openai-compatible', model: 'Cheap', maxTokens: 1000, temperature: 0.65,
+        reasoning: { mode: 'off' }, sampling: { topP: { enabled: true, value: 0.8 } } };
+    const config = { currentPresetName: 'main', presets: { main: { model: 'Main' } }, logisticsConfig: cheap, compactionApi: 'logistics' };
     const options = {
-        getCompactionProviderConfig() { resolutions++; return resolveCompactionProviderConfig(config, selection); },
+        getCompactionProviderConfig() { resolutions++; return resolveCompactionProviderConfig(config); },
         createAdapter(selected) {
             assert.equal(selected.model, 'Cheap');
-            return { async chat() { chunks++; selection = 'missing'; return summaryResult('supplied by Cheap'); } };
+            assert.deepEqual(selected.sampling, cheap.sampling);
+            return { async chat(request) {
+                chunks++; config.logisticsConfig = null;
+                assert.equal(request.temperature, 0.65);
+                assert.equal(request.reasoning.mode, 'off');
+                return summaryResult('supplied by Cheap');
+            } };
         },
     };
     const h = harness(assert.fail, options);
@@ -68,14 +73,15 @@ test('manual compression takes one explicit preset snapshot; missing or failing 
     assert.ok(chunks > 1);
     assert.equal(resolutions, 1);
     assert.equal(currentHistorySummary(h.state), 'supplied by Cheap');
-    for (const fail of ['missing', 'cheap']) {
-        selection = fail;
+    for (const logisticsConfig of [null, cheap]) {
+        config.logisticsConfig = logisticsConfig;
         const broken = harness(assert.fail, { ...options, createAdapter: () => ({ async chat() { throw new Error('unavailable'); } }) });
         const original = structuredClone(broken.state.messages);
-        await assert.rejects(broken.run(new AbortController().signal, { manual: true }), new RegExp(fail));
+        await assert.rejects(broken.run(new AbortController().signal, { manual: true }), /后勤 API/);
         assert.deepEqual(broken.state.messages, original);
         assert.equal(currentHistorySummary(broken.state), 'original memory');
     }
+    assert.equal(resolveCompactionProviderConfig({ ...config, compactionApi: 'main' }), null);
 });
 
 // Manual action contracts (paid requests / lost conversation): below the threshold,

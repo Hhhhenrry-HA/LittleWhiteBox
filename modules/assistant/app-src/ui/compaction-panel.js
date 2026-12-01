@@ -1,11 +1,13 @@
 import { chromeIcon } from './chrome-icons.js';
 import { SETTINGS_COPY as S } from './settings-menu.js';
+import { LOGISTICS_API_LABEL } from '../../../agent-core/config.js';
 
 const COPY = Object.freeze({
     title: '压缩设置',
-    api: '后勤API',
+    role: '压缩使用的 API',
     follow: '跟随主助手',
-    missing: name => `${name}（已找不到）`,
+    setup: `配置${LOGISTICS_API_LABEL}`,
+    missing: '尚未配置',
 });
 
 export function compactionPanelMarkup() {
@@ -16,41 +18,37 @@ export function compactionPanelMarkup() {
         </button>
         <section id="xb-assistant-compaction-settings" class="xb-assistant-settings-page" aria-label="${COPY.title}" hidden>
             <header class="xb-assistant-api-popover-header"><strong>${COPY.title}</strong><button data-compaction-back type="button" class="xb-assistant-text-button">${S.back}</button></header>
-            <div class="xb-assistant-api-popover-body">
-                <label class="xb-assistant-compaction-field"><span>${COPY.api}</span><select id="xb-assistant-compaction-preset"></select></label>
+            <div class="xb-assistant-api-popover-body xb-assistant-compaction-options">
+                <label class="xb-assistant-compaction-field"><span>${COPY.role}</span><select id="xb-assistant-compaction-api">
+                    <option value="main">${COPY.follow}</option><option value="logistics">${LOGISTICS_API_LABEL}</option>
+                </select></label>
+                <button type="button" data-logistics-settings class="xb-assistant-text-button">${COPY.setup}</button>
             </div>
         </section>
     </div>`;
 }
 
-export function bindCompactionPanel(root, { bindPage, getConfig, getChoice, choose }) {
+export function bindCompactionPanel(root, { bindPage, getConfig, getChoice, choose, openLogistics }) {
     const entry = root.querySelector('.xb-assistant-compaction-entry');
     const trigger = entry.querySelector('#xb-assistant-compaction-summary');
     const panel = entry.querySelector('#xb-assistant-compaction-settings');
     const select = panel.querySelector('select');
     const status = trigger.querySelector('[data-compaction-status]');
-    let listedPresets, listedChoice;
     function refresh() {
-        const presets = getConfig().presets;
-        const selected = getChoice();
-        if (presets === listedPresets && selected === listedChoice) return;
-        listedPresets = presets;
-        listedChoice = selected;
-        const choices = ['', ...Object.keys(presets)];
-        if (!choices.includes(selected)) choices.push(selected);
-        select.replaceChildren(...choices.map(name => {
-            const option = select.ownerDocument.createElement('option');
-            option.value = name;
-            option.disabled = !!name && !Object.hasOwn(presets, name);
-            option.textContent = option.disabled ? COPY.missing(name) : name || COPY.follow;
-            option.selected = name === selected;
-            if (option.selected) status.textContent = option.textContent;
-            return option;
-        }));
+        const config = getConfig();
+        const role = getChoice();
+        const model = role === 'logistics' ? config?.logisticsConfig?.model || COPY.missing : config?.presets?.[config.currentPresetName]?.model;
+        select.value = role;
+        status.textContent = [role === 'logistics' ? LOGISTICS_API_LABEL : COPY.follow, model].filter(Boolean).join(' · ');
         trigger.title = status.textContent;
     }
     bindPage({ entry, trigger, panel, closeButton: panel.querySelector('[data-compaction-back]'),
         beforeOpen: refresh, focusOnOpen: () => select });
-    select.addEventListener('change', () => { choose(select.value); refresh(); });
+    select.addEventListener('change', () => {
+        choose(select.value);
+        refresh();
+        if (select.value === 'logistics' && !getConfig()?.logisticsConfig?.model) openLogistics();
+    });
+    panel.querySelector('[data-logistics-settings]').addEventListener('click', openLogistics);
     return { refresh };
 }

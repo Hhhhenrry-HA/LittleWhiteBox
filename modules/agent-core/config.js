@@ -7,6 +7,15 @@ import { normalizeVertexConfig } from './vertex-config.js';
 
 export const DEFAULT_PROVIDER = 'openai-compatible';
 export const DEFAULT_PRESET_NAME = '默认';
+export const LOGISTICS_API_LABEL = '后勤 API';
+
+function logisticsSettings(settings) {
+    return {
+        logisticsConfig: settings.logisticsConfig ? normalizeAgentPreset(settings.logisticsConfig) : null,
+        compactionApi: settings.compactionApi === 'logistics' ? 'logistics' : 'main',
+    };
+}
+
 export const DEFAULT_PERMISSION_MODE = 'default';
 export const AGENT_PERMISSION_MODE_LABEL = '执行权限';
 export const DEFAULT_MAX_TOKENS = 32000;
@@ -218,7 +227,7 @@ export function normalizeAgentSettings(saved = {}, options = {}) {
     return {
         workspaceFileName: normalizeWorkspaceName(saved.workspaceFileName || defaultWorkspaceFileName),
         currentPresetName,
-        ...(saved.compactionPresetName ? { compactionPresetName: normalizePresetName(saved.compactionPresetName) } : {}),
+        ...logisticsSettings(saved),
         delegatePresetName,
         delegateConfig,
         delegateConfigured,
@@ -246,7 +255,7 @@ export function normalizeAgentConfig(config = {}) {
         workspaceFileName: String(config.workspaceFileName || ''),
         updatedAt: Number(config.updatedAt) || 0,
         currentPresetName,
-        ...(config.compactionPresetName ? { compactionPresetName: normalizePresetName(config.compactionPresetName) } : {}),
+        ...logisticsSettings(config),
         delegatePresetName,
         delegateConfig,
         delegateConfigured,

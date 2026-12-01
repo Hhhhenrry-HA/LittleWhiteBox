@@ -168,6 +168,13 @@ export function injectAssistantStyles(rootId) {
         }
         .xb-assistant-api-popover-body { min-height: 0; overflow: auto; padding: 14px 16px 16px; }
         .xb-assistant-compaction-field { display: grid; gap: 8px; font-size: 13px; }
+        .xb-assistant-compaction-options { display: grid; gap: 12px; }
+        .xb-assistant-compaction-options button, #xb-assistant-logistics-save {
+            min-height: 36px; padding: 0 12px; border: 1px solid var(--xb-assistant-border); border-radius: 8px;
+            background: var(--xb-assistant-surface-soft); color: var(--xb-assistant-text); font: inherit; cursor: pointer;
+        }
+        .xb-assistant-compaction-options button { justify-self: start; }
+        [data-logistics-model] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .xb-assistant-compaction-field select {
             min-width: 0; min-height: 40px; padding: 6px 10px; border-radius: 8px;
             border: 1px solid var(--xb-assistant-border); background: var(--xb-assistant-surface-soft);
@@ -200,7 +207,7 @@ export function injectAssistantStyles(rootId) {
         .xb-assistant-config-fields:disabled { opacity: 0.58; }
         .xb-assistant-config-tabs {
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
             gap: 4px;
             padding: 4px;
             border-radius: 999px;
@@ -520,6 +527,10 @@ export function injectAssistantStyles(rootId) {
             background: transparent;
             color: var(--xb-assistant-text-soft);
             box-shadow: none;
+        }
+        .xb-assistant-inline-input button.ghost {
+            min-height: 40px; border: 1px solid var(--xb-assistant-border); border-radius: 12px;
+            background: var(--xb-assistant-surface); font: inherit; font-size: 13px; cursor: pointer;
         }
         .xb-assistant-toolbar button.secondary:hover,
         .xb-assistant-compose button.secondary:hover {
@@ -2216,7 +2227,6 @@ export function injectAssistantStyles(rootId) {
                 gap: 8px;
                 flex-wrap: nowrap;
             }
-            .xb-assistant-inline-input { grid-template-columns: 1fr; }
             .xb-assistant-toolbar button {
                 display: flex;
                 align-items: center;

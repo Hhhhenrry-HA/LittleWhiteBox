@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { upgradeAgentSettings } from '../settings-migration.js';
-import { loadSharedAgentSettings, mergeSharedAgentSettings, saveSharedAgentSettings } from '../settings-repository.js';
+import { loadSharedAgentSettings, saveSharedAgentSettings } from '../settings-repository.js';
 import { resolveActiveProviderConfig } from '../provider-resolution.js';
 import { AGENT_SETTINGS_CONFIG_VERSION } from '../config.js';
 import { loadAssistantPermission, saveAssistantPermission } from '../../assistant/shared/permission-settings.js';
@@ -32,20 +32,22 @@ function memoryStorage(initial) {
     };
 }
 
-test('compression selection persists independently of other API saves and follows explicit preset edits', async () => {
-    const storage = memoryStorage({ settings: { configVersion: AGENT_SETTINGS_CONFIG_VERSION, currentPresetName: 'Main',
-        presets: { Main: { model: 'main' }, Cheap: { model: 'cheap' } } } });
+test('logistics credentials and compression choice survive independent saves without changing either chat API', async () => {
+    const storage = memoryStorage({ settings: { configVersion: AGENT_SETTINGS_CONFIG_VERSION,
+        currentPresetName: 'Main', presets: { Main: { model: 'main' } } } });
     const previous = await loadSharedAgentSettings({ storage });
-    assert.equal(previous.compactionPresetName, undefined);
-    assert.ok((await saveSharedAgentSettings({ compactionPresetName: 'Cheap' }, { storage })).ok);
-    assert.ok((await saveSharedAgentSettings({ currentPresetName: 'Main' }, { storage })).ok);
+    assert.equal(previous.compactionApi, 'main');
+    const logisticsConfig = { provider: 'anthropic', baseUrl: 'https://summary.invalid', apiKey: 'fixture', model: 'budget' };
+    for (const patch of [{ compactionApi: 'logistics' }, { logisticsConfig }, { currentPresetName: 'Main' }]) {
+        assert.ok((await saveSharedAgentSettings(patch, { storage })).ok);
+    }
     const chosen = await loadSharedAgentSettings({ storage });
-    assert.equal(chosen.compactionPresetName, 'Cheap');
-    const { Cheap, ...rest } = chosen.presets;
-    const renamed = mergeSharedAgentSettings(chosen, { presets: { ...rest, Economy: Cheap }, presetChange: { from: 'Cheap', to: 'Economy' } });
-    assert.equal(renamed.compactionPresetName, 'Economy');
-    assert.equal(mergeSharedAgentSettings(renamed, { presets: rest }).compactionPresetName, 'Economy', 'Never silently substitute main for a missing explicit choice');
-    assert.equal(mergeSharedAgentSettings(renamed, { presets: rest, presetChange: { from: 'Economy', to: '' } }).compactionPresetName, undefined);
+    assert.equal(chosen.compactionApi, 'logistics');
+    assert.deepEqual(chosen.presets, previous.presets);
+    assert.deepEqual(chosen.delegateConfig, previous.delegateConfig);
+    for (const [key, value] of Object.entries(logisticsConfig)) assert.equal(chosen.logisticsConfig[key], value);
+    await saveSharedAgentSettings({ compactionApi: 'main' }, { storage });
+    assert.deepEqual((await loadSharedAgentSettings({ storage })).logisticsConfig, chosen.logisticsConfig);
 });
 
 // Upgrading preserves the active permission, rather than a different preset's
