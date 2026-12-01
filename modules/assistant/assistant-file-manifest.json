@@ -2456,7 +2456,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/encode-model-image.test.js",
       "relativePath": "modules/assistant/tests/encode-model-image.test.js",
       "extension": ".js",
-      "sizeBytes": 9583
+      "sizeBytes": 9740
     },
     {
       "source": "littlewhitebox",
@@ -2694,7 +2694,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/workspace-concurrency.test.js",
       "relativePath": "modules/assistant/tests/workspace-concurrency.test.js",
       "extension": ".js",
-      "sizeBytes": 50188
+      "sizeBytes": 50254
     },
     {
       "source": "littlewhitebox",
