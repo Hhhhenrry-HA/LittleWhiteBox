@@ -153,18 +153,22 @@ test('model image normalization uses the browser codecs and request-copy limits'
         '--headless', '--remote-debugging-pipe', '--disable-background-networking', '--no-first-run',
         `--user-data-dir=${profile}`, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), 'about:blank',
     ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+    const [, , , input, output] = browser.stdio;
     const closed = new Promise(resolve => browser.once('close', resolve));
     t.after(async () => {
         browser.kill();
+        // The frame reader stops after the last reply; unread frames must not keep close pending.
+        input.destroy();
+        output.destroy();
         await closed;
         await rm(profile, { recursive: true, force: true, maxRetries: 5 });
     });
     await once(browser, 'spawn');
-    browser.stdio[3].on('error', error => browser.stdio[4].destroy(error));
-    const frames = devToolsFrames(browser.stdio[4]);
+    input.on('error', error => output.destroy(error));
+    const frames = devToolsFrames(output);
     let id = 0;
     const command = async (method, params, sessionId) => {
-        browser.stdio[3].write(`${JSON.stringify({ id: ++id, method, params, sessionId })}\0`);
+        input.write(`${JSON.stringify({ id: ++id, method, params, sessionId })}\0`);
         while (true) {
             const { done, value } = await frames.next();
             assert.ok(!done, `Chromium closed before replying to ${method}`);
