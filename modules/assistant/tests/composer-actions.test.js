@@ -12,23 +12,23 @@ import { rootFor, storedCardWorkspacePath } from '../../card-workspace/paths.js'
 // Contracts: cancellation performs no operation (paid requests / changed history);
 // card loading needs no model and leaves paired evidence for the next request;
 // failed or cancelled loads retain balanced receipts (broken provider protocol).
-test('card preview starts before confirmation, compaction confirms, and permission stays usable during an action', () => {
+test('card preview starts before confirmation, compaction confirms, and permission stays usable during an action', async () => {
     const { document, window } = parseHTML(`<html><body>${composerActionsMarkup()}</body></html>`);
     const state = {};
     let confirmed = false, confirmations = 0, loads = 0, summaries = 0, permissions = 0;
     bindComposerActions(document.body, { state,
         loadCard() { loads++; state.isBusy = true; }, compact() { summaries++; state.isBusy = true; },
-        changePermission() { permissions++; }, confirm() { confirmations++; return confirmed; } });
-    const click = id => document.getElementById(id).click();
-    click('xb-assistant-compact');
+        changePermission() { permissions++; }, async confirm(options) { confirmations++; assert.ok(options.title && options.confirm); return confirmed; } });
+    const click = async id => { document.getElementById(id).click(); await new Promise(resolve => setTimeout(resolve)); };
+    await click('xb-assistant-compact');
     assert.deepEqual([loads, summaries, confirmations], [0, 0, 1]);
-    click('xb-assistant-load-card'); click('xb-assistant-load-card');
+    await click('xb-assistant-load-card'); await click('xb-assistant-load-card');
     assert.deepEqual([loads, confirmations], [1, 1]);
     document.getElementById('xb-assistant-compose-permission').dispatchEvent(new window.Event('change'));
     assert.deepEqual([permissions, confirmations], [1, 1]);
     confirmed = true;
     state.isBusy = false;
-    click('xb-assistant-compact'); click('xb-assistant-compact');
+    await click('xb-assistant-compact'); await click('xb-assistant-compact');
     assert.deepEqual([summaries, confirmations], [1, 2]);
 });
 

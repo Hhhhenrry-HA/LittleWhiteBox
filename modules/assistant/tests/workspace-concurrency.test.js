@@ -120,7 +120,7 @@ test('batch and patch conflicts or storage failures never partially commit', asy
 
 function editorWindow(t, repository, sources = initial, { beforeReceipt, timeout = 1000, render } = {}) {
     const previous = globalThis.window;
-    globalThis.window = { setTimeout, confirm: () => true, location: { search: '' }, matchMedia: () => ({ matches: false }) };
+    globalThis.window = { setTimeout, location: { search: '' }, matchMedia: () => ({ matches: false }) };
     t.after(() => { globalThis.window = previous; });
     const state = { localSources: normalizeLocalSources(sources), workspaceDrafts: {}, runtime: {}, isWorkspaceOpen: true, selectedFilePath: fileA, viewerMode: 'current' };
     let cache = state.localSources;
@@ -147,7 +147,7 @@ function editorWindow(t, repository, sources = initial, { beforeReceipt, timeout
             }, error => pending.get(payload.requestId)?.reject(error)).finally(() => active.delete(payload.requestId));
         },
     });
-    const manager = createLocalSourcesManager({ state, createRequestId: () => createIdentifier(), persistWorkspaceUiState: async () => ({ ok: true }), callHostTool: controller.callHostTool,
+    const manager = createLocalSourcesManager({ state, createRequestId: () => createIdentifier(), persistWorkspaceUiState: async () => ({ ok: true }), confirm: async () => true, callHostTool: controller.callHostTool,
         render: () => render?.(state), renderWorkspaceOnly: () => render?.(state) });
     return { state, manager, controller, runtime, pending };
 }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAssistantRuntime } from '../app-src/runtime.js';
+import { commitUserTurn } from '../app-src/context/handoff.js';
 import { TOOL_NAMES, getAssistantToolDefinitions, formatToolResultDisplay } from '../app-src/tooling.js';
 import { toolOutcome } from '../app-src/ui/tool-activity.js';
 import { getWebSearchToolDefinition, getWebFetchToolDefinition } from '../../agent-core/web/tools.js';
@@ -27,7 +28,7 @@ function runtimeHarness(t, { config = settings('tavily'), delegateConfig = setti
     const queues = { main: [...steps], delegate: [...delegateSteps] };
     const runtime = createAssistantRuntime({
         state, TOOL_NAMES, pendingToolCalls: new Map(), pendingApprovals: new Map(),
-        render() {}, persistSession() { saved.push(JSON.parse(JSON.stringify(state.messages))); },
+        render() {}, persistSession() { saved.push(JSON.parse(JSON.stringify(state.messages))); return { ok: true }; },
         createRequestId: () => `request-${++requestId}`, safeJsonParse: JSON.parse, describeError: error => error.message,
         formatToolResultDisplay, normalizeAttachments: () => [], normalizeThoughtBlocks: () => [],
         buildUserContentParts: message => message.content,
@@ -49,6 +50,35 @@ function runtimeHarness(t, { config = settings('tavily'), delegateConfig = setti
     });
     return { run, state, requests, saved, runtime, queues, start: () => runtime.runAssistantLoop(run) };
 }
+
+// A thought-only search completion stays visible, while a follow-up replays the paid
+// search exactly once with no empty assistant turn and no local notice in the next request.
+test('a thought-only final-answer reminder keeps the transcript separate from the next request', async t => {
+    let searches = 0;
+    t.mock.method(globalThis, 'fetch', async () => {
+        searches++;
+        return Response.json({ results: [{ title: 'Guide', url: urls[0], content: 'Evidence' }] });
+    });
+    const first = { label: 'A', text: 'before reminder' }, second = { label: 'B', text: 'after reminder' };
+    const h = runtimeHarness(t, { steps: [
+        call(TOOL_NAMES.WEB_SEARCH, { query: 'reference' }),
+        task => { task.onStreamProgress({ thoughts: [first] }); return { text: '', toolCalls: [] }; },
+        { text: '', thoughts: [second], toolCalls: [] }, done,
+    ] });
+    await h.start();
+    assert.deepEqual(h.state.messages.flatMap(m => m.thoughts || []), [first, second]);
+    assert.equal(h.state.messages.at(-1).role, 'notice');
+    const historyWithNotice = h.runtime.toProviderMessages(h.state.messages);
+    await commitUserTurn({ state: h.state, pushMessage: h.runtime.pushMessage, content: 'Follow up', attachments: [] });
+    assert.equal(h.state.messages.some(message => message.role === 'notice'), false);
+    assert.deepEqual(h.runtime.toProviderMessages(h.state.messages).slice(0, -1), historyWithNotice);
+    await h.start();
+    const replay = h.requests.at(-1).messages;
+    assert.deepEqual(replay.map(m => m.role), ['system', 'user', 'assistant', 'tool', 'user']);
+    assert.equal(replay[2].tool_calls[0].id, replay[3].tool_call_id);
+    assert.equal(JSON.parse(replay[3].content).ok, true);
+    assert.equal(searches, 1);
+});
 
 test('both web definitions share the existing contracts and respect the selected channel with JS always available', () => {
     const expected = [getWebSearchToolDefinition(), getWebFetchToolDefinition()];

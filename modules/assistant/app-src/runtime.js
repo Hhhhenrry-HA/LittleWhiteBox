@@ -6,7 +6,6 @@ import { createDelegateDrawingResults } from '../../draw/assistant/delegate-resu
 import { currentHistorySummary, compactionPosition } from './state/compaction-history.js';
 import { pluginAsset } from '../../../core/build-assets.js';
 import { analyzeJavaScriptApiRequest } from '../runtime-src/jsapi-runtime.js';
-import { JSAPI_CANCEL_NOTICE } from '../shared/jsapi-contract.js';
 import { withAssistantJsApiManifest } from '../shared/extension-jsapi-manifest.ts';
 import { createDelegateRunner } from '../../agent-core/runtime/delegate-runner.js';
 import { parseToolCallArguments } from '../../agent-core/runtime/tool-arguments.js';
@@ -25,6 +24,7 @@ import { createApprovalController } from './runtime/approvals.js';
 import { createContextStatsController } from './runtime/context-stats.js';
 import { createHostToolRequestController } from './runtime/host-tool-requests.js';
 import { createHistoryCompactionController, splitMessagesIntoTurns } from './runtime/history-compaction.js';
+import { projectModelHistory } from './state/message-history.js';
 import { createStreamingMessageController } from './runtime/streaming-messages.js';
 import { settleAssistantRunFailure } from './runtime/run-failure.js';
 import { callReadableWorkspaceTool } from '../shared/workspace-tool-paths.js';
@@ -286,12 +286,10 @@ export function createAssistantRuntime(deps) {
         flushBeforeToolCall: deps.flushPendingWorkspaceChanges,
     });
 
-    function cancelActiveRun(notice = '本轮请求已终止。') {
+    // A user stop is not a failure: it leaves no notice, so the turn stays rerollable.
+    function cancelActiveRun() {
         const run = state.activeRun;
         if (!run) return;
-        const pendingJs = [...pendingToolCalls.values()].some(entry =>
-            entry.runId === run.id && entry.toolName === TOOL_NAMES.RUN_JAVASCRIPT_API && entry.dispatched);
-        run.cancelNotice = pendingJs ? `${notice} ${JSAPI_CANCEL_NOTICE}` : notice;
         state.progressLabel = '终止中';
         run.controller.abort();
         clearPendingToolCalls(run.id, new Error('tool_aborted'));
@@ -307,7 +305,7 @@ export function createAssistantRuntime(deps) {
         if (options.delivery) messages.push({ role: 'system', content: options.delivery.instructions });
         const summary = options.historySummary ?? currentHistorySummary(state);
         const summaryText = summary ? `${HISTORY_SUMMARY_PREFIX}\n${summary}` : '';
-        const history = baseMessages.filter(message => !message?.approvalRequest);
+        const history = projectModelHistory(baseMessages);
         // The summary opens the conversation: inside its first user message, or alone when history starts elsewhere.
         const summaryCarrier = summaryText && history[0]?.role === 'user' ? history[0] : null;
         if (summaryText && !summaryCarrier) messages.push({ role: 'user', content: summaryText });
@@ -965,24 +963,28 @@ export function createAssistantRuntime(deps) {
             }
 
             pendingToolResponses = null;
-            if (!hasVisibleText(result.text) && sawToolExecution && !finalAnswerReminderSent) {
-                finalAnswerReminderSent = true;
-                const finalAnswerReminderText = delivery ? DELIVERY_FINAL_STEP
-                    : '你已经拿到了本轮全部工具结果。现在不要再调用任何工具，直接用自然语言给出最终答复。';
-                if (adapter?.supportsSessionToolLoop) {
-                    pendingFinalAnswerReminderText = finalAnswerReminderText;
-                    providerMessageOptions.finalAnswerReminderText = '';
-                } else {
-                    providerMessageOptions.finalAnswerReminderText = finalAnswerReminderText;
-                }
-                dropStreamingAssistantMessage(streamingAssistantMessage);
-                continue;
-            }
-            const fallbackContent = sawToolExecution
-                ? '工具已执行完成，但模型没有生成最终答复。'
-                : '没有拿到有效回复。';
             if (!hasVisibleText(result.text)) {
-                settleAssistantRunFailure({ messages: state.messages, notice: fallbackContent, pushMessage, persistSession });
+                const thoughts = result.thoughts?.length ? result.thoughts : streamingAssistantMessage?.thoughts;
+                if (thoughts?.length) {
+                    if (streamingAssistantMessage) finalizeStreamingAssistantMessage(streamingAssistantMessage, { content: '', thoughts });
+                    else pushMessage({ role: 'assistant', content: '', thoughts });
+                } else {
+                    dropStreamingAssistantMessage(streamingAssistantMessage);
+                }
+                if (sawToolExecution && !finalAnswerReminderSent) {
+                    finalAnswerReminderSent = true;
+                    const finalAnswerReminderText = delivery ? DELIVERY_FINAL_STEP
+                        : '你已经拿到了本轮全部工具结果。现在不要再调用任何工具，直接用自然语言给出最终答复。';
+                    if (adapter?.supportsSessionToolLoop) {
+                        pendingFinalAnswerReminderText = finalAnswerReminderText;
+                        providerMessageOptions.finalAnswerReminderText = '';
+                    } else {
+                        providerMessageOptions.finalAnswerReminderText = finalAnswerReminderText;
+                    }
+                    continue;
+                }
+                settleAssistantRunFailure({ messages: state.messages,
+                    notice: sawToolExecution ? ACTIVITY_COPY.noFinalAnswer : ACTIVITY_COPY.noAnswer, pushMessage, persistSession });
             } else if (streamingAssistantMessage) {
                 finalizeStreamingAssistantMessage(streamingAssistantMessage, {
                     content: result.text,

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHistoryCompactionController } from '../app-src/runtime/history-compaction.js';
 import { currentHistorySummary } from '../app-src/state/compaction-history.js';
+import { projectModelHistory } from '../app-src/state/message-history.js';
 import { selectCompactionRange } from '../app-src/runtime/compaction-range.js';
 import { buildProviderMessagesFromHistory } from '../../agent-core/runtime/protocol.js';
 import { estimateConversationTokens } from '../../agent-core/runtime/context-tokens.js';
@@ -42,13 +43,27 @@ function harness(respond, options = {}) {
         getActiveProviderConfig: () => providerConfig, formatToolResultDisplay: () => ({}),
         buildTextWithAttachmentSummary: text => text,
         compactionThreshold: () => 3000, requestInputLimit: () => 4000,
-        toProviderMessages: (messages, { historySummary = currentHistorySummary(state) } = {}) => [message('system', historySummary), ...buildProviderMessagesFromHistory(messages)],
+        toProviderMessages: (messages, { historySummary = currentHistorySummary(state) } = {}) => [message('system', historySummary), ...buildProviderMessagesFromHistory(projectModelHistory(messages))],
         updateContextStats(messages) { state.contextStats = { usedTokens: estimateConversationTokens({ messages, providerConfig }) }; },
         ...options,
     });
     const adapter = { chat: async request => { requests.push(request); return respond(request, requests.length); } };
     return { state, requests, stages, run: (signal, options) => controller.ensureContextBudget(adapter, signal, options), saves: () => saves };
 }
+
+// A summary must not report a stopped write as successful, or save a replay-only receipt as real.
+test('compaction keeps an unreceived write unconfirmed and preserves genuine receipts', async () => {
+    const h = harness(() => summaryResult('memory'));
+    const oldBatch = h.state.messages[1];
+    oldBatch.toolCalls.push({ id: 'unfinished-write', name: 'Write', arguments: '{}' });
+    h.state.messages[2].content = '{"saved":"first-file"}';
+    const latest = structuredClone(h.state.messages.slice(4));
+    await h.run(new AbortController().signal, { manual: true });
+    const source = h.requests.map(summarySource).join('\n');
+    assert.ok(source.includes('"saved":"first-file"'));
+    assert.ok(source.includes('"status":"unconfirmed"'));
+    assert.deepEqual(h.state.messages, latest);
+});
 
 test('manual compression takes one logistics snapshot per run; an unavailable logistics API never bills main', async () => {
     let resolutions = 0, chunks = 0;

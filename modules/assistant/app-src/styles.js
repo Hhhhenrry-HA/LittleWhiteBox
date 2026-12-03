@@ -48,23 +48,30 @@ export function injectAssistantStyles(rootId) {
             overflow-x: hidden;
         }
         #${rootId} { width: 100%; height: 100%; overflow: hidden; box-sizing: border-box; background: var(--xb-assistant-surface); }
-        .xb-assistant-card-reload-dialog {
+        .xb-assistant-confirm-dialog, .xb-assistant-backup-dialog {
             box-sizing: border-box; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 32px);
             padding: 22px; border: 1px solid var(--xb-assistant-border); border-radius: 16px;
             background: var(--xb-assistant-surface); color: var(--xb-assistant-text);
             box-shadow: 0 16px 48px var(--xb-assistant-shadow); overflow: auto; overflow-wrap: anywhere;
         }
-        .xb-assistant-card-reload-dialog::backdrop { background: rgba(47, 43, 38, .34); }
-        .xb-assistant-card-reload-dialog h2 { margin: 0; font-size: 17px; line-height: 1.45; }
-        .xb-assistant-card-reload-dialog p { margin: 14px 0 6px; color: var(--xb-assistant-text-soft); }
-        .xb-assistant-card-reload-dialog ul { margin: 0; padding-inline-start: 20px; max-height: 30vh; overflow: auto; }
-        .xb-assistant-card-reload-dialog form { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
-        .xb-assistant-card-reload-dialog button {
+        .xb-assistant-confirm-dialog::backdrop { background: rgba(47, 43, 38, .34); }
+        .xb-assistant-backup-dialog::backdrop { background: rgba(47, 43, 38, .34); }
+        .xb-assistant-backup-dialog h2 { margin: 0; font-size: 17px; }
+        .xb-assistant-backup-dialog p { margin: 14px 0; line-height: 1.6; }
+        .xb-assistant-backup-dialog [data-choices]:not([hidden]) { display: grid; gap: 8px; margin: 18px 0; }
+        .xb-assistant-backup-dialog footer { display: flex; justify-content: flex-end; gap: 8px; }
+        .xb-assistant-backup-dialog button { min-height: 40px; padding: 6px 12px; border: 1px solid var(--xb-assistant-border); border-radius: 8px; font: inherit; color: inherit; background: var(--xb-assistant-surface-soft); cursor: pointer; }
+        .xb-assistant-backup-dialog [data-confirm] { color: var(--xb-assistant-surface); background: var(--xb-assistant-accent-strong); }
+        .xb-assistant-confirm-dialog h2 { margin: 0; font-size: 17px; line-height: 1.45; }
+        .xb-assistant-confirm-dialog p { margin: 14px 0 6px; color: var(--xb-assistant-text-soft); }
+        .xb-assistant-confirm-dialog ul { margin: 0; padding-inline-start: 20px; max-height: 30vh; overflow: auto; }
+        .xb-assistant-confirm-dialog form { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+        .xb-assistant-confirm-dialog button {
             min-height: 40px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--xb-assistant-border);
             font: inherit; color: inherit; background: var(--xb-assistant-surface-soft); cursor: pointer;
         }
-        .xb-assistant-card-reload-dialog button[value="reload"] { background: var(--xb-assistant-accent-strong); color: var(--xb-assistant-surface); }
-        .xb-assistant-card-reload-dialog button:focus-visible { outline: 2px solid var(--xb-assistant-accent); outline-offset: 2px; }
+        .xb-assistant-confirm-dialog button[value="confirm"] { background: var(--xb-assistant-accent-strong); color: var(--xb-assistant-surface); }
+        .xb-assistant-confirm-dialog button:focus-visible { outline: 2px solid var(--xb-assistant-accent); outline-offset: 2px; }
         .xb-assistant-shell {
             position: relative;
             display: grid;
@@ -1260,27 +1267,34 @@ export function injectAssistantStyles(rootId) {
             background: #eadfd1;
             color: var(--xb-assistant-text);
         }
+        .xb-assistant-run-notice {
+            display: flex;
+            align-items: baseline;
+            gap: 12px;
+            min-width: 0;
+            padding: 4px;
+            color: var(--xb-assistant-text-muted);
+            font-size: 13px;
+            line-height: 1.5;
+        }
+        .xb-assistant-run-notice details { min-width: 0; }
+        .xb-assistant-run-notice summary { cursor: pointer; }
+        .xb-assistant-run-notice span { white-space: pre-wrap; overflow-wrap: anywhere; }
+        .xb-assistant-continue {
+            flex: none;
+            padding: 4px 8px;
+            border: 1px solid currentColor;
+            border-radius: 8px;
+            background: transparent;
+            color: var(--xb-assistant-accent);
+            font: inherit;
+            cursor: pointer;
+        }
+        .xb-assistant-continue:disabled { opacity: .5; cursor: default; }
         .xb-assistant-bubble.role-assistant {
             width: 100%;
             background: transparent;
             padding-inline: 4px;
-        }
-        .xb-assistant-meta-row {
-            display: flex;
-            align-items: flex-start;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 10px;
-            margin-bottom: 6px;
-        }
-        .xb-assistant-meta {
-            flex: 1 1 auto;
-            min-width: 0;
-            color: var(--xb-assistant-text-muted);
-            font-size: 12px;
-        }
-        .xb-assistant-bubble.role-user .xb-assistant-meta {
-            color: var(--xb-assistant-text);
         }
         .xb-assistant-message-actions {
             display: flex;
@@ -1585,6 +1599,7 @@ export function injectAssistantStyles(rootId) {
             gap: 10px;
             margin-top: 12px;
         }
+        .xb-assistant-bubble > .xb-assistant-attachment-gallery:first-child { margin-top: 0; }
         .xb-assistant-attachment-notice {
             flex-basis: 100%;
             font-size: 12px;
@@ -1778,11 +1793,6 @@ export function injectAssistantStyles(rootId) {
             background: rgba(255, 255, 255, 0.92);
             color: #814733;
             box-shadow: inset 0 0 0 1px rgba(122, 76, 54, 0.12);
-        }
-        .xb-assistant-thought-details {
-            margin-top: 10px;
-            border-top: none;
-            padding-top: 0;
         }
         .xb-assistant-thought-details summary {
             cursor: pointer;

@@ -1,6 +1,7 @@
 import { ASSISTANT_WINDOW_COPY } from '../../shared/window-layout.js';
 
 export const ACTIVITY_COPY = {
+    author: { user: '你', assistant: '小白助手' },
     statuses: {
         queued: '等待中',
         preparing: '准备中',
@@ -27,6 +28,11 @@ export const ACTIVITY_COPY = {
     unresolved: count => `${count} 项未完成或未确认`,
     allSucceeded: '全部成功',
     input: '消息',
+    continueLabel: '继续',
+    continueMessage: '基于已有结果继续',
+    runInterrupted: '本轮已中断',
+    noFinalAnswer: '工具执行已结束，模型没有给出最终答复。',
+    noAnswer: '模型没有给出答复。',
     context: '上下文',
     closeContext: '关闭上下文用量',
     contextUsage: label => `约 ${label} tokens`,

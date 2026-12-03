@@ -33,10 +33,13 @@ import {
     shouldRequireSlashCommandApproval,
 } from './slash-command-policy.js';
 import { createSessionStore } from './state/session-store.js';
+import { bindBackup } from '../backup/panel.js';
+import { BACKUP_COPY } from '../backup/copy.js';
 import { createWorkspaceStore } from './workspace/workspace-store.js';
 import { closeAssistantWorkspace } from './workspace/workspace-lifecycle.js';
 import { ACTIVITY_COPY } from './ui/activity-copy.js';
 import { bindComposerActions, confirmCardReload } from './ui/composer.js';
+import { confirmInDialog } from './ui/confirm-dialog.js';
 import { COMPOSER_COPY } from './ui/composer-copy.js';
 import { ASSISTANT_NARROW_QUERY, isAssistantMobileDevice, shouldAutoRevealWorkspace } from '../shared/window-layout.js';
 import { isLocalSourceFileModified } from '../shared/local-workspace-kernel.js';
@@ -301,6 +304,7 @@ function restoreSession() {
 }
 
 const deferredHostDrafts = [];
+let backupActive = false;
 
 function takeHostDraft(text) {
     const input = document.querySelector('#xb-assistant-input');
@@ -314,8 +318,9 @@ function takeHostDraft(text) {
 }
 
 async function closeAssistantAfterWorkspaceFlush() {
+    if (backupActive) { showToast(BACKUP_COPY.busy); return false; }
     const closed = await sendWorkflow.closeWith(() => closeAssistantWorkspace({
-        state, cancelRun: () => cancelActiveRun(''),
+        state, cancelRun: cancelActiveRun,
         waitForPendingSend: sendWorkflow.waitForPendingSend,
         flushEditorChanges: flushPendingWorkspaceChanges,
         // The handoff notice is posted before this same-origin host round trip, so
@@ -959,7 +964,10 @@ const {
     renderAttachmentGallery,
 } = attachmentsManager;
 
+const confirmAction = (options, signal) => confirmInDialog(document.getElementById('xb-assistant-confirm-dialog'), options, signal);
+
 const localSourcesManager = createLocalSourcesManager({
+    confirm: confirmAction,
     state,
     createRequestId,
     showToast,
@@ -1226,8 +1234,7 @@ async function reloadCurrentCard(run) {
     const signal = run.controller.signal;
     const preview = await callHostTool(TOOL_NAMES.CARD_FILES, { action: 'prepare' }, { runId: run.id, requestType, signal });
     try {
-        const dialog = document.getElementById('xb-assistant-card-reload-dialog');
-        if (!await confirmCardReload(dialog, preview, signal)) return;
+        if (!await confirmCardReload(confirmAction, preview, signal)) return;
         const card = await runtime.loadCurrentCard(run, options =>
             callHostTool(TOOL_NAMES.CARD_FILES, { action: 'apply', id: preview.id }, { ...options, requestType }));
         // A handoff about the previous card no longer describes this workspace; the host drops its copy too.
@@ -1276,7 +1283,7 @@ const sendWorkflow = createSendWorkflow({
         return run;
     },
     executeRun: executeAssistantRun,
-    cancelRun: () => cancelActiveRun('本轮请求已终止。'),
+    cancelRun: cancelActiveRun,
     render, describeError,
     reportFailure: error => showToast(MESSAGE_ACTION_COPY.saveFailed(error)),
 });
@@ -1288,7 +1295,6 @@ function createAssistantRun({ activate = true } = {}) {
         toolRequestIds: new Set(),
         workspaceBaseline: captureRunWorkspaceBaseline(),
         deliverySettings: deliverySettingsForRun(showToast),
-        cancelNotice: '',
         lastLightBrakeKey: '',
         toolErrorStreakKey: '',
         toolErrorStreakCount: 0,
@@ -1310,7 +1316,7 @@ async function executeAssistantRun(run) {
     try {
         await runAssistantLoop(run);
     } catch (error) {
-        const notice = isAbortError(error) ? run.cancelNotice : error.compactionReported ? ''
+        const notice = isAbortError(error) || error.compactionReported ? ''
             : describeModelRequestFailure(describeError(error), error, run);
         settleAssistantRunFailure({ messages: state.messages,
             notice,
@@ -1420,9 +1426,52 @@ function render() {
     });
 }
 
+async function runBackup(direction, signal, applying) {
+    if (backupActive || state.isBusy || state.isPreparingRun || state.isClearingConversation || state.isClosingAssistant
+        || state.localImportProgress.active) throw new Error(BACKUP_COPY.busy);
+    if (state.editingMessageIndex >= 0) throw new Error(BACKUP_COPY.edit);
+    backupActive = state.isPreparingRun = true;
+    async function settleLocalWrites() {
+        signal.throwIfAborted();
+        if (!await flushPendingWorkspaceChanges()) throw new Error(BACKUP_COPY.unsaved);
+        await requestHost(WORKSPACE_MESSAGE_TYPES.FLUSH);
+        const ui = await workspaceStore.flushWorkspace();
+        if (!ui.ok) throw new Error(ui.error);
+        if ((await sessionStore.waitForWrites())?.ok === false) {
+            const retry = await persistSession();
+            if (!retry.ok) throw new Error(retry.error);
+        }
+        if (hasPendingWorkspaceChanges() || Object.keys(state.workspaceDrafts).length) throw new Error(BACKUP_COPY.unsaved);
+        signal.throwIfAborted();
+    }
+    try {
+        const { uploadBackup, restoreBackup } = await import('../backup/transfer.js');
+        if (direction === 'upload') {
+            await settleLocalWrites();
+            await uploadBackup(state.assistantSessionId, signal);
+            return;
+        }
+        const { data, sessionId } = await restoreBackup(state.assistantSessionId, signal, async () => {
+            await settleLocalWrites();
+            applying();
+        });
+        resetCompactionState();
+        sessionStore.adoptSession(sessionId, data, data.messages);
+        state.workspaceSelectionContext = null;
+        state.messageActionFeedback = {};
+        resumeChatFollowing();
+        await localSourcesManager.applyExternalLocalSources(data.localSources);
+        post(WORKSPACE_MESSAGE_TYPES.HYDRATE, { localSources: state.localSources, kernelVersion: WORKSPACE_KERNEL_VERSION });
+    } finally {
+        backupActive = state.isPreparingRun = false;
+        render();
+    }
+}
+
 function bindEvents(root) {
     bindContextMeter(root);
-    bindComposerActions(root, { state, loadCard: () => executeComposerAction('card'),
+    bindBackup(root, { run: runBackup, showToast });
+    bindComposerActions(root, { state, confirm: confirmAction, loadCard: () => executeComposerAction('card'),
         compact: () => executeComposerAction('compact'), changePermission: changeComposerPermission });
     const input = root.querySelector('#xb-assistant-input');
     const imageInput = root.querySelector('#xb-assistant-image-input');
@@ -1575,7 +1624,15 @@ function bindEvents(root) {
         messageActionFeedbackTimers.set(feedbackKey, timer);
     };
 
+    const handleSend = async (send) => {
+        try {
+            await send();
+        } catch (error) {
+            showToast(MESSAGE_ACTION_COPY.saveFailed(describeError(error)));
+        }
+    };
     const handleAssistantPanelClick = async (event) => {
+        if (event.target.closest('button.xb-assistant-continue')) return handleSend(sendWorkflow.continueFromNotice);
         const approvalButton = event.target.closest('[data-approval-id][data-approval-decision]');
         if (approvalButton) {
             const approvalId = approvalButton.dataset.approvalId || '';
@@ -1630,7 +1687,7 @@ function bindEvents(root) {
             if (state.isBusy) return;
             const textarea = root.querySelector(`.xb-assistant-bubble[data-message-index="${messageIndex}"] .xb-assistant-message-editor`);
             const nextContent = String(textarea?.value || '').trim();
-            if (!nextContent && !(message.role === 'user' && message.attachments?.length)) {
+            if (!nextContent && !message.attachments?.length) {
                 showToast(MESSAGE_ACTION_COPY.empty);
                 return;
             }
@@ -1648,7 +1705,10 @@ function bindEvents(root) {
         if (action === 'delete') {
             if (state.isBusy) return;
             const wholeTurn = message.role === 'user';
-            if (wholeTurn && messageIndex < state.messages.length - 1 && !window.confirm(MESSAGE_ACTION_COPY.deleteTurn)) return;
+            if (wholeTurn && messageIndex < state.messages.length - 1
+                && !await confirmAction({ title: MESSAGE_ACTION_COPY.deleteTurn, confirm: MESSAGE_ACTION_COPY.delete.label })) return;
+            // The dialog awaits; the conversation may have moved on meanwhile.
+            if (state.isBusy || state.isPreparingRun || state.messages[messageIndex] !== message) return;
             state.isPreparingRun = true;
             try {
                 const next = wholeTurn ? rewindUserTurn(state, messageIndex, false)
@@ -1817,11 +1877,7 @@ function bindEvents(root) {
 
     root.querySelector('#xb-assistant-form').addEventListener('submit', async (event) => {
         event.preventDefault();
-        try {
-            await sendWorkflow.submit(input, resizeComposer);
-        } catch (error) {
-            showToast(MESSAGE_ACTION_COPY.saveFailed(describeError(error)));
-        }
+        await handleSend(() => sendWorkflow.submit(input, resizeComposer));
     });
 
     input.addEventListener('input', resizeComposer);

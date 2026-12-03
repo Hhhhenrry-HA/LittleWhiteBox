@@ -9,6 +9,7 @@ import { COORDINATION_TOOLS } from '../../skills/contract.js';
 import { imageResultFiles } from '../../shared/image-tools.js';
 import { dropInvalidatedThinkingFromMessage } from '../../../agent-core/runtime/protocol.js';
 import { estimateTokenCount, estimateConversationTokens, estimateMessageTokenCosts } from '../../../agent-core/runtime/context-tokens.js';
+import { projectModelHistory } from '../state/message-history.js';
 
 // The delegate's visible conclusion may be empty even after it produced images.
 // Preserve its exact handoff as data; never store or send image bytes in a summary.
@@ -71,6 +72,7 @@ export function createHistoryCompactionController(deps) {
             return '';
         }
         if (message.role === 'tool') {
+            if (message.replayOnly) return message.content;
             const display = formatToolResultDisplay(message);
             const lines = [
                 display?.summary ? `工具摘要:\n${display.summary}` : '',
@@ -137,7 +139,7 @@ export function createHistoryCompactionController(deps) {
     async function summarizeMessages({ adapter, providerConfig, presetName }, messages, summary, signal, handoffs) {
         try {
             const inputLimit = requestInputLimit(providerConfig);
-            for (const lines of buildSummaryChunks(splitMessagesIntoTurns(messages), handoffs, inputLimit)) {
+            for (const lines of buildSummaryChunks(splitMessagesIntoTurns(projectModelHistory(messages)), handoffs, inputLimit)) {
                 const request = buildSummaryRequest(buildSummarySource(lines, summary), providerConfig, signal);
                 const inputTokens = estimateConversationTokens({ messages: [{ role: 'system', content: request.systemPrompt }, ...request.messages],
                     tools: request.tools, providerConfig });
@@ -183,11 +185,16 @@ export function createHistoryCompactionController(deps) {
         const fixed = count(toProviderMessages([...(pinned ? [pinned] : []), ...pinnedMessages], { ...options, historySummary: '', estimateImages: true }));
         checkLimit(fixed);
         const costs = mapMessageCosts(original, estimateMessageTokenCosts(original, tools, providerConfig));
+        // Match the projected costs back to timeline rows; the optional reminder follows history.
+        const sourceIndices = projectModelHistory(context, (_message, index) => index);
+        const historyOffset = costs.length - Number(!!options.finalAnswerReminderText) - sourceIndices.length;
+        const timelineCosts = context.map(() => 0);
+        sourceIndices.forEach((sourceIndex, i) => { timelineCosts[sourceIndex] += costs[historyOffset + i]; });
         const tailCapacity = Math.max(0, limit - fixed - (providerConfig.maxTokens || 0));
         const recentStart = context.findLastIndex(message => message.role === 'user');
         const { archived, retained, priorCount } = options.manual
             ? { archived: context.slice(0, Math.max(0, recentStart)), retained: context.slice(Math.max(0, recentStart)), priorCount: Math.max(0, recentStart) }
-            : selectCompactionRange(context, costs.slice(costs.length - context.length), limit, tailCapacity, pinnedMessages);
+            : selectCompactionRange(context, timelineCosts, limit, tailCapacity, pinnedMessages);
         if (!archived.length || skippedThrough.get(runKey) === archived.at(-1)) {
             checkLimit(before);
             return original;

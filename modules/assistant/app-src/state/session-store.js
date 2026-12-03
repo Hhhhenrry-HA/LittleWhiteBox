@@ -3,14 +3,10 @@ import { resetMessageWindow } from '../../../agent-core/ui/message-windowing.js'
 import db, { metaTable, messagesTable, plansTable, sessionsTable } from './session-db.js';
 import { describePersistenceError } from '../../shared/persistence-error.js';
 import { loadedSkillIds } from '../../shared/skill-tools.js';
+import { CURRENT_SESSION_META_KEY, createAssistantSessionId, assertCurrentSession } from '../../shared/session-identity.js';
 
 const LEGACY_SESSION_ID = 'default';
-const CURRENT_SESSION_META_KEY = 'currentSessionId';
 let writeQueue = Promise.resolve();
-
-function createAssistantSessionId() {
-    return `asst-session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
 
 function cloneJson(value) {
     if (value === undefined) return undefined;
@@ -60,7 +56,7 @@ function serializeMessage(message, normalizeAttachments, normalizeThoughtBlocks,
 function normalizeRestoredMessage(message, deps) {
     const { normalizeAttachments, normalizeThoughtBlocks, createRequestId } = deps;
     if (!message || typeof message !== 'object') return null;
-    if (!['user', 'assistant', 'tool'].includes(message.role)) return null;
+    if (!['user', 'assistant', 'tool', 'notice'].includes(message.role)) return null;
     if (message.approvalRequest) return null;
 
     return {
@@ -159,7 +155,8 @@ export function createSessionStore(deps) {
     }
 
     async function saveSnapshot(snapshot) {
-        await db.transaction('rw', sessionsTable, messagesTable, async () => {
+        await db.transaction('rw', metaTable, sessionsTable, messagesTable, async () => {
+            await assertCurrentSession(metaTable, snapshot.sessionId);
             await sessionsTable.put({
                 id: snapshot.sessionId,
                 updatedAt: Date.now(),
@@ -200,6 +197,7 @@ export function createSessionStore(deps) {
                     const previousSessionId = await resolveCurrentSessionId();
                     const nextSessionId = createAssistantSessionId();
                     await db.transaction('rw', sessionsTable, messagesTable, plansTable, metaTable, async () => {
+                        await assertCurrentSession(metaTable, previousSessionId);
                         await messagesTable.where('sessionId').equals(previousSessionId).delete();
                         await sessionsTable.delete(previousSessionId);
                         await plansTable.where('sessionId').equals(previousSessionId).delete();
@@ -233,6 +231,13 @@ export function createSessionStore(deps) {
         const session = await sessionsTable.get(sessionId);
         const messages = await messagesTable.where('sessionId').equals(sessionId).toArray();
         messages.sort((left, right) => Number(left.order || 0) - Number(right.order || 0));
+        adoptSession(sessionId, session, messages);
+        state.sidebarCollapsed = true;
+    }
+
+    function adoptSession(sessionId, session, messages) {
+        currentSessionId = sessionId;
+        state.assistantSessionId = sessionId;
         state.messages = messages.map(message => normalizeRestoredMessage(message, {
             normalizeAttachments, normalizeThoughtBlocks, createRequestId,
         })).filter(Boolean);
@@ -240,12 +245,13 @@ export function createSessionStore(deps) {
         state.compactionPending = false;
         state.archivedSkillIds = loadedSkillIds([], session?.archivedSkillIds);
         resetMessageWindow(state);
-        state.sidebarCollapsed = true;
     }
 
     return {
         clearSession,
         persistSession,
         restoreSession,
+        adoptSession,
+        waitForWrites: () => writeQueue,
     };
 }

@@ -2,8 +2,10 @@ import { deliveryPanelMarkup } from '../../plugins/delivery/panel.js';
 import { buildAgentSettingsPanelMarkup } from '../../../agent-core/ui/settings-markup.js';
 import { ACTIVITY_COPY as C } from './activity-copy.js';
 import { chromeIcon } from './chrome-icons.js';
+import { backupButton, backupDialog } from '../../backup/panel.js';
 import { contextMeterMarkup } from './context-meter.js';
-import { cardReloadDialogMarkup, composerActionsMarkup } from './composer.js';
+import { composerActionsMarkup } from './composer.js';
+import { confirmDialogMarkup } from './confirm-dialog.js';
 import { COMPOSER_COPY } from './composer-copy.js';
 import { compactionPanelMarkup } from './compaction-panel.js';
 import { SETTINGS_COPY as S } from './settings-menu.js';
@@ -60,6 +62,7 @@ export function buildAppMarkup(state) {
                 <section class="xb-assistant-toolbar">
                     <div class="xb-assistant-toolbar-cluster">
                         ${contextMeterMarkup()}
+                        ${backupButton()}
                         <button id="xb-assistant-clear" type="button" class="xb-assistant-chrome-button" aria-label="${C.clearConversation}" title="${C.clearConversation}">${chromeIcon('clear')}</button>
                     </div>
                 </section>
@@ -127,7 +130,8 @@ export function buildAppMarkup(state) {
                     </aside>
                 </div>
             </main>
-            ${cardReloadDialogMarkup()}
+            ${confirmDialogMarkup()}
+            ${backupDialog()}
         </div>
     `;
     return markup;

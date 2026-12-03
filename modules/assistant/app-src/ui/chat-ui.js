@@ -8,6 +8,8 @@ import { createToolActivityProjection } from './tool-activity.js';
 import { createToolProcess } from './tool-process.js';
 import { createMessageActions, MESSAGE_ACTION_COPY } from './message-actions.js';
 import { getMessageActions } from '../state/message-actions.js';
+import { isAssistantWithoutReply } from '../state/message-history.js';
+import { ACTIVITY_COPY } from './activity-copy.js';
 import { expandMessageWindow, getMessageWindow } from '../../../agent-core/ui/message-windowing.js';
 
 function isAssistantToolCallMessageForWindow(message) {
@@ -276,32 +278,18 @@ export function createChatUi(deps) {
     function buildMessageBubble(message, messageIndex = -1) {
         const bubble = document.createElement('div');
         bubble.className = `xb-assistant-bubble role-${message.role}`;
+        bubble.setAttribute('role', 'group');
+        bubble.setAttribute('aria-label', ACTIVITY_COPY.author[message.role]);
         if (Number.isInteger(messageIndex) && messageIndex >= 0) {
             bubble.dataset.messageIndex = String(messageIndex);
         }
         const assistantContentText = String(message.content || '').trim();
-        const canShowActions = getMessageActions(state.messages, messageIndex).length > 0;
-        const isEditing = canShowActions && state.editingMessageIndex === messageIndex;
+        const actions = getMessageActions(state.messages, messageIndex);
+        const isEditing = state.editingMessageIndex === messageIndex && actions.includes('edit');
         bubble.classList.toggle('is-editing', isEditing);
-
-        const metaRow = document.createElement('div');
-        metaRow.className = 'xb-assistant-meta-row';
-
-        const meta = document.createElement('div');
-        meta.className = 'xb-assistant-meta';
-        meta.textContent = message.role === 'user'
-            ? '你'
-            : `小白助手${message.streaming ? ' · 正在生成' : ''}${Array.isArray(message.thoughts) && message.thoughts.length ? ` · 含 ${message.thoughts.length} 段思考` : ''}`;
-        metaRow.appendChild(meta);
-
-        bubble.appendChild(metaRow);
 
         const content = document.createElement('div');
         content.className = 'xb-assistant-content xb-assistant-markdown';
-        const fallbackContent = message.role === 'assistant'
-            ? (message.streaming ? '思考中…' : '我先查一下相关代码。')
-            : '';
-        const bodyText = assistantContentText || String(fallbackContent || '').trim();
         const thoughtDetails = buildThoughtDetails(message);
 
         if (isEditing) {
@@ -313,11 +301,11 @@ export function createChatUi(deps) {
             textarea.setAttribute('aria-label', MESSAGE_ACTION_COPY.editor);
             editorWrap.appendChild(textarea);
             bubble.appendChild(editorWrap);
-        } else if (bodyText) {
+        } else if (assistantContentText) {
             if (thoughtDetails) {
                 bubble.appendChild(thoughtDetails);
             }
-            content.appendChild(buildMarkdownFragment(bodyText, {
+            content.appendChild(buildMarkdownFragment(assistantContentText, {
                 onPathClick: onLocalPathClick,
                 codeBlockClassName: 'xb-assistant-codeblock',
                 codeCopyClassName: 'xb-assistant-code-copy',
@@ -335,8 +323,8 @@ export function createChatUi(deps) {
             bubble.appendChild(gallery);
         }
 
-        if (canShowActions) {
-            appendMessageActions(bubble, message, messageIndex, isEditing);
+        if (actions.length) {
+            appendMessageActions(bubble, message, messageIndex, actions, isEditing);
         }
 
         return bubble;
@@ -358,6 +346,34 @@ export function createChatUi(deps) {
                 return node;
             },
         };
+    }
+
+    function createNoticeUnit(message) {
+        const disabled = Boolean(state.isBusy || state.isPreparingRun || state.isClearingConversation || state.isClosingAssistant);
+        return { key: message, signature: disabled, build() {
+            const row = document.createElement('div');
+            row.className = 'xb-assistant-run-notice';
+            const reason = document.createElement('span');
+            reason.textContent = message.content;
+            if (message.content.length > 100 || message.content.includes('\n')) {
+                const details = document.createElement('details');
+                const summary = document.createElement('summary');
+                summary.textContent = ACTIVITY_COPY.runInterrupted;
+                details.append(summary, reason);
+                row.append(details);
+            } else {
+                reason.setAttribute('role', 'status');
+                row.append(reason);
+            }
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'xb-assistant-continue';
+            button.textContent = ACTIVITY_COPY.continueLabel;
+            button.title = ACTIVITY_COPY.continueMessage;
+            button.disabled = disabled;
+            row.append(button);
+            return row;
+        } };
     }
 
     function createProcessUnit(messages, running) {
@@ -409,12 +425,18 @@ export function createChatUi(deps) {
                         !!state.isBusy && end === state.messages.length));
                 }
                 const message = state.messages[index];
+                if (message.role === 'notice') {
+                    if (index === state.messages.length - 1) units.push(createNoticeUnit(message));
+                    continue;
+                }
+                const noReply = isAssistantWithoutReply(message);
+                if (noReply && !message.thoughts?.length && !message.attachments?.length) continue;
                 const images = messageImages(message);
                 if (images.length) units.push(createImageResultUnit(message, images));
                 const body = deliveredText(state.messages, index);
                 if (body !== undefined) {
                     units.push(createMessageRenderUnit(message, index, body));
-                } else if ((index < firstTool || index >= processEnd) && message.role !== 'tool' && !message.approvalRequest) {
+                } else if ((index < firstTool || index >= processEnd || noReply) && message.role !== 'tool' && !message.approvalRequest) {
                     units.push(createMessageRenderUnit(message, index));
                 }
             }

@@ -1,13 +1,8 @@
 import db, { workspaceImageBlobsTable, workspaceTable } from './session-db.js';
 import { reconcileDeletedCardFiles } from '../../card-workspace/deleted-files.js';
-import { normalizeWorkspaceState, normalizeWorkspaceUiState, WORKSPACE_RECORD_ID } from './workspace-state.js';
+import { normalizeWorkspaceState, normalizeWorkspaceUiState, WORKSPACE_RECORD_ID, workspaceImageReferences } from './workspace-state.js';
 import { findLocalSourceFileByPath, normalizeLocalSources, validateLocalSourcesSnapshot } from './local-workspace-kernel.js';
 import { applyWorkspaceObservations, findWorkspaceConflicts, reconcileEditorWriteRetry, WORKSPACE_CONFLICT } from './workspace-preconditions.js';
-
-function imageReferences(sources) {
-    return new Map(sources.flatMap(source => source.files.filter(file => file.kind === 'image')
-        .map(file => [file.blobId, file])));
-}
 
 export function createWorkspaceRepository(database = db) {
     const table = database.table(workspaceTable.name);
@@ -31,6 +26,24 @@ export function createWorkspaceRepository(database = db) {
 
     async function readWorkspace() {
         return normalizeWorkspaceState(await table.get(WORKSPACE_RECORD_ID));
+    }
+
+    // These participate in the caller's wider conversation+workspace transaction.
+    async function readDocuments() {
+        const workspace = await table.get(WORKSPACE_RECORD_ID);
+        const localSources = workspace?.localSources ?? [];
+        const refs = workspaceImageReferences(localSources);
+        const images = await imageTable.bulkGet([...refs.keys()]);
+        return { localSources, deletedCardFiles: workspace?.deletedCardFiles ?? [], blobs: images.map(row => row?.blob) };
+    }
+
+    async function replaceDocuments({ localSources, deletedCardFiles }, blobs) {
+        const ui = normalizeWorkspaceUiState(await table.get(WORKSPACE_RECORD_ID));
+        const ids = [...workspaceImageReferences(localSources).keys()];
+        await imageTable.clear();
+        await imageTable.bulkAdd(ids.map((id, i) => ({ id, blob: blobs[i] })));
+        await table.put({ ...ui, id: WORKSPACE_RECORD_ID, updatedAt: Date.now(), localSources,
+            ...(deletedCardFiles.length ? { deletedCardFiles } : {}) });
     }
 
     async function saveWorkspaceUiState(value) {
@@ -73,8 +86,8 @@ export function createWorkspaceRepository(database = db) {
                 && deleted.every((path, index) => path === current.deletedCardFiles[index])) return { result, committed: true, localSources };
             const validation = validateLocalSourcesSnapshot(localSources);
             if (!validation.ok) throw new Error('workspace_invariant_failed');
-            const previousImages = imageReferences(current.localSources);
-            const nextImages = imageReferences(localSources);
+            const previousImages = workspaceImageReferences(current.localSources);
+            const nextImages = workspaceImageReferences(localSources);
             for (const [id, file] of nextImages) {
                 const previous = previousImages.get(id);
                 if (previous) {
@@ -99,7 +112,7 @@ export function createWorkspaceRepository(database = db) {
         });
     }
 
-    return { readWorkspace, saveWorkspaceUiState, commitWorkspaceMutation, readWorkspaceImage, readWorkspaceImageById };
+    return { readWorkspace, readDocuments, replaceDocuments, saveWorkspaceUiState, commitWorkspaceMutation, readWorkspaceImage, readWorkspaceImageById };
 }
 
 export const workspaceRepository = createWorkspaceRepository();
