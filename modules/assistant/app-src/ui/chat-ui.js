@@ -4,7 +4,7 @@ import { deliveredText } from '../../plugins/delivery/history.js';
 import { isTimelineCompaction } from '../state/compaction-history.js';
 import { compactionRow } from './compaction-row.js';
 import { buildMarkdownFragment } from '../../../agent-core/ui/message-markdown.js';
-import { createToolActivityProjection } from './tool-activity.js';
+import { createToolActivityProjection, isToolProcessStep } from './tool-activity.js';
 import { createToolProcess } from './tool-process.js';
 import { createMessageActions, MESSAGE_ACTION_COPY } from './message-actions.js';
 import { getMessageActions } from '../state/message-actions.js';
@@ -382,6 +382,7 @@ export function createChatUi(deps) {
         if (!view) {
             view = createToolProcess({
                 project: projectTools,
+                renderThoughts: buildThoughtDetails,
                 renderText: text => buildMarkdownFragment(text, {
                     onPathClick: onLocalPathClick,
                     codeBlockClassName: 'xb-assistant-codeblock',
@@ -436,7 +437,8 @@ export function createChatUi(deps) {
                 const body = deliveredText(state.messages, index);
                 if (body !== undefined) {
                     units.push(createMessageRenderUnit(message, index, body));
-                } else if ((index < firstTool || index >= processEnd || noReply) && message.role !== 'tool' && !message.approvalRequest) {
+                } else if (message.role !== 'tool' && !message.approvalRequest
+                    && (index < firstTool || index >= processEnd || !isToolProcessStep(message))) {
                     units.push(createMessageRenderUnit(message, index));
                 }
             }

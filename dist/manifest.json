@@ -1,8 +1,8 @@
 {
-  "buildId": "3672e52ba1ce9b600644",
+  "buildId": "42c04f3f18ec400fbf11",
   "entries": {
     "apps/assistant": {
-      "file": "apps/assistant-B-m7z1KO.js",
+      "file": "apps/assistant-Dulb0_-G.js",
       "css": []
     },
     "apps/debug-panel": {
@@ -98,7 +98,7 @@
     }
   },
   "resources": {
-    "apps/assistant-B-m7z1KO.js": {
+    "apps/assistant-Dulb0_-G.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/build-assets-CzCSC94G.js",

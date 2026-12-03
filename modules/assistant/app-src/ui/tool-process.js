@@ -1,6 +1,6 @@
 import { ACTIVITY_COPY as C } from './activity-copy.js';
 
-export function createToolProcess({ project, renderText }) {
+export function createToolProcess({ project, renderText, renderThoughts }) {
     const node = document.createElement('section');
     node.className = 'xb-assistant-process';
     const toggle = document.createElement('button');
@@ -16,11 +16,11 @@ export function createToolProcess({ project, renderText }) {
         rows.forEach((row, index) => {
             let view = mounted.get(row.key);
             if (!view) {
-                const element = document.createElement('div');
+                const element = row.type === 'thoughts' ? renderThoughts(row.message) : document.createElement('div');
+                view = { element };
                 if (row.type === 'text') {
                     element.className = 'xb-assistant-process-text xb-assistant-markdown';
-                    view = { element };
-                } else {
+                } else if (row.type === 'tool') {
                     element.className = 'xb-assistant-operation';
                     const dot = document.createElement('i'), label = document.createElement('span');
                     const note = document.createElement('small');
@@ -39,7 +39,7 @@ export function createToolProcess({ project, renderText }) {
                     view.element.replaceChildren(renderText(row.text));
                     view.text = row.text;
                 }
-            } else {
+            } else if (row.type === 'tool') {
                 if (view.label.textContent !== row.label) view.label.textContent = row.label;
                 if (view.element.dataset.status !== row.status) {
                     view.element.dataset.status = row.status;

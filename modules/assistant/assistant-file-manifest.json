@@ -1595,7 +1595,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/ARCHITECTURE.md",
       "relativePath": "modules/assistant/ARCHITECTURE.md",
       "extension": ".md",
-      "sizeBytes": 24812
+      "sizeBytes": 25043
     },
     {
       "source": "littlewhitebox",
@@ -1882,7 +1882,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/chat-ui.js",
       "relativePath": "modules/assistant/app-src/ui/chat-ui.js",
       "extension": ".js",
-      "sizeBytes": 34567
+      "sizeBytes": 34679
     },
     {
       "source": "littlewhitebox",
@@ -1973,14 +1973,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/tool-activity.js",
       "relativePath": "modules/assistant/app-src/ui/tool-activity.js",
       "extension": ".js",
-      "sizeBytes": 5779
+      "sizeBytes": 6156
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/tool-process.js",
       "relativePath": "modules/assistant/app-src/ui/tool-process.js",
       "extension": ".js",
-      "sizeBytes": 4794
+      "sizeBytes": 4912
     },
     {
       "source": "littlewhitebox",
@@ -2779,6 +2779,13 @@
       "relativePath": "modules/assistant/tests/tool-images.test.js",
       "extension": ".js",
       "sizeBytes": 21097
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/tool-process-thoughts.test.js",
+      "relativePath": "modules/assistant/tests/tool-process-thoughts.test.js",
+      "extension": ".js",
+      "sizeBytes": 2453
     },
     {
       "source": "littlewhitebox",

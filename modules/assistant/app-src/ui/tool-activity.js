@@ -1,4 +1,5 @@
 import { describeToolCall, isWebTool, TOOL_NAMES } from '../tooling.js';
+import { isAssistantWithoutReply } from '../state/message-history.js';
 import { deliveryActivityLabels } from '../../plugins/delivery/history.js';
 import { ACTIVITY_COPY } from './activity-copy.js';
 import { COPY as CARD_COPY } from '../../../card-workspace/copy.js';
@@ -56,6 +57,11 @@ export function toolOutcome(result, toolName = result?.toolName) {
         ? result.unchanged ? CARD_COPY.assetDraftUnchanged : CARD_COPY.assetDraftNote : '' };
 }
 
+export function isToolProcessStep(message) {
+    return message.role === 'assistant' && !message.approvalRequest
+        && !(message.attachments?.length && isAssistantWithoutReply(message));
+}
+
 export function createToolActivityProjection(getActivity = () => null, getActions = () => []) {
     const calls = new WeakMap(), receipts = new WeakMap();
 
@@ -82,7 +88,10 @@ export function createToolActivityProjection(getActivity = () => null, getAction
         const rows = [], counts = { total: 0, succeeded: 0, failed: 0, unresolved: 0 };
         for (let index = 0; index < messages.length; index++) {
             const message = messages[index];
-            if (message.role !== 'assistant' || message.approvalRequest) continue;
+            if (!isToolProcessStep(message)) continue;
+            if (message.thoughts?.length) {
+                rows.push({ key: message.thoughts, type: 'thoughts', message });
+            }
             if (message.content?.trim()) rows.push({ key: message, type: 'text', text: message.content });
             const results = new Map();
             for (let next = index + 1; messages[next]?.role === 'tool'; next++) {
