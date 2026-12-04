@@ -923,7 +923,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/runtime/delegate-runner.js",
       "relativePath": "modules/agent-core/runtime/delegate-runner.js",
       "extension": ".js",
-      "sizeBytes": 16949
+      "sizeBytes": 17093
     },
     {
       "source": "littlewhitebox",
@@ -1021,7 +1021,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/runtime/tool-input-validation.js",
       "relativePath": "modules/agent-core/runtime/tool-input-validation.js",
       "extension": ".js",
-      "sizeBytes": 5001
+      "sizeBytes": 5072
     },
     {
       "source": "littlewhitebox",
@@ -1042,14 +1042,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/runtime/tool-result-pages.js",
       "relativePath": "modules/agent-core/runtime/tool-result-pages.js",
       "extension": ".js",
-      "sizeBytes": 3016
+      "sizeBytes": 3735
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/runtime/web-results.js",
       "relativePath": "modules/agent-core/runtime/web-results.js",
       "extension": ".js",
-      "sizeBytes": 1044
+      "sizeBytes": 1338
     },
     {
       "source": "littlewhitebox",
@@ -1658,7 +1658,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/main.js",
       "relativePath": "modules/assistant/app-src/main.js",
       "extension": ".js",
-      "sizeBytes": 83531
+      "sizeBytes": 83647
     },
     {
       "source": "littlewhitebox",
@@ -1686,7 +1686,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime.js",
       "relativePath": "modules/assistant/app-src/runtime.js",
       "extension": ".js",
-      "sizeBytes": 49143
+      "sizeBytes": 49929
     },
     {
       "source": "littlewhitebox",
@@ -1700,7 +1700,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime/card-load.js",
       "relativePath": "modules/assistant/app-src/runtime/card-load.js",
       "extension": ".js",
-      "sizeBytes": 2379
+      "sizeBytes": 2486
     },
     {
       "source": "littlewhitebox",
@@ -1742,7 +1742,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime/host-tool-requests.js",
       "relativePath": "modules/assistant/app-src/runtime/host-tool-requests.js",
       "extension": ".js",
-      "sizeBytes": 9669
+      "sizeBytes": 9849
     },
     {
       "source": "littlewhitebox",
@@ -1792,6 +1792,20 @@
       "relativePath": "modules/assistant/app-src/runtime/summary-request.js",
       "extension": ".js",
       "sizeBytes": 4680
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime/tool-failure.js",
+      "relativePath": "modules/assistant/app-src/runtime/tool-failure.js",
+      "extension": ".js",
+      "sizeBytes": 3316
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime/tool-input.js",
+      "relativePath": "modules/assistant/app-src/runtime/tool-input.js",
+      "extension": ".js",
+      "sizeBytes": 1414
     },
     {
       "source": "littlewhitebox",
@@ -1847,7 +1861,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/tooling.js",
       "relativePath": "modules/assistant/app-src/tooling.js",
       "extension": ".js",
-      "sizeBytes": 80130
+      "sizeBytes": 81018
     },
     {
       "source": "littlewhitebox",
@@ -2071,7 +2085,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/assistant.js",
       "relativePath": "modules/assistant/assistant.js",
       "extension": ".js",
-      "sizeBytes": 140471
+      "sizeBytes": 140931
     },
     {
       "source": "littlewhitebox",
@@ -2204,7 +2218,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/runtime-src/jsapi-runtime.js",
       "relativePath": "modules/assistant/runtime-src/jsapi-runtime.js",
       "extension": ".js",
-      "sizeBytes": 2473
+      "sizeBytes": 2530
     },
     {
       "source": "littlewhitebox",
@@ -2240,6 +2254,13 @@
       "relativePath": "modules/assistant/shared/extension-jsapi-manifest.ts",
       "extension": ".ts",
       "sizeBytes": 399
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/shared/host-tool-error.js",
+      "relativePath": "modules/assistant/shared/host-tool-error.js",
+      "extension": ".js",
+      "sizeBytes": 473
     },
     {
       "source": "littlewhitebox",
@@ -2393,7 +2414,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/shared/workspace-tool-paths.js",
       "relativePath": "modules/assistant/shared/workspace-tool-paths.js",
       "extension": ".js",
-      "sizeBytes": 5187
+      "sizeBytes": 5313
     },
     {
       "source": "littlewhitebox",
@@ -2498,7 +2519,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/composer-actions.test.js",
       "relativePath": "modules/assistant/tests/composer-actions.test.js",
       "extension": ".js",
-      "sizeBytes": 5537
+      "sizeBytes": 6004
     },
     {
       "source": "littlewhitebox",
@@ -2582,7 +2603,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/grep-concurrency.test.js",
       "relativePath": "modules/assistant/tests/grep-concurrency.test.js",
       "extension": ".js",
-      "sizeBytes": 10736
+      "sizeBytes": 10755
     },
     {
       "source": "littlewhitebox",
@@ -2638,7 +2659,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/jsapi-runtime.test.js",
       "relativePath": "modules/assistant/tests/jsapi-runtime.test.js",
       "extension": ".js",
-      "sizeBytes": 20685
+      "sizeBytes": 22417
     },
     {
       "source": "littlewhitebox",
@@ -2715,7 +2736,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/skill-activation-runtime.test.js",
       "relativePath": "modules/assistant/tests/skill-activation-runtime.test.js",
       "extension": ".js",
-      "sizeBytes": 33402
+      "sizeBytes": 35352
     },
     {
       "source": "littlewhitebox",
@@ -2771,7 +2792,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/tool-arguments.test.js",
       "relativePath": "modules/assistant/tests/tool-arguments.test.js",
       "extension": ".js",
-      "sizeBytes": 7671
+      "sizeBytes": 9624
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/tool-failure.test.js",
+      "relativePath": "modules/assistant/tests/tool-failure.test.js",
+      "extension": ".js",
+      "sizeBytes": 3279
     },
     {
       "source": "littlewhitebox",
@@ -2792,7 +2820,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/web-tools.test.js",
       "relativePath": "modules/assistant/tests/web-tools.test.js",
       "extension": ".js",
-      "sizeBytes": 21276
+      "sizeBytes": 21406
     },
     {
       "source": "littlewhitebox",
@@ -12242,7 +12270,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/definition/authoring.ts",
       "relativePath": "modules/variables/state3/definition/authoring.ts",
       "extension": ".ts",
-      "sizeBytes": 5958
+      "sizeBytes": 6737
     },
     {
       "source": "littlewhitebox",
@@ -13152,7 +13180,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/tests/draft-save.test.ts",
       "relativePath": "modules/variables/state3/tests/draft-save.test.ts",
       "extension": ".ts",
-      "sizeBytes": 1819
+      "sizeBytes": 3645
     },
     {
       "source": "littlewhitebox",

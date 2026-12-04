@@ -147,7 +147,7 @@ for (const name of [TOOL_NAMES.GREP, TOOL_NAMES.WRITE]) {
     test(`cancelled in-flight ${name} without a receipt keeps the correct activity`, async t => {
         t.mock.method(console, 'info', () => {});
         const run = { id: 'run', controller: new AbortController(), toolRequestIds: new Set(), workspaceBaseline: [] };
-        const argumentsJson = name === TOOL_NAMES.WRITE ? JSON.stringify({ path: 'local/test.md', content: 'test' }) : '{}';
+        const argumentsJson = JSON.stringify(name === TOOL_NAMES.WRITE ? { filePath: 'local/test.md', content: 'test' } : { pattern: 'test' });
         const state = { activeRun: run, messages: [{ role: 'user', content: 'test' }], archivedTurnCount: 0 };
         let dispatched;
         const ready = new Promise(resolve => { dispatched = resolve; });

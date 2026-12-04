@@ -95,6 +95,7 @@ export async function callReadableWorkspaceTool(name, args, callHost) {
     } catch (error) {
         if (error instanceof Error) {
             error.message = diagnostic(error.message);
+            if (Array.isArray(error.conflictPaths)) error.conflictPaths = error.conflictPaths.map(readableCardWorkspacePath);
             if (error.patchIssue) error.patchIssue = projectDiagnostics(project(error.patchIssue));
         }
         throw error;

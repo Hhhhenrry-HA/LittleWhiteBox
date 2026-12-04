@@ -7,6 +7,7 @@ import {
 import { applyWorkspaceObservations, buildWorkspacePreconditions } from '../../shared/workspace-preconditions.js';
 import { INVALID_LOOKUP_SCOPE, LOOKUP_SCOPES, describeInvalidLookupScope } from '../../shared/lookup-scope.js';
 import { JSAPI_CANCEL_NOTICE } from '../../shared/jsapi-contract.js';
+import { hostToolErrorFacts } from '../../shared/host-tool-error.js';
 import { buildPatchFailureResult } from '../../../agent-core/tools/apply-patch-execution.js';
 import { DRAW_COPY } from '../../../draw/assistant/contract.js';
 import { TOOL_NAMES } from '../tooling.js';
@@ -177,7 +178,8 @@ export function createHostToolRequestController(deps) {
     function buildToolFailureResult(toolName, args, error) {
         if (toolName === TOOL_NAMES.APPLY_PATCH && error?.patchIssue) return buildPatchFailureResult(error);
         const raw = String(error?.message || error || 'tool_failed');
-        const [code] = raw.split(':');
+        const { code: hostCode, ...facts } = hostToolErrorFacts(error);
+        const code = hostCode || raw.split(':', 1)[0];
         return {
             ok: false,
             toolName,
@@ -185,6 +187,7 @@ export function createHostToolRequestController(deps) {
             error: code || 'tool_failed',
             raw,
             message: describeError(error),
+            ...facts,
             ...(toolName === TOOL_NAMES.DRAW_IMAGE && ['tool_timeout', 'tool_aborted'].includes(code) ? { message: DRAW_COPY.cancelled } : {}),
             ...(toolName === TOOL_NAMES.RUN_JAVASCRIPT_API && ['tool_timeout', 'tool_aborted'].includes(code)
                 ? { message: `${describeError(error)} ${JSAPI_CANCEL_NOTICE}` } : {}),

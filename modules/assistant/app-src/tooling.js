@@ -520,6 +520,7 @@ const BASE_TOOL_DEFINITIONS = [
                 'The delegate only knows task/context/deliverable plus its system prompt; include needed paths, facts, constraints, current context, and plan details explicitly.',
                 'The delegate can use normal execution tools, but it does not manage plans and cannot delegate again.',
                 'Drawing results accompany its conclusion: images are saved workspace files; drawingFailures contain unresolved outcomes. A receiptId can be passed to SaveDrawImages to save an existing batch without generating again.',
+                `A completed delegation can return large failure details in diagnostics.data; use its reference and nextOffset with ${TOOL_RESULT_READ}.`,
             ].join('\n'),
             parameters: {
                 type: 'object',
@@ -929,6 +930,11 @@ function formatPlanToolResult(message, parsed = {}) {
     return null;
 }
 
+function diagnosticPageDisplay(page) {
+    return { details: page.data?.text ?? page.preview ?? '',
+        ...(Number.isSafeInteger(page.data?.nextOffset) ? { continuation: { reference: page.data.reference, offset: page.data.nextOffset } } : {}) };
+}
+
 function formatDelegateToolResult(message, parsed = {}) {
     if (message.toolName !== TOOL_NAMES.DELEGATE_RUN) return null;
     const trace = Array.isArray(parsed.toolTrace) ? parsed.toolTrace : [];
@@ -946,11 +952,14 @@ function formatDelegateToolResult(message, parsed = {}) {
         item.error ? `错误：${item.error}` : '',
         item.summary ? `摘要：${item.summary}` : '',
     ].filter(Boolean).join('；'));
+    const diagnostics = parsed.diagnostics && diagnosticPageDisplay(parsed.diagnostics);
     return {
+        ...diagnostics,
         summary: lines.join('\n'),
         details: [
             parsed.result ? `结果：\n${parsed.result}` : '',
             traceLines.length ? `工具轨迹：\n${traceLines.join('\n')}` : '',
+            diagnostics?.details,
         ].filter(Boolean).join('\n\n'),
     };
 }
@@ -966,6 +975,11 @@ export function formatToolResultDisplay(message) {
 
     if (parsed.error === TOOL_ARGUMENTS_INVALID) {
         return { summary: parsed.message, details: parsed.raw };
+    }
+
+    if (parsed.ok === false && (parsed.data?.reference || parsed.detailsUnavailable)) {
+        return { summary: [parsed.message || parsed.error || ACTIVITY_COPY.resultPage(0, parsed.data?.totalChars ?? parsed.totalChars),
+            parsed.note].filter(Boolean).join('\n'), ...diagnosticPageDisplay(parsed) };
     }
 
     if (message.toolName === TOOL_NAMES.CARD_FILES && parsed.ok === true && parsed.sourcePath) {
@@ -1374,7 +1388,7 @@ export function formatToolResultDisplay(message) {
                     ? '执行操作'
                     : '未知';
         const lines = [
-            `JS API 请求：${parsed.code || ''}`,
+            parsed.code ? `JS API 请求：${parsed.code}` : '',
             `请求性质：${requestKind}`,
             `状态：${status}`,
         ];

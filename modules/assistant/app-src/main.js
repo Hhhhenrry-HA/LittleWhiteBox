@@ -21,6 +21,7 @@ import { captureHandoff, commitUserTurn } from './context/handoff.js';
 import { appendHostDraft, createSendWorkflow } from './runtime/send-workflow.js';
 import { clearWorkspaceSelection, reconcileWorkspaceSelection, updateSelectionFromDom, updateSelectionFromEditor } from './context/workspace-selection.js';
 import { INVALID_LOOKUP_SCOPE, describeInvalidLookupScope } from '../shared/lookup-scope.js';
+import { hostToolErrorFacts } from '../shared/host-tool-error.js';
 import { normalizeMemoryFiles } from './memory/memory-files.js';
 import {
     DEFAULT_PRESET_NAME,
@@ -2085,7 +2086,7 @@ window.addEventListener('message', (event) => {
     if (data.type === 'xb-assistant:tool-error') {
         const entry = pendingToolCalls.get(data.payload?.requestId || '');
         if (!entry) return;
-        entry.reject(new Error(data.payload.error || 'tool_failed'));
+        entry.reject(Object.assign(new Error(data.payload.error || 'tool_failed'), hostToolErrorFacts(data.payload)));
     }
 });
 

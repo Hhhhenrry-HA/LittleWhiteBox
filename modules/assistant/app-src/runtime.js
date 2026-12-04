@@ -23,6 +23,8 @@ import {
 import { createApprovalController } from './runtime/approvals.js';
 import { createContextStatsController } from './runtime/context-stats.js';
 import { createHostToolRequestController } from './runtime/host-tool-requests.js';
+import { assistantToolInputFailure } from './runtime/tool-input.js';
+import { projectDelegateHandoff, projectToolFailure } from './runtime/tool-failure.js';
 import { createHistoryCompactionController, splitMessagesIntoTurns } from './runtime/history-compaction.js';
 import { projectModelHistory } from './state/message-history.js';
 import { createStreamingMessageController } from './runtime/streaming-messages.js';
@@ -199,7 +201,7 @@ export function createAssistantRuntime(deps) {
             role: 'tool',
             toolCallId,
             toolName,
-            content: JSON.stringify(toolResult, null, 2),
+            content: JSON.stringify(toolResult, null, toolResult?.ok === false ? undefined : 2),
         };
     }
 
@@ -386,7 +388,7 @@ export function createAssistantRuntime(deps) {
         };
     }
 
-    async function maybeAutoReadSlashSkill(run) {
+    async function maybeAutoReadSlashSkill(run, webResults) {
         const latestUserMessage = getLatestUserMessage();
         if (!latestUserMessage) return null;
         const rawContent = String(latestUserMessage.content || '').trim();
@@ -431,6 +433,7 @@ export function createAssistantRuntime(deps) {
             toolResult = buildToolFailureResult(TOOL_NAMES.READ_SKILL, { id: matchedSkill.id }, error);
         }
 
+        toolResult = projectToolFailure(webResults, toolResult);
         pushMessage(buildToolResultMessage({
             toolCallId,
             toolName: TOOL_NAMES.READ_SKILL,
@@ -473,6 +476,7 @@ export function createAssistantRuntime(deps) {
             resolveToolDefinitions: ({ messages, imageInput } = {}) => resolveToolDefinitions({ role: 'delegate', messages, imageInput }),
             isAbortError,
             TOOL_NAMES,
+            projectToolResult: result => projectToolFailure(webResults, result),
             executeToolCall: async (toolCall, parsedArguments, run, context = {}) => {
                 const result = await executeAssistantToolCall(toolCall, parsedArguments, run, {
                     allowDelegate: false,
@@ -487,11 +491,11 @@ export function createAssistantRuntime(deps) {
         });
     }
 
-    async function runDelegateTool(args, run) {
+    async function runDelegateTool(args, run, parentResults) {
         const policy = bindImages('delegate'), drawings = createDelegateDrawingResults();
         try {
             const result = await createAssistantDelegateRunner(createWebResults(createRequestId), policy, drawings).runDelegate(args, run);
-            return drawings.finish(result);
+            return projectDelegateHandoff(parentResults, drawings.finish(result));
         } finally { policy.release?.(); }
     }
 
@@ -503,9 +507,6 @@ export function createAssistantRuntime(deps) {
             if (toolCall.name !== TOOL_DELIVER && !options.toolCallsAreNative) return { ok: false, error: 'response_delivery_requires_native_tool_call' };
             return options.delivery.execute(toolCall.name, parsedArguments);
         }
-        const slashCommand = toolCall.name === TOOL_NAMES.RUN_SLASH_COMMAND
-            ? normalizeSlashCommand(parsedArguments.command)
-            : '';
         const isJsApiRun = toolCall.name === TOOL_NAMES.RUN_JAVASCRIPT_API;
         const trackToolErrors = options.trackToolErrors !== false;
         let jsApiAnalysis = null;
@@ -519,6 +520,14 @@ export function createAssistantRuntime(deps) {
                     return { ok: false, error: 'skill_tool_not_available', toolName: toolCall.name };
                 }
             }
+
+            const invalid = assistantToolInputFailure(toolCall.name, parsedArguments);
+            if (invalid) {
+                const reminder = trackToolErrors && recordToolErrorForLightBrake(run, toolCall.name, invalid.message);
+                return reminder ? { ...invalid, reminder } : invalid;
+            }
+            const slashCommand = toolCall.name === TOOL_NAMES.RUN_SLASH_COMMAND
+                ? normalizeSlashCommand(parsedArguments.command) : '';
 
             if (toolCall.name === TOOL_NAMES.RUN_SLASH_COMMAND && shouldRequireSlashCommandApproval(slashCommand)) {
                 state.progressLabel = '确认中';
@@ -601,7 +610,7 @@ export function createAssistantRuntime(deps) {
                         };
                     } else {
                         advanceToolActivity(toolCall, run, 'running');
-                        toolResult = await runDelegateTool(parsedArguments, run);
+                        toolResult = await runDelegateTool(parsedArguments, run, options.webResults);
                     }
                 } else if (toolCall.name === TOOL_NAMES.TOOL_RESULT_READ) {
                     run.controller.signal.throwIfAborted();
@@ -727,7 +736,7 @@ export function createAssistantRuntime(deps) {
         let lastRequestCompactions;
         const providerMessageOptions = { finalAnswerReminderText: '' };
 
-        await maybeAutoReadSlashSkill(run);
+        await maybeAutoReadSlashSkill(run, webResults);
 
         // The user's stop button ends a run; the loop itself sets no round cap.
         while (true) {
@@ -931,10 +940,10 @@ export function createAssistantRuntime(deps) {
                     advanceToolActivity(toolCall, run, 'preparing');
                     // Only the adapter knows how this batch arrived; call arguments and replay payloads cannot prove provenance.
                     const reminder = failure && recordToolErrorForLightBrake(run, toolCall.name, failure.error);
-                    const toolResult = failure ? { ...failure, ...(reminder ? { reminder } : {}) }
+                    const toolResult = projectToolFailure(webResults, failure ? { ...failure, ...(reminder ? { reminder } : {}) }
                         : await executeAssistantToolCall(toolCall, parsedArguments, run, {
                             webResults, allowedToolNames, delivery, toolCallsAreNative: result.toolCallsAreNative === true,
-                        });
+                        }));
                     if (toolCall.name === TOOL_DELIVER && toolResult?.ok === true) delivered = true;
                     pushMessage(buildToolResultMessage({
                         toolCallId: toolCall.id,

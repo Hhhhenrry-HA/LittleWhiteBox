@@ -1,4 +1,5 @@
 import { normalizeWebSettings } from '../agent-core/web/settings.js';
+import { TOOL_RESULT_PAGE_CHARS } from '../agent-core/runtime/tool-result-pages.js';
 import { tryParseJson } from '../../shared/common/json-candidate.js';
 import { getRequestHeaders } from "../../../../../../script.js";
 import * as scriptModule from "../../../../../../script.js";
@@ -29,6 +30,7 @@ import { isTauriTavernChatSurfaceManaged } from '../../integrations/tauritavern/
 import { normalizeSlashSkillTrigger } from "./app-src/slash-command-policy.js";
 import { parseApplyPatch } from "../agent-core/tools/apply-patch.js";
 import { buildPatchFailureResult, runPatchValidationAndApply } from "../agent-core/tools/apply-patch-execution.js";
+import { hostToolErrorFacts } from './shared/host-tool-error.js';
 import { createLocalSourcesToolRuntime } from "./shared/local-sources-tool-runtime.js";
 import { workspaceRepository } from './shared/workspace-repository.js';
 import { MAX_READ_RETURN_CHARS, MAX_READ_LINE_CHARS, headPreviewLines, sliceLinesWithBudget, truncateReadLine } from './shared/read-window.js';
@@ -1591,9 +1593,8 @@ async function writeLocalFile(args = {}, options = {}) {
         throw new Error(getWritableLocalPathError(rawPath));
     }
 
-    const content = typeof args.content === 'string'
-        ? args.content
-        : String(args.content ?? '');
+    const { content } = args;
+    if (typeof content !== 'string') throw new TypeError('Write requires a string content field.');
     const existingEntry = findLocalSourceFileByPath(targetPath, options.localSources);
     const update = upsertLocalSourceFile(options.localSources, targetPath, content);
     console.info('[Assistant][Write] writeLocalFile', {
@@ -2886,6 +2887,7 @@ function buildJsApiExecutionState(overrides = {}) {
 function buildJavaScriptApiToolResult({
     code = '',
     ok = false,
+    executed,
     output = '',
     execution = {},
     note = '',
@@ -2900,11 +2902,11 @@ function buildJavaScriptApiToolResult({
     skipped = false,
 } = {}) {
     return {
-        code: String(code || ''),
         ok: ok === true,
+        ...(executed === false ? { executed: false } : {}),
+        note: String(note || ''),
         output,
         execution: buildJsApiExecutionState(execution),
-        note: String(note || ''),
         requestKind: String(requestKind || 'unknown'),
         usedApis: Array.isArray(usedApis) ? usedApis.map((item) => String(item || '')).filter(Boolean) : [],
         calledApis: Array.isArray(calledApis) ? calledApis.map((item) => String(item || '')).filter(Boolean) : [],
@@ -2920,6 +2922,8 @@ function buildJavaScriptApiToolResult({
         limitReason: limitReason ? String(limitReason) : null,
         outputFormat: outputFormat ? String(outputFormat) : '',
         ...(skipped ? { skipped: true } : {}),
+        // The original call already carries the script; a long failed one must not fill the diagnostic.
+        ...(ok || code.length <= TOOL_RESULT_PAGE_CHARS ? { code: String(code || '') } : {}),
     };
 }
 
@@ -3592,6 +3596,7 @@ async function handleIframeMessage(event) {
                         requestId,
                         name: toolName,
                         error: error instanceof Error ? error.message : String(error || 'unknown_error'),
+                        ...hostToolErrorFacts(error),
                     },
                 });
             } finally {

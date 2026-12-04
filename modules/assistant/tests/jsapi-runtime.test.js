@@ -6,6 +6,9 @@ import { setImmediate } from 'node:timers';
 import * as runtimeModule from '../runtime-src/jsapi-runtime.js';
 import { JSAPI_ABORTED, JSAPI_CANCEL_NOTICE } from '../shared/jsapi-contract.js';
 import { toolOutcome } from '../app-src/ui/tool-activity.js';
+import { TOOL_RESULT_PAGE_CHARS } from '../../agent-core/runtime/tool-result-pages.js';
+import { createWebResults } from '../../agent-core/runtime/web-results.js';
+import { projectToolFailure } from '../app-src/runtime/tool-failure.js';
 import { createHostToolRequestController } from '../app-src/runtime/host-tool-requests.js';
 import { executeJavaScriptApi } from '../runtime-src/jsapi-execution.js';
 import { parseJavaScriptApi } from '../runtime-src/jsapi-analysis.js';
@@ -277,10 +280,35 @@ async function loadHost(ctx) {
     const selected=ast.body.filter(node=>node.type==='FunctionDeclaration' && needed.has(node.id.name));
     assert.equal(selected.length,needed.size);
     // eslint-disable-next-line no-new-func -- Execute the actual host functions with isolated dependencies.
-    return new Function('loadJsApiManifest','loadJsApiRuntimeModule','getContext','buildDocumentedJsApiNamespace','MAX_JSAPI_RETURN_CHARS',
+    return new Function('loadJsApiManifest','loadJsApiRuntimeModule','getContext','buildDocumentedJsApiNamespace','MAX_JSAPI_RETURN_CHARS','TOOL_RESULT_PAGE_CHARS',
         selected.map(node=>source.slice(node.start,node.end)).join('\n')+'\nreturn runJavaScriptApi;')(
-        async()=>manifest,async()=>runtimeModule,()=>ctx,()=>({}),50*1024);
+        async()=>manifest,async()=>runtimeModule,()=>ctx,()=>({}),50*1024,TOOL_RESULT_PAGE_CHARS);
 }
+
+// A failed long script may already have saved. Its first receipt must distinguish that from a preflight refusal (duplicate writes).
+test('long scripts keep execution evidence and recovery advice ahead of paged diagnostics', async () => {
+    const results = createWebResults(() => 'js');
+    let writes = 0;
+    const host = await loadHost({ saveMetadata() { writes++; } });
+    const padding = '/*' + 'x'.repeat(TOOL_RESULT_PAGE_CHARS * 2) + '*/';
+    const execute = async code => projectToolFailure(results, await host(args(padding + code)));
+    const refused = await execute('ctx.saveMetadata();');
+    assert.equal(refused.executed, false);
+    assert.equal(writes, 0);
+    const missing = await execute('ctx.saveMetadata(); if(false) return 1;');
+    assert.equal(writes, 1);
+    assert.equal(missing.execution.errorCode, 'jsapi_result_missing');
+    assert.ok(missing.note);
+    assert.ok(JSON.stringify(missing).length < TOOL_RESULT_PAGE_CHARS);
+    const thrown = await execute('ctx.saveMetadata(); throw new Error("E".repeat(50000)); return 1;');
+    assert.equal(writes, 2);
+    assert.equal(thrown.note, missing.note);
+    assert.equal(thrown.execution.errorCode, 'jsapi_execution_failed');
+    assert.ok(thrown.data.nextOffset);
+    assert.ok(!JSON.stringify(thrown).includes(padding));
+    assert.equal(results.read({ reference: thrown.data.reference, offset: thrown.data.nextOffset }).ok, true);
+    assert.equal(writes, 2);
+});
 
 test('real host reads only requested chat data and carries cancellation into the executor', async () => {
     let reads=0,writes=0;

@@ -32,7 +32,7 @@ test('card preview starts before confirmation, compaction confirms, and permissi
     assert.deepEqual([summaries, confirmations], [1, 2]);
 });
 
-for (const outcome of ['success', 'failure', 'timeout', 'cancel']) test(`local card load ${outcome} records only completed host evidence`, async () => {
+for (const outcome of ['success', 'failure', 'timeout', 'cancel', 'large']) test(`local card load ${outcome} records only completed host evidence`, async () => {
     const run = { id: 'run', controller: new AbortController() };
     const state = { messages: [], archivedSkillIds: [] };
     const calls = [], saved = [];
@@ -42,7 +42,8 @@ for (const outcome of ['success', 'failure', 'timeout', 'cancel']) test(`local c
         buildToolFailureResult(name, args, error) {
             assert.equal(name, 'CardFiles');
             assert.equal(args.action, 'open');
-            return { ok: false, error: error.message, message: 'translated error' };
+            return { ok: false, error: error.message, message: 'translated error',
+                ...(outcome === 'large' ? { raw: 'x'.repeat(300000) } : {}) };
         },
         async callHostTool(name, args, options) {
             assert.equal(name, 'ReadSkill');
@@ -51,7 +52,7 @@ for (const outcome of ['success', 'failure', 'timeout', 'cancel']) test(`local c
         },
         async openCard(options) {
             calls.push({ name: 'CardFiles' }); options.onDispatched();
-            if (outcome === 'failure') throw new Error('card unavailable');
+            if (outcome === 'failure' || outcome === 'large') throw new Error('card unavailable');
             if (outcome === 'timeout') throw new Error('tool_timeout');
             if (outcome === 'cancel') { run.controller.abort(); throw new Error('tool_aborted'); }
             const root = rootFor('角色 1.png');
@@ -76,6 +77,12 @@ for (const outcome of ['success', 'failure', 'timeout', 'cancel']) test(`local c
         const receipt = JSON.parse(results.at(-1).content);
         assert.equal(receipt.ok, false);
         assert.equal(toolOutcome(receipt, 'CardFiles').note, receipt.message);
+        if (outcome === 'large') {
+            // A manual action ends before the next model request: no dangling handle or unbounded replay.
+            assert.equal(receipt.data, undefined);
+            assert.equal(receipt.omittedChars, receipt.totalChars - receipt.preview.length);
+            assert.ok(results.at(-1).content.length < 16000);
+        }
     }
     const messages = saved.at(-1);
     const lastUser = messages.findLastIndex(message => message.role === 'user');

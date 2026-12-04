@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createAssistantRuntime } from '../app-src/runtime.js';
 import { TOOL_NAMES, formatToolResultDisplay, getAssistantToolDefinitions } from '../app-src/tooling.js';
 import { parseApplyPatch } from '../../agent-core/tools/apply-patch.js';
+import { loadWorkspaceHostTools } from './helpers/workspace-host.js';
 import { runPatchValidationAndApply } from '../../agent-core/tools/apply-patch-execution.js';
 import {
     findLocalSourceFileByPath, getWritableLocalPathError, moveLocalSourceFile,
@@ -24,7 +25,7 @@ const workspaceAdapter = {
     removeFile: removeLocalSourceFile, moveFile: moveLocalSourceFile,
 };
 
-function harness(t, role, sessionTransport, responses) {
+function harness(t, role, sessionTransport, responses, host) {
     t.mock.method(console, 'info', () => {});
     const sources = upsertLocalSourceFile([], path, original).nextSources;
     const run = { id: 'json-fixture', controller: new AbortController(), toolRequestIds: new Set(), workspaceBaseline: sources };
@@ -65,6 +66,13 @@ function harness(t, role, sessionTransport, responses) {
         post(type, payload) {
             if (type !== 'xb-assistant:tool-call') return;
             dispatched.push(payload);
+            if (host) {
+                void host(payload.name, payload.arguments, { localSources: state.localSources,
+                    onLocalSourcesUpdated: sources => { state.localSources = sources; } })
+                    .then(result => pendingToolCalls.get(payload.requestId).resolve(result),
+                        error => pendingToolCalls.get(payload.requestId).reject(error));
+                return;
+            }
             const { nextState, ...result } = runPatchValidationAndApply(parseApplyPatch(payload.arguments), state.localSources, workspaceAdapter);
             state.localSources = nextState;
             pendingToolCalls.get(payload.requestId).resolve(result);
@@ -123,4 +131,26 @@ for (const role of ['main', 'delegate']) test(`${role}: empty arguments retain t
     assert.ok(results.every(result => result.error === 'apply_patch_invalid_input'));
     assert.equal(h.dispatched.length, 0);
     assert.equal(workspaceAdapter.findFile(h.state.localSources, path).content, original);
+});
+
+// 错参绝不能覆盖文件或让模型去查索引；明确的空正文仍应保存。代价：原稿丢失。
+for (const role of ['main', 'delegate']) test(`${role}: invalid read/write options do not dispatch; explicit empty text clears the file`, async t => {
+    const host = await loadWorkspaceHostTools();
+    const action = (name, args) => ({ id: name, name, arguments: JSON.stringify(args) });
+    const h = harness(t, role, true, [
+        { toolCalls: [action('Write', { filePath: path, text: 'private-file-content' }), action('Read', { filename: path })] },
+        { toolCalls: [action('Write', { filePath: path, content: '' })] }, done,
+    ], host);
+    await h.start();
+    const requests = h.requests.filter(entry => entry.role === role);
+    const [write, read] = requests[1].request.toolResponses.map(item => item.response);
+    for (const [receipt, missing, unknown] of [[write, 'content', 'text'], [read, 'filePath', 'filename']]) {
+        assert.equal(receipt.executed, false);
+        assert.ok(receipt.issues.some(issue => issue.path === missing && issue.code === 'required'));
+        assert.ok(receipt.issues.some(issue => issue.path === unknown && issue.expected.fields.includes(missing)));
+    }
+    assert.equal(JSON.stringify(write).includes('private-file-content'), false);
+    assert.equal(requests[1].content, original);
+    assert.equal(requests[2].content, '');
+    assert.equal(h.dispatched.length, 1);
 });

@@ -189,13 +189,14 @@ test('unconfigured channels and invalid page targets cannot send a request', asy
         [settings('exa', ''), urls, 'web_search_not_configured'],
         [settings('tavily'), ['http://127.0.0.1/private'], 'web_url_invalid'],
         [settings('exa'), ['https://user:password@example.com/'], 'web_url_invalid'],
-        [settings('tavily'), [], 'web_url_limit'],
+        [settings('tavily'), [], 'invalid_tool_input'],
     ]) {
         const harness = runtimeHarness(t, { config, steps: [call(TOOL_NAMES.WEB_FETCH, { urls: targets }), done] });
         await harness.start();
         const result = JSON.parse(harness.state.messages.find(message => message.role === 'tool').content);
         assert.equal(result.error, expected);
         assert.equal(result.ok, false);
+        if (!targets.length) assert.ok(result.issues.some(issue => issue.path === 'urls' && issue.expected.minItems === 1));
     }
 });
 

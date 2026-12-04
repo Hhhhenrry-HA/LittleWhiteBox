@@ -192,6 +192,35 @@ test('a delegate model failure still returns partial artwork and the unsaved bat
     assert.equal(h.dispatched.some(item => item.name === TOOL_NAMES.SAVE_DRAW_IMAGES), false);
 });
 
+// Expensive work must not repeat to read its diagnosis, including across delegate -> parent and slash -> model.
+for (const delegated of [false, true]) test(`large ${delegated ? 'delegate handoff' : 'automatic skill failure'} is readable in the parent run`, async t => {
+    const raw = '诊断'.repeat(150000);
+    let firstPage, secondPage;
+    const inspectFirst = task => {
+        const receipt = JSON.parse(task.messages.filter(message => message.role === 'tool').at(-1).content);
+        assert.ok(JSON.stringify(receipt).length < 16000);
+        if (delegated) {
+            assert.equal(receipt.ok, true);
+            assert.equal(receipt.result, done.text);
+            assert.equal(receipt.drawingFailures[0].receiptId, 'paid');
+        } else assert.equal(receipt.ok, false);
+        firstPage = (delegated ? receipt.diagnostics : receipt).data;
+        return step(call(TOOL_NAMES.TOOL_RESULT_READ, { reference: firstPage.reference, offset: firstPage.nextOffset }));
+    };
+    const h = harness(t, delegated ? { archivedSkillIds: ['builtin-planning'],
+        steps: [step(call(TOOL_NAMES.DELEGATE_RUN, { task: 'Draw' })), inspectFirst, done],
+        delegates: [[step(call(TOOL_NAMES.DRAW_IMAGE, { prompt: 'one' })), done]],
+        results: { [TOOL_NAMES.DRAW_IMAGE]: { ok: false, error: 'workspace_image_save_failed', receiptId: 'paid', receivedCount: 1, cause: raw } } }
+        : { user: '/card', skills: [{ id: 'builtin-card-files', slashTriggers: ['/card'] }], steps: [inspectFirst, done],
+            results: { 'builtin-card-files': { ok: false, error: 'skill_failed', message: raw } } });
+    await h.start();
+    secondPage = JSON.parse(h.requests.at(-1).messages.at(-1).content).data;
+    assert.equal(secondPage.reference, firstPage.reference);
+    assert.equal(secondPage.offset, firstPage.nextOffset);
+    assert.ok(secondPage.text.includes('诊断'));
+    assert.equal(h.dispatched.length, 1);
+});
+
 test('delegate can choose to save a received batch to a different folder without paying for another drawing', async t => {
     const file = { path: 'local/art/final.png', name: 'final.png', kind: 'image', mimeType: 'image/png', sizeBytes: 4, blobId: 'saved' };
     const h = harness(t, { archivedSkillIds: ['builtin-planning'], imageInput: { main: false, delegate: false },
@@ -339,7 +368,7 @@ for (const receipt of [{ ok: false, id: 'builtin-live-page', builtin: true }, { 
 
 test('slash-triggered successful ReadSkill activates tools before the first model request', async t => {
     const h = harness(t, { user: '/card', skills: [{ id: 'builtin-card-files', slashTriggers: ['/card'] }],
-        steps: [step(call(TOOL_NAMES.CARD_FILES)), done] });
+        steps: [step(call(TOOL_NAMES.CARD_FILES, { action: 'open' })), done] });
     await h.start();
     assert.equal(names(h.requests[0]).has(TOOL_NAMES.CARD_FILES), true);
     assert.deepEqual(h.dispatched.map(item => item.name), [TOOL_NAMES.READ_SKILL, TOOL_NAMES.CARD_FILES]);

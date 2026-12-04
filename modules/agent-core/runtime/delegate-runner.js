@@ -25,7 +25,7 @@ function escapeRegExp(text = '') {
 
 function safeJsonStringify(value) {
     try {
-        return JSON.stringify(value, null, 2);
+        return JSON.stringify(value, null, value?.ok === false ? undefined : 2);
     } catch {
         return String(value || '');
     }
@@ -170,6 +170,7 @@ export function createDelegateRunner(deps = {}) {
     const {
         createAdapter,
         executeToolCall,
+        projectToolResult = result => result,
         getActiveProviderConfig,
         getDelegateProviderConfig,
         getSystemPrompt,
@@ -341,6 +342,7 @@ export function createDelegateRunner(deps = {}) {
                         });
                         toolResult = await executeToolCall(toolCall, parsedArguments, parentRun, { messages });
                     }
+                    toolResult = projectToolResult(toolResult);
                     messages.push({
                         role: 'tool',
                         tool_call_id: toolCall.id,
