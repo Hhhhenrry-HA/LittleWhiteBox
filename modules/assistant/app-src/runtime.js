@@ -1014,6 +1014,7 @@ export function createAssistantRuntime(deps) {
                 await ensureContextBudget(null, run.controller.signal,
                     { ...mainRequestContext(null), manual: true, estimateImages: true });
                 if ((state.compactions?.length || 0) === previousCount) showToast(COMPOSER_COPY.noHistory);
+                else if (!state.messages.length) showToast(ACTIVITY_COPY.contextSummarized);
             } finally {
                 delete run.providerConfig;
                 delete run.imageProjection;

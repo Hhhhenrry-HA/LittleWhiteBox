@@ -1018,7 +1018,9 @@ export function formatToolResultDisplay(message) {
 
     if ((isWebTool(message.toolName) || message.toolName === TOOL_NAMES.READ_LOGS || message.toolName === TOOL_NAMES.TOOL_RESULT_READ)
         && parsed.data?.reference && typeof parsed.data.text === 'string') {
-        return { summary: ACTIVITY_COPY.resultPage(parsed.data.offset, parsed.data.totalChars), details: parsed.data.text };
+        const { reference, offset, nextOffset, totalChars, text } = parsed.data;
+        return { summary: ACTIVITY_COPY.resultPage(offset, totalChars), details: text,
+            ...(Number.isSafeInteger(nextOffset) ? { continuation: { reference, offset: nextOffset } } : {}) };
     }
 
     if (message.toolName === TOOL_NAMES.READ_LOGS && parsed.ok === true && Array.isArray(parsed.logs)) {

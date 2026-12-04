@@ -20,7 +20,7 @@ export function getMessageActions(messages, messageIndex) {
     if (!delivery && !isReply(message)) return [];
     const lastReplyIndex = messages.findLastIndex((item, i) => isReply(item) || deliveredText(messages, i) !== undefined);
     const latest = messageIndex === lastReplyIndex && messageIndex > lastUserIndex;
-    const canReroll = latest && !messages[lastUserIndex]?.localOperation;
+    const canReroll = latest && lastUserIndex >= 0 && !messages[lastUserIndex].localOperation;
     if (delivery) return canReroll ? ['copy', 'reroll'] : ['copy'];
     return latest ? ['copy', ...(canReroll ? ['reroll'] : []), 'delete'] : ['copy'];
 }

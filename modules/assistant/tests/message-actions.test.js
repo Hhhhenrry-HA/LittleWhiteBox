@@ -38,6 +38,7 @@ test('user and assistant rerolls target the same user across tools, approvals an
     messages[6].streaming = true;
     assert.deepEqual(getMessageActions(messages, 6), []);
     assert.equal(getRerollUserIndex([answer('no user')], 0), -1);
+    assert.ok(!getMessageActions([answer('no user')], 0).includes('reroll'));
 });
 
 // Acceptance: cached bubbles revoke old destructive actions after a new turn and restore them after deletion (cost: deleting the wrong turn).

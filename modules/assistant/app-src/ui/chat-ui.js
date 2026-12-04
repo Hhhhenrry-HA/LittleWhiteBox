@@ -451,7 +451,8 @@ export function createChatUi(deps) {
         const records = state.compactions || [];
         if (!records.length && !state.compactionPending) return collectMessageUnits(start, end);
         const units = [];
-        let epoch = start ? state.messages[start - 1].compactionEpoch || 0 : 0;
+        // Checkpoints before the first visible message have no position in this slice.
+        let epoch = start < end ? (state.messages[start].compactionEpoch || 0) : records.length;
         const emitUntil = limit => {
             while (epoch < limit) {
                 const record = records[epoch];
@@ -515,7 +516,7 @@ export function createChatUi(deps) {
         if (!container) return;
         const content = container.firstElementChild;
         container.classList.toggle('is-busy', !!state.isBusy);
-        if (!state.messages.length && !state.compactions?.some(isTimelineCompaction)) {
+        if (!state.messages.length && !state.compactionPending) {
             if (renderCache.kind === 'empty') return;
             for (const unit of renderCache.units || []) unit.dispose?.();
             content.replaceChildren();

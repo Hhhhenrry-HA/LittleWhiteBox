@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHistoryCompactionController } from '../app-src/runtime/history-compaction.js';
-import { currentHistorySummary } from '../app-src/state/compaction-history.js';
+import { currentHistorySummary, rewindUserTurn } from '../app-src/state/compaction-history.js';
 import { projectModelHistory } from '../app-src/state/message-history.js';
 import { selectCompactionRange } from '../app-src/runtime/compaction-range.js';
 import { buildProviderMessagesFromHistory } from '../../agent-core/runtime/protocol.js';
@@ -10,6 +10,7 @@ import { readResponseCompletion } from '../../agent-core/runtime/response-comple
 import { settleAssistantRunFailure } from '../app-src/runtime/run-failure.js';
 import { summaryResult, summarySource } from './helpers/summary.js';
 import { resolveCompactionProviderConfig } from '../app-src/runtime/compaction-provider.js';
+import { createAssistantRuntime } from '../app-src/runtime.js';
 
 // Contracts: preserve the user's instruction and complete newest groups within budget
 // (lost work / invalid provider requests); use one visible operation even for chunked summaries.
@@ -31,6 +32,19 @@ test('keep the three fitting batches and never round up to take a large fourth b
     assert.deepEqual(latest.archived, [older, ...big]);
 });
 
+// Losing a complete recent result at a user boundary forces the next step to buy the same evidence again.
+test('recent raw evidence crosses the latest user only when newer batches leave room', () => {
+    const earlier = message('user', 'Original task'), current = message('user', '开始干活');
+    const before = batch('before-user'), after = batch('after-user');
+    for (const [newer, cost, keepBefore] of [[[], [], true], [after, [20, 40], true], [after, [20, 110], false]]) {
+        const { archived, retained, priorCount } = selectCompactionRange(
+            [earlier, ...before, current, ...newer], [1000, 10, 60, 500, ...cost], 1000);
+        assert.deepEqual(retained, [...(keepBefore ? before : []), current, ...newer]);
+        assert.deepEqual(archived, [earlier, ...(keepBefore ? [] : before)]);
+        assert.equal(priorCount, archived.length);
+    }
+});
+
 function harness(respond, options = {}) {
     const state = { messages: [{ ...message('user', 'historical '.repeat(2000)), handoff: 'card handoff fixture' }, ...batch('old-call'), message('assistant', 'previous task finished'),
         message('user', '开始写我的卡'), ...batch('latest')],
@@ -50,6 +64,40 @@ function harness(respond, options = {}) {
     const adapter = { chat: async request => { requests.push(request); return respond(request, requests.length); } };
     return { state, requests, stages, run: (signal, options) => controller.ensureContextBudget(adapter, signal, options), saves: () => saves };
 }
+
+// Cost / lost evidence: old memory must not evict a short user instruction that fits the raw tail.
+test('an existing summary carried by an older user does not buy another summary of fitting raw history', async () => {
+    const h = harness(() => assert.fail('No summary purchase for fitting history'), {
+        compactionThreshold: () => 228000, requestInputLimit: () => 247808,
+        toProviderMessages: (...args) => runtime.toProviderMessages(...args),
+    });
+    const runtime = createAssistantRuntime({ state: h.state, SYSTEM_PROMPT: 'Fixture', HISTORY_SUMMARY_PREFIX: 'Memory',
+        buildUserContentParts: m => m.content, isImageInputEnabled: () => false });
+    const evidence = batch('ledger');
+    evidence[1].content = 'r'.repeat(108000);
+    h.state.messages = [message('user', '只核对到账金额。'), ...evidence, message('user', 'p'.repeat(635000))];
+    h.state.compactions = [{ summary: 'm'.repeat(25000) }];
+    const original = runtime.toProviderMessages(h.state.messages);
+    assert.ok(estimateConversationTokens({ messages: original }) > 228000);
+    assert.deepEqual(await h.run(), original);
+    assert.equal(h.requests.length, 0);
+});
+
+// Lost prior work: after removing the pinned user, a remaining tool batch can be archived and recalled.
+test('manual compaction after deleting the last user archives the remaining tool exchange exactly once', async () => {
+    const h = harness(() => summaryResult('Ledger checked'));
+    const evidence = batch('ledger');
+    evidence[1].content = 'paid-evidence '.repeat(80);
+    h.state.messages = [...evidence, message('user', 'discard this turn')];
+    Object.assign(h.state, rewindUserTurn(h.state, 2, false));
+    await h.run(undefined, { manual: true });
+    assert.ok(h.requests.some(r => summarySource(r).includes('paid-evidence')));
+    assert.deepEqual(h.state.messages, []);
+    assert.equal(currentHistorySummary(h.state), 'Ledger checked');
+    const n = h.requests.length;
+    await h.run(undefined, { manual: true });
+    assert.equal(h.requests.length, n);
+});
 
 // A summary must not report a stopped write as successful, or save a replay-only receipt as real.
 test('compaction keeps an unreceived write unconfirmed and preserves genuine receipts', async () => {
@@ -136,13 +184,15 @@ for (const reason of ['stop', 'tool_calls', undefined]) {
         assert.equal(h.saves(), 1);
         assert.ok(h.requests.length > 1);
         assert.ok(summarySource(h.requests[0]).includes('original memory'));
-        assert.ok(h.requests.some(request => summarySource(request).includes('previous task finished')));
+        assert.ok(h.requests.every(request => !summarySource(request).includes('previous task finished')));
         // The page handoff stored with an archived user message must survive into the summary.
         assert.ok(h.requests.some(request => summarySource(request).includes('card handoff fixture')));
         for (let i = 1; i < h.requests.length; i++) assert.ok(summarySource(h.requests[i]).includes('merged memory ' + i));
-        assert.deepEqual(messages.map(m => m.role), ['system', 'user', 'assistant', 'tool']);
-        assert.equal(messages[1].content, '开始写我的卡');
-        assert.equal(messages[3].tool_call_id, 'latest');
+        assert.deepEqual(messages.map(m => m.role), ['system', 'assistant', 'tool', 'assistant', 'user', 'assistant', 'tool']);
+        assert.equal(messages[2].tool_call_id, 'old-call');
+        assert.equal(messages[3].content, 'previous task finished');
+        assert.equal(messages[4].content, '开始写我的卡');
+        assert.equal(messages[6].tool_call_id, 'latest');
         const count = h.requests.length;
         await h.run(new AbortController().signal);
         assert.equal(h.requests.length, count);

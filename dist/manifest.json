@@ -1,8 +1,8 @@
 {
-  "buildId": "42c04f3f18ec400fbf11",
+  "buildId": "7379fe7e350441838d13",
   "entries": {
     "apps/assistant": {
-      "file": "apps/assistant-Dulb0_-G.js",
+      "file": "apps/assistant-BdxSYYJq.js",
       "css": []
     },
     "apps/debug-panel": {
@@ -98,7 +98,7 @@
     }
   },
   "resources": {
-    "apps/assistant-Dulb0_-G.js": {
+    "apps/assistant-BdxSYYJq.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/build-assets-CzCSC94G.js",
@@ -119,7 +119,7 @@
         "shared/text-file-types-DCp4xWq8.js",
         "shared/copy-S932nz9w.js",
         "shared/settings-markup-eYY_sY-P.js",
-        "shared/apply-patch-execution-G6mZIbmX.js",
+        "shared/apply-patch-execution-DbcHD31P.js",
         "shared/contract-DcUfwvZ4.js",
         "shared/message-markdown-BtMeLxZ9.js",
         "shared/recovery-C7mHaFJn.js",
@@ -362,7 +362,7 @@
         "shared/planning-DjsRMh82.js",
         "shared/tts-voices-CikwJyZf.js",
         "shared/message-toolbar-DqDV3oLB.js",
-        "shared/apply-patch-execution-G6mZIbmX.js",
+        "shared/apply-patch-execution-DbcHD31P.js",
         "shared/plan-ledger-D9qlaqRw.js",
         "shared/public-api-CDM_LHUa.js",
         "shared/docs-url-IvGWwRmu.js"
@@ -883,7 +883,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/apply-patch-execution-G6mZIbmX.js": {
+    "shared/apply-patch-execution-DbcHD31P.js": {
       "imports": [
         "shared/settings-model-CxXSDX3E.js",
         "shared/provider-resolution-5lAZw65b.js",
