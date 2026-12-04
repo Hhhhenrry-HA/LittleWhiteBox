@@ -150,7 +150,12 @@ export function renderAppChrome(root, state, options = {}) {
     const draftGallery = root.querySelector('#xb-assistant-draft-gallery');
     renderAttachmentGallery(draftGallery, state.draftAttachments, {
         onRemove: (index) => {
+            const hadFocus = draftGallery.contains(root.ownerDocument.activeElement);
             onRemoveDraftAttachment(index);
+            if (hadFocus) {
+                const buttons = draftGallery.querySelectorAll('.xb-assistant-attachment-remove');
+                (buttons[Math.min(index, buttons.length - 1)] ?? composeMenuToggle).focus();
+            }
         },
     });
 

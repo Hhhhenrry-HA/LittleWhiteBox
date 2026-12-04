@@ -14,9 +14,11 @@ export function createToolProcess({ project, renderText, renderThoughts }) {
     function updateRows(rows) {
         const next = new Map();
         rows.forEach((row, index) => {
-            let view = mounted.get(row.key);
+            const thoughts = row.type === 'thoughts' ? renderThoughts(row.message) : null;
+            const key = thoughts ?? row.key;
+            let view = mounted.get(key);
             if (!view) {
-                const element = row.type === 'thoughts' ? renderThoughts(row.message) : document.createElement('div');
+                const element = thoughts ?? document.createElement('div');
                 view = { element };
                 if (row.type === 'text') {
                     element.className = 'xb-assistant-process-text xb-assistant-markdown';
@@ -63,7 +65,7 @@ export function createToolProcess({ project, renderText, renderThoughts }) {
                 view.actions.hidden = !buttons.size;
             }
             if (body.children[index] !== view.element) body.insertBefore(view.element, body.children[index] || null);
-            next.set(row.key, view);
+            next.set(key, view);
         });
         for (const [key, view] of mounted) if (!next.has(key)) view.element.remove();
         mounted = next;

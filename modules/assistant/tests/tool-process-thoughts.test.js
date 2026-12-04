@@ -34,3 +34,35 @@ test('a reopened tool turn shows each saved thought with its own batch, separate
     assert.deepEqual(contents, ['thought A1', 'thought A2', 'progress A', grep('a'), grep('b'), 'between batches', 'progress B', grep('c'), 'thought C', grep('d')]);
     assert.deepEqual([...chat.querySelectorAll('.role-assistant .xb-assistant-thought-content')].map(node => node.textContent), ['after last tool', 'final thought']);
 });
+
+test('live thoughts honor the reader’s choice across chunks and the move into tool activity', t => {
+    const { document } = parseHTML('<div id="chat"><div></div></div>');
+    const before = globalThis.document;
+    globalThis.document = document;
+    t.after(() => { globalThis.document = before; });
+    const message = { role: 'assistant', content: '', streaming: true };
+    const state = { isBusy: true, editingMessageIndex: -1, messages: [{ role: 'user', content: 'question' }, message] };
+    const ui = createChatUi({ state, normalizeThoughtBlocks: items => items || [], normalizeAttachments: items => items || [] });
+    const chat = document.getElementById('chat');
+    const renderChunk = text => {
+        message.thoughts = [{ label: 'think', text }];
+        ui.renderMessages(chat);
+        return chat.querySelector('.xb-assistant-thought-details');
+    };
+    const details = renderChunk('first');
+    assert.ok(!details.open && !details.hasAttribute('open'), 'new live thoughts start closed');
+    details.setAttribute('open', '');
+    assert.ok(renderChunk('first second') === details, 'keep the disclosure while reading');
+    assert.equal(details.hasAttribute('open'), true);
+    details.removeAttribute('open');
+    assert.ok(renderChunk('first second third') === details, 'keep the disclosure after closing');
+    assert.equal(details.hasAttribute('open'), false);
+    message.toolCalls = [{ id: 'grep', name: 'Grep', arguments: '{"pattern":"fixture"}' }];
+    assert.ok(renderChunk('first second third fourth') === details, 'move the same disclosure to the process');
+    assert.ok(details.closest('.xb-assistant-process-body'));
+    details.setAttribute('open', '');
+    message.streaming = false;
+    assert.ok(renderChunk('complete thought') === details, 'keep the disclosure when the stream ends');
+    assert.equal(details.hasAttribute('open'), true);
+    assert.equal(details.querySelector('pre').textContent, 'complete thought');
+});

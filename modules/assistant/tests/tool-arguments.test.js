@@ -59,7 +59,9 @@ function harness(t, role, sessionTransport, responses, host) {
                         messages: request.messages, toolResponses: request.toolResponses,
                     }), content: workspaceAdapter.findFile(state.localSources, path).content });
                     assert.ok(queues[target].length, 'No unplanned model requests');
-                    return queues[target].shift();
+                    const reply = queues[target].shift();
+                    if (reply.streamSnapshot) request.onStreamProgress?.(reply.streamSnapshot);
+                    return reply;
                 },
             };
         },
@@ -118,6 +120,49 @@ for (const role of ['main', 'delegate']) for (const sessions of [false, true]) {
         }
     });
 }
+
+// A rejected batch must neither change files nor poison the next wire request; earlier writes stay committed.
+for (const role of ['main', 'delegate']) for (const session of [false, true]) test(`${role}: a rejected batch gets one clean correction request (session=${session})`, async t => {
+    const bad = session ? '{"secret":"BAD_ARGUMENT_BYTES' : '{}{"secret":"BAD_ARGUMENT_BYTES"}';
+    const batch = { text: '准备修改第二处。', completion: session ? 'incomplete' : 'complete', truncated: session,
+        toolCalls: [call('skipped-sibling', valid), call('bad', bad)], providerPayload: { marker: 'BAD_PROVIDER_PAYLOAD' } };
+    const fixed = JSON.stringify({ files: [{ path, edits: [{ oldString: replacement, newString: '已修正' }] }] });
+    const h = harness(t, role, session, [{ toolCalls: [call('committed', valid)] }, batch, { toolCalls: [call('corrected', fixed)] }, done]);
+    await h.start();
+    const requests = h.requests.filter(entry => entry.role === role);
+    assert.equal(requests.length, 4);
+    const correction = requests[2].request;
+    assert.equal(correction.toolResponses, undefined);
+    assert.equal(correction.messages.at(-1).role, 'user');
+    assert.match(correction.messages.at(-1).content, /apply_patch/);
+    assert.equal(correction.messages.at(-1).content.includes('输出上限'), session);
+    assert.equal(correction.messages.at(-1).content.includes('额外内容'), !session);
+    assert.ok(correction.messages.some(m => m.role === 'tool' && m.tool_call_id === 'committed'));
+    for (const snapshot of [correction, h.state.messages]) assert.doesNotMatch(JSON.stringify(snapshot), /BAD_ARGUMENT_BYTES|BAD_PROVIDER_PAYLOAD|skipped-sibling/);
+    assert.equal(requests[2].content, replacement);
+    assert.equal(requests[3].content, '已修正');
+    assert.equal(h.dispatched.length, 2);
+    assert.equal(h.state.messages.filter(m => m.role === 'user').length, 1);
+});
+
+// A repeated rejected reply stops spending; a missing finish marker is not evidence of an output limit.
+for (const role of ['main', 'delegate']) test(`${role}: repeated invalid replies stop without attributing a cause or changing the workspace`, async t => {
+    const rejected = { completion: 'incomplete', streamSnapshot: { text: '', thoughts: [] }, toolCalls: [call('missing-finish', '{"secret":"BAD_ARGUMENT_BYTES')] };
+    const h = harness(t, role, true, [rejected, rejected]);
+    if (role === 'main') await assert.rejects(h.start(), e => e.cause?.code === 'AGENT_TOOL_ARGUMENTS_INVALID');
+    else {
+        await h.start();
+        const receipt = JSON.parse(h.state.messages.find(m => m.toolName === TOOL_NAMES.DELEGATE_RUN).content);
+        assert.equal(receipt.status, 'failed');
+        assert.doesNotMatch(receipt.error, /BAD_ARGUMENT_BYTES|输出上限/);
+    }
+    const requests = h.requests.filter(entry => entry.role === role);
+    assert.equal(requests.length, 2);
+    if (role === 'main') assert.deepEqual(h.state.messages.map(m => m.role), ['user']);
+    assert.doesNotMatch(requests[1].request.messages.at(-1).content, /输出上限|额外内容|BAD_ARGUMENT_BYTES/);
+    assert.equal(h.dispatched.length, 0);
+    assert.equal(workspaceAdapter.findFile(h.state.localSources, path).content, original);
+});
 
 // 验收：合法空对象、空 files 和省略参数保留补丁自身的字段校验。代价：协议失配、调用中断。
 for (const role of ['main', 'delegate']) test(`${role}: empty arguments retain tool validation`, async t => {

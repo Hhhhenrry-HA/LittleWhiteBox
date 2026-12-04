@@ -63,7 +63,6 @@ export function createChatUi(deps) {
         state,
         getToolActivity,
         getToolActions,
-        normalizeThoughtBlocks,
         normalizeAttachments,
         renderAttachmentGallery,
         isImageInputEnabled = () => true,
@@ -81,6 +80,7 @@ export function createChatUi(deps) {
     };
     const projectTools = createToolActivityProjection(getToolActivity, getToolActions);
     const processViews = new WeakMap();
+    const thoughtViews = new WeakMap();
     const appendMessageActions = createMessageActions(state);
 
     function buildTextSignature(text) {
@@ -106,10 +106,6 @@ export function createChatUi(deps) {
         return JSON.stringify({
             role: message.role,
             content: buildTextSignature(message.content),
-            thoughts: normalizeThoughtBlocks(message.thoughts).map((item) => ({
-                label: item.label,
-                text: buildTextSignature(item.text),
-            })),
             attachments: normalizeAttachments(message.attachments).map((attachment) => ({
                 kind: attachment.kind,
                 name: attachment.name,
@@ -128,23 +124,29 @@ export function createChatUi(deps) {
         });
     }
 
-    function buildThoughtDetails(message) {
+    function renderThoughtDetails(message) {
         if (message.role !== 'assistant' || !Array.isArray(message.thoughts) || !message.thoughts.length) {
             return null;
         }
 
-        const details = document.createElement('details');
-        details.className = 'xb-assistant-thought-details';
-        if (message.streaming) {
-            details.open = true;
+        // The native disclosure owns its open state, even if this message moves into a tool group.
+        let view = thoughtViews.get(message);
+        if (!view) {
+            const details = document.createElement('details');
+            details.className = 'xb-assistant-thought-details';
+            const summary = document.createElement('summary');
+            const body = document.createElement('div');
+            details.append(summary, body);
+            view = { details, summary, body };
+            thoughtViews.set(message, view);
         }
-        const summaryEl = document.createElement('summary');
-        summaryEl.textContent = message.thoughts.length > 1
+        const title = message.thoughts.length > 1
             ? `${message.streaming ? '正在思考' : '展开思考块'}（${message.thoughts.length} 段）`
             : (message.streaming ? '正在思考' : '展开思考块');
-        details.appendChild(summaryEl);
+        if (view.summary.textContent !== title) view.summary.textContent = title;
+        if (view.thoughts === message.thoughts) return view.details;
 
-        message.thoughts.forEach((item) => {
+        const blocks = message.thoughts.map(item => {
             const block = document.createElement('div');
             block.className = 'xb-assistant-thought-block';
 
@@ -157,10 +159,11 @@ export function createChatUi(deps) {
             pre.textContent = item.text;
 
             block.append(label, pre);
-            details.appendChild(block);
+            return block;
         });
-
-        return details;
+        view.body.replaceChildren(...blocks);
+        view.thoughts = message.thoughts;
+        return view.details;
     }
 
     function buildApprovalPanel(approvalRequest) {
@@ -275,7 +278,7 @@ export function createChatUi(deps) {
         return panel;
     }
 
-    function buildMessageBubble(message, messageIndex = -1) {
+    function buildMessageBubble(message, messageIndex, thoughtDetails) {
         const bubble = document.createElement('div');
         bubble.className = `xb-assistant-bubble role-${message.role}`;
         bubble.setAttribute('role', 'group');
@@ -290,7 +293,6 @@ export function createChatUi(deps) {
 
         const content = document.createElement('div');
         content.className = 'xb-assistant-content xb-assistant-markdown';
-        const thoughtDetails = buildThoughtDetails(message);
 
         if (isEditing) {
             const editorWrap = document.createElement('div');
@@ -332,16 +334,18 @@ export function createChatUi(deps) {
 
     function createMessageRenderUnit(message, messageIndex, deliveryBody) {
         const display = deliveryBody === undefined ? message : { ...message, role: 'assistant', content: deliveryBody };
+        const thoughtDetails = renderThoughtDetails(message);
         const signature = JSON.stringify({
             type: 'message',
             messageIndex,
+            hasThoughts: Boolean(thoughtDetails),
             message: getRenderableMessageSignature(display, messageIndex),
         });
         return {
             key: message,
             signature,
             build: () => {
-                const node = buildMessageBubble(display, messageIndex);
+                const node = buildMessageBubble(display, messageIndex, thoughtDetails);
                 node.dataset.renderSignature = signature;
                 return node;
             },
@@ -382,7 +386,7 @@ export function createChatUi(deps) {
         if (!view) {
             view = createToolProcess({
                 project: projectTools,
-                renderThoughts: buildThoughtDetails,
+                renderThoughts: renderThoughtDetails,
                 renderText: text => buildMarkdownFragment(text, {
                     onPathClick: onLocalPathClick,
                     codeBlockClassName: 'xb-assistant-codeblock',
@@ -496,6 +500,9 @@ export function createChatUi(deps) {
     }
 
     function applyRenderUnits(container, previousUnits, unitSpecs) {
+        const doc = container.ownerDocument;
+        const focused = doc.activeElement;
+        const focusedThought = focused?.matches('.xb-assistant-thought-details > summary') && container.contains(focused) ? focused : null;
         const previous = new Map(previousUnits.map(unit => [unit.key, unit]));
         const nextUnits = unitSpecs.map((unit, index) => {
             const retained = previous.get(unit.key);
@@ -509,6 +516,10 @@ export function createChatUi(deps) {
         const nodes = new Set(nextUnits.map(unit => unit.node));
         for (const old of previousUnits) if (!nodes.has(old.node)) old.dispose?.();
         for (const child of Array.from(container.children)) if (!nodes.has(child)) child.remove();
+        // Reparenting a disclosure can blur its summary even though the same node survives.
+        if (focusedThought && doc.activeElement === doc.body && container.contains(focusedThought)) {
+            focusedThought.focus({ preventScroll: true });
+        }
         return nextUnits;
     }
 

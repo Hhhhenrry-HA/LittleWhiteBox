@@ -420,11 +420,17 @@ for (const session of [false, true]) for (const exhaust of [false, true]) test(`
     const refusal = Object.assign(new Error('fixture refused'), { code: 'AGENT_RESPONSE_REFUSED', reason: 'PROHIBITED_CONTENT' });
     const refuse = task => { task.onStreamProgress({ text: 'unusable refusal', thoughts: [{ text: 'discarded', label: 'fixture' }] }); throw refusal; };
     let waits = 0;
-    const h = harness(t, { session, waitForRetry: async () => { waits++; }, steps: [
-        step(call(TOOL_NAMES.WRITE, { filePath: 'local/once.txt', content: 'once' })), refuse, refuse, exhaust ? refuse : done,
+    const h = harness(t, { session, waitForRetry: async () => {
+        waits++;
+        assert.equal(h.run.modelRetry?.attempt, waits);
+    }, steps: [
+        step(call(TOOL_NAMES.WRITE, { filePath: 'local/once.txt', content: 'once' })), refuse,
+        task => { assert.equal(h.run.modelRetry?.attempt, 1); return refuse(task); },
+        task => { assert.equal(h.run.modelRetry?.attempt, 2); return exhaust ? refuse(task) : done; },
     ] });
     if (exhaust) await assert.rejects(h.start(), error => error === refusal);
     else await h.start();
+    assert.equal(h.run.modelRetry, undefined);
     assert.equal(waits, 2);
     assert.equal(h.requests.length, 4);
     assert.equal(h.dispatched.length, 1);
@@ -441,7 +447,10 @@ for (const session of [false, true]) for (const exhaust of [false, true]) test(`
 test('delegate refusals use the same two-retry policy without repeating its committed tools', async t => {
     const refusal = Object.assign(new Error('fixture refused'), { code: 'AGENT_RESPONSE_REFUSED' });
     const h = harness(t, { session: true, archivedSkillIds: ['builtin-planning'],
-        steps: [step(call(TOOL_NAMES.DELEGATE_RUN, { task: 'Read the fixture' })), done],
+        steps: [step(call(TOOL_NAMES.DELEGATE_RUN, { task: 'Read the fixture' })), () => {
+            assert.equal(h.run.modelRetry, undefined);
+            return done;
+        }],
         delegates: [[step(call(TOOL_NAMES.READ, { filePath: 'local/once.txt' })), refusal, refusal, done]],
     });
     await h.start();
@@ -524,6 +533,7 @@ test('stopping during model backoff preserves committed tools and sends no furth
     const h = harness(t, { steps: [step(call(TOOL_NAMES.WRITE, { filePath: 'local/once.txt', content: 'once' })),
         Object.assign(new Error('fixture transient'), { status: 500 })], waitForRetry: async () => h.run.controller.abort() });
     await assert.rejects(h.start(), { name: 'AbortError' });
+    assert.equal(h.run.modelRetry, undefined);
     assert.equal(h.requests.length, 2);
     assert.equal(h.dispatched.length, 1);
     assert.equal(h.state.messages.filter(message => message.role === 'tool').length, 1);

@@ -90,7 +90,7 @@ export function createToolActivityProjection(getActivity = () => null, getAction
             const message = messages[index];
             if (!isToolProcessStep(message)) continue;
             if (message.thoughts?.length) {
-                rows.push({ key: message.thoughts, type: 'thoughts', message });
+                rows.push({ type: 'thoughts', message });
             }
             if (message.content?.trim()) rows.push({ key: message, type: 'text', text: message.content });
             const results = new Map();

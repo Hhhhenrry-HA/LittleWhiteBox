@@ -19,6 +19,7 @@ import { TOOL_NAMES } from "./app-src/tooling.js";
 import { BUILTIN_SKILLS, skillCatalogLine } from './shared/skill-tools.js';
 import { CARD_SKILL, FRONTEND_SKILL, cardSkillContent, frontendSkillContent } from '../card-workspace/assistant-contract.js';
 import { readableCardWorkspacePath, readableCardWorkspaceRelativePath } from '../card-workspace/paths.js';
+import { replacesSameCardItem } from '../card-workspace/files.js';
 import { STATE3_SKILL, state3SkillContent, cardWorkspaceRequest } from '../variables/state3/skill/contract.js';
 import { STATE2_SKILL, state2SkillContent } from '../variables/state2/skill/contract.js';
 import { LIVE_PAGE_SKILL, livePageSkillContent } from '../live-page-inspection/tool-contract.ts';
@@ -1754,7 +1755,7 @@ async function moveLocalFile(args = {}, options = {}) {
     }
 
     const overwrite = !!args.overwrite;
-    const move = moveLocalSourcePath(options.localSources, rawFromPath, rawToPath, { overwrite });
+    const move = moveLocalSourcePath(options.localSources, rawFromPath, rawToPath, { overwrite, keepDestinationOriginal: replacesSameCardItem });
     ensureNotAborted(options.signal);
     if (!move.noOp) {
         options.onLocalSourcesUpdated?.(move.nextSources);

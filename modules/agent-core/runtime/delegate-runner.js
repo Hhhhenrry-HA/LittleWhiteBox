@@ -202,6 +202,7 @@ export function createDelegateRunner(deps = {}) {
             : getActiveProviderConfig({ role: 'delegate' });
         const adapter = createAdapter(providerConfig);
         const retry = createRequestRetry?.();
+        const batchFeedback = deps.createToolBatchFeedback?.();
         const messages = [
             { role: 'system', content: '' },
             { role: 'user', content: buildDelegateUserPrompt(normalizedArgs) },
@@ -251,12 +252,14 @@ export function createDelegateRunner(deps = {}) {
                 requestTask.finalAnswerReminderText = pendingFinalAnswerReminderText;
             } else {
                 // The reminder trails the history; a system message would rewrite the cached request prefix.
-                requestTask.messages = pendingFinalAnswerReminderText
-                    ? [...messages, { role: 'user', content: pendingFinalAnswerReminderText }]
+                const note = [pendingFinalAnswerReminderText, batchFeedback?.pending].filter(Boolean).join('\n');
+                requestTask.messages = note
+                    ? [...messages, { role: 'user', content: note }]
                     : messages;
             }
 
             let result;
+            let toolCalls;
             try {
                 const preparedTask = typeof prepareRequest === 'function'
                     ? await prepareRequest(requestTask, messages, parentRun, requestContext)
@@ -282,6 +285,15 @@ export function createDelegateRunner(deps = {}) {
                     throw error;
                 }
                 retry?.reset();
+                if (batchFeedback) {
+                    toolCalls = batchFeedback.resolve(result, providerConfig, { fallbackPrefix: 'delegate-tool' });
+                    if (!toolCalls) {
+                        if (hasVisibleText(result.text)) messages.push({ role: 'assistant', content: result.text });
+                        pendingToolResponses = null;
+                        previousRequestSignature = '';
+                        continue;
+                    }
+                }
                 pendingFinalAnswerReminderText = '';
                 previousRequestSignature = requestSignature;
             } catch (error) {
@@ -300,7 +312,7 @@ export function createDelegateRunner(deps = {}) {
                 };
             }
 
-            const toolCalls = resolveResultToolCalls(result, providerConfig, {
+            toolCalls ??= resolveResultToolCalls(result, providerConfig, {
                 fallbackPrefix: 'delegate-tool',
             });
             emitDelegateProgress(parentRun, {

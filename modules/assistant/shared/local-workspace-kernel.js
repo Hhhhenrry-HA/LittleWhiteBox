@@ -715,11 +715,11 @@ export function moveLocalPathInSources(localSources = [], fromPath = '', toPath 
     }
 
     const mappingByFromPath = new Map(targetMappings.map((item) => [item.fromPath, item.toPath]));
-    const conflictPathSet = new Set(conflictingFiles.map((file) => file.path));
+    const replaced = new Map(conflictingFiles.map(file => [file.path, file]));
     const remainingSources = normalizedSources
         .map((source) => {
             const nextFiles = source.files.filter((file) => (
-                !movedPathSet.has(file.path) && !(overwrite && conflictPathSet.has(file.path))
+                !movedPathSet.has(file.path) && !replaced.has(file.path)
             ));
             const nextDirectories = mode === 'directory'
                 ? collectSourceDirectoryPaths(source).filter((directory) => {
@@ -752,11 +752,13 @@ export function moveLocalPathInSources(localSources = [], fromPath = '', toPath 
     }
     movedFiles.forEach((file) => {
         const nextPath = mappingByFromPath.get(file.path);
+        const destination = replaced.get(nextPath);
+        const original = file.kind !== 'image' && destination && options.keepDestinationOriginal?.(file, destination) ? destination : file;
         const upsert = file.kind === 'image'
             ? insertWorkspaceImageFile(nextSources, nextPath, file)
             : upsertLocalFileInSources(nextSources, nextPath, file.content, {
-                originalContent: file.originalContent,
-                originalGroupHash: file.originalGroupHash,
+                originalContent: original.originalContent,
+                originalGroupHash: original.originalGroupHash,
             });
         nextSources = upsert.nextSources;
         movedEntries.push(upsert.file);

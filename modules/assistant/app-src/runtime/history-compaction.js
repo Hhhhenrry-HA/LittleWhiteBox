@@ -149,11 +149,13 @@ export function createHistoryCompactionController(deps) {
                 if (inputTokens > inputLimit) throw new Error(ACTIVITY_COPY.summaryOverBudget(inputTokens, inputLimit));
                 const retry = createRequestRetry();
                 let result;
-                while (true) {
-                    signal?.throwIfAborted();
-                    try { result = await adapter.chat(request, retry.transport); break; }
-                    catch (error) { if (!await retry.wait(error, signal)) throw error; }
-                }
+                try {
+                    while (true) {
+                        signal?.throwIfAborted();
+                        try { result = await adapter.chat(request, retry.transport); break; }
+                        catch (error) { if (!await retry.wait(error, signal)) throw error; }
+                    }
+                } finally { retry.reset(); }
                 signal?.throwIfAborted();
                 summary = readSubmittedSummary(result);
             }

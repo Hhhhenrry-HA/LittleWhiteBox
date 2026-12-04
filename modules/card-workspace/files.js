@@ -1,7 +1,7 @@
 import { locateVariableFile, projectVariableFiles } from '../variables/state3/definition/card-files.js';
 import { CARD_EXTENSION } from '../variables/state3/definition/format.js';
 import { CARD_ROOT, rootFor } from './paths.js';
-import { serializeItemDocument, itemDocumentPath, ITEM_KINDS } from './item-document.js';
+import { serializeItemDocument, parseItemDocument, itemDocumentPath, ITEM_KINDS } from './item-document.js';
 import { projectAssetTask } from './asset-task.js';
 export { CARD_ROOT, rootFor } from './paths.js';
 
@@ -37,6 +37,24 @@ export function locateFile(path) {
 
 export function projectCard(data) {
     return { ...Object.fromEntries(CARD_FIELDS.map(key => [key, data[key] ?? (key === 'tags' ? [] : '')])), world: data.extensions?.world || '' };
+}
+
+// A scratch document can replace the draft of an already opened item. The
+// saved original belongs to that destination item, not to the scratch path.
+export function replacesSameCardItem(source, destination) {
+    if (typeof destination.originalContent !== 'string') return false;
+    try {
+        const target = locateFile(destination.path);
+        const kind = target?.kind;
+        // The definition file owns the saved version of the whole variable package.
+        if (kind === 'variables') return target.settings;
+        // These single-file targets are identified by their path alone.
+        if (['field', 'greeting', 'card', 'design'].includes(kind)) return true;
+        return !!ITEM_KINDS[kind] && parseItemDocument(kind, source.content).id === parseItemDocument(kind, destination.originalContent).id;
+    } catch {
+        // A workspace move accepts unfinished documents. Save validates them.
+        return false;
+    }
 }
 
 export function projectItem(target, value) {

@@ -84,11 +84,13 @@ export function buildAppMarkup(state) {
                                 <button id="xb-assistant-scroll-top" type="button" class="xb-assistant-scroll-btn" title="回到顶部" aria-label="回到顶部">▲</button>
                                 <button id="xb-assistant-scroll-bottom" type="button" class="xb-assistant-scroll-btn" title="回到底部" aria-label="回到底部">▼</button>
                             </div>
+                            <div class="xb-assistant-retry-status" id="xb-assistant-retry-status" role="status"></div>
                         </section>
                         <section class="xb-assistant-approval-slot" id="xb-assistant-approval-slot"></section>
                         <form class="xb-assistant-compose" id="xb-assistant-form">
                             <div class="xb-assistant-toast xb-assistant-chat-toast" id="xb-assistant-toast" aria-live="polite"></div>
                             <div class="xb-assistant-compose-row">
+                                <div class="xb-assistant-attachment-gallery xb-assistant-draft-gallery" id="xb-assistant-draft-gallery" style="display:none;"></div>
                                 <div class="xb-assistant-compose-main">
                                     <textarea id="xb-assistant-input" rows="1" aria-label="${C.input}" placeholder=""></textarea>
                                 </div>
@@ -116,7 +118,6 @@ export function buildAppMarkup(state) {
                             </div>
                             <div class="xb-assistant-compose-extras">
                                 <div class="xb-assistant-import-progress" id="xb-assistant-import-progress" hidden></div>
-                                <div class="xb-assistant-attachment-gallery xb-assistant-draft-gallery" id="xb-assistant-draft-gallery" style="display:none;"></div>
                                 <input id="xb-assistant-image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
                                 <input id="xb-assistant-local-file-input" type="file" multiple hidden />
                                 <input id="xb-assistant-local-directory-input" type="file" multiple webkitdirectory hidden />

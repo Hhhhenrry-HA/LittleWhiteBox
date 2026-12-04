@@ -1103,7 +1103,6 @@ const chatUi = createChatUi({
     state,
     getToolActivity: call => runtime.getToolActivity(call),
     getToolActions: (call, result) => drawingRecovery.actions(call.name, result),
-    normalizeThoughtBlocks,
     normalizeAttachments,
     renderAttachmentGallery,
     isImageInputEnabled: () => settingsPanel.isImageInputEnabled(),
@@ -1377,6 +1376,11 @@ function scheduleContextStatsUpdateForRender() {
 function renderActivity() {
     const root = document.getElementById(ROOT_ID);
     if (!root?.firstChild) return;
+    const run = state.activeRun;
+    const retry = run?.controller.signal.aborted ? undefined : run?.modelRetry;
+    const status = root.querySelector('#xb-assistant-retry-status');
+    const retryText = retry ? ACTIVITY_COPY.modelRetry(retry) : '';
+    if (status.textContent !== retryText) status.textContent = retryText;
     renderMessages(root.querySelector('#xb-assistant-chat'));
     renderApprovalPanel(root.querySelector('#xb-assistant-approval-slot'));
     followChatToBottom(root.querySelector('#xb-assistant-chat'));

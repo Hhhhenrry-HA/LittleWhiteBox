@@ -708,6 +708,7 @@ export function injectAssistantStyles(rootId) {
         .xb-assistant-chat-wrap {
             position: relative;
             display: flex;
+            flex-direction: column;
             min-height: 0;
             min-width: 0;
             height: 100%;
@@ -1157,6 +1158,13 @@ export function injectAssistantStyles(rootId) {
             gap: 14px;
             justify-items: start;
             grid-auto-rows: max-content;
+        }
+        .xb-assistant-retry-status:not(:empty) {
+            flex: none;
+            padding: 0 max(24px, calc((100% - var(--xb-assistant-chat-width)) / 2)) 8px;
+            color: var(--xb-assistant-text-muted);
+            font-size: 13px;
+            line-height: 1.5;
         }
         .xb-assistant-scroll-helpers {
             position: absolute;
@@ -1662,19 +1670,6 @@ export function injectAssistantStyles(rootId) {
             text-align: left;
             font-size: 12px;
         }
-        .xb-assistant-attachment-remove {
-            position: absolute;
-            top: 6px;
-            right: 6px;
-            width: 24px;
-            height: 24px;
-            border: none;
-            border-radius: 999px;
-            background: rgba(67, 55, 43, 0.72);
-            color: #fff;
-            cursor: pointer;
-            font: inherit;
-        }
         .xb-assistant-process {
             width: 100%;
             min-width: 0;
@@ -1950,12 +1945,65 @@ export function injectAssistantStyles(rootId) {
             max-width: 100%;
             overflow: visible;
         }
+        .xb-assistant-draft-gallery {
+            gap: 8px;
+            margin: 4px 8px 0;
+            min-width: 0;
+        }
+        .xb-assistant-draft-gallery .xb-assistant-attachment-card {
+            width: clamp(72px, 30%, 104px);
+            max-width: 100%;
+            padding: 0;
+            background: none;
+        }
+        .xb-assistant-draft-gallery :is(.xb-assistant-attachment-image, .xb-assistant-attachment-placeholder) {
+            height: auto;
+            aspect-ratio: 4 / 3;
+            object-fit: contain;
+        }
+        .xb-assistant-draft-gallery .xb-assistant-attachment-name {
+            margin-top: 4px;
+            color: var(--xb-assistant-text-soft);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .xb-assistant-compose .xb-assistant-attachment-remove {
+            position: absolute;
+            inset-block-start: 0;
+            inset-inline-end: 0;
+            display: grid;
+            place-items: center;
+            width: var(--xb-assistant-compose-size);
+            height: var(--xb-assistant-compose-size);
+            min-height: 0;
+            padding: 0;
+            color: #fff;
+            background: transparent;
+        }
+        .xb-assistant-attachment-remove::before {
+            content: "";
+            grid-area: 1 / 1;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: rgba(28, 26, 24, 0.78);
+        }
+        .xb-assistant-attachment-remove:hover::before {
+            background: #211e1b;
+        }
+        .xb-assistant-compose .xb-assistant-attachment-remove svg {
+            grid-area: 1 / 1;
+            position: relative;
+            width: 24px;
+            height: 24px;
+        }
         .xb-assistant-compose-extras {
             display: grid;
             gap: 0;
             min-width: 0;
         }
-        .xb-assistant-compose-extras > :is(.xb-assistant-import-progress, .xb-assistant-draft-gallery) {
+        .xb-assistant-compose-extras > .xb-assistant-import-progress {
             margin-top: 8px;
         }
         .xb-assistant-compose-more {

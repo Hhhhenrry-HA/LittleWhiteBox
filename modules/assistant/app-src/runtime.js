@@ -9,6 +9,7 @@ import { analyzeJavaScriptApiRequest } from '../runtime-src/jsapi-runtime.js';
 import { withAssistantJsApiManifest } from '../shared/extension-jsapi-manifest.ts';
 import { createDelegateRunner } from '../../agent-core/runtime/delegate-runner.js';
 import { parseToolCallArguments } from '../../agent-core/runtime/tool-arguments.js';
+import { createToolBatchFeedback } from './runtime/tool-batch-feedback.js';
 import { agentErrorGuidance } from '../../agent-core/runtime/error-guidance.js';
 import { readPromptCacheUsage } from '../../agent-core/runtime/prompt-cache-usage.js';
 import { runWebSearchTool, runWebFetchTool } from '../../agent-core/web/tools.js';
@@ -18,7 +19,6 @@ import {
     buildProviderMessagesFromHistory,
     filterThoughtsForTurn,
     hasVisibleText,
-    resolveResultToolCalls,
 } from '../../agent-core/runtime/protocol.js';
 import { createApprovalController } from './runtime/approvals.js';
 import { createContextStatsController } from './runtime/context-stats.js';
@@ -112,16 +112,25 @@ export function createAssistantRuntime(deps) {
         TOOL_NAMES,
     } = deps;
 
-    function createRequestRetry() {
-        let previousPhase;
+    function createRequestRetry(run = state.activeRun) {
+        let current, previous;
         return createModelRequestRetry({
             wait: deps.waitForModelRetry,
             onRetry: progress => {
-                previousPhase = state.progressLabel;
-                state.progressLabel = ACTIVITY_COPY.modelRetry(progress);
+                if (!run) return;
+                // Compaction can have its own retry while preparing a retried main request.
+                if (!current) previous = run.modelRetry;
+                current = run.modelRetry = progress;
                 render();
             },
-            onResume: () => { state.progressLabel = previousPhase; render(); },
+            onReset: () => {
+                if (current && run.modelRetry === current) {
+                    if (previous) run.modelRetry = previous;
+                    else delete run.modelRetry;
+                    render();
+                }
+                current = previous = undefined;
+            },
         });
     }
 
@@ -449,9 +458,10 @@ export function createAssistantRuntime(deps) {
         return toolResult;
     }
 
-    function createAssistantDelegateRunner(webResults, policy, drawings) {
+    function createAssistantDelegateRunner(webResults, policy, drawings, retry) {
         return createDelegateRunner({
-            createRequestRetry,
+            createToolBatchFeedback,
+            createRequestRetry: () => retry,
             createAdapter,
             getActiveProviderConfig,
             getDelegateProviderConfig,
@@ -493,10 +503,14 @@ export function createAssistantRuntime(deps) {
 
     async function runDelegateTool(args, run, parentResults) {
         const policy = bindImages('delegate'), drawings = createDelegateDrawingResults();
+        const retry = createRequestRetry(run);
         try {
-            const result = await createAssistantDelegateRunner(createWebResults(createRequestId), policy, drawings).runDelegate(args, run);
+            const result = await createAssistantDelegateRunner(createWebResults(createRequestId), policy, drawings, retry).runDelegate(args, run);
             return projectDelegateHandoff(parentResults, drawings.finish(result));
-        } finally { policy.release?.(); }
+        } finally {
+            retry.reset();
+            policy.release?.();
+        }
     }
 
     async function executeAssistantToolCall(toolCall, parsedArguments, run, options = {}) {
@@ -717,14 +731,14 @@ export function createAssistantRuntime(deps) {
         return updateContextStats(toProviderMessages(messages, { ...options, estimateImages: true }), options.requestTools);
     }
 
-    async function runAssistantLoop(run) {
+    async function runAssistantLoop(run, retry) {
         const webResults = createWebResults(createRequestId);
         run.imagePolicy = bindImages('main');
         const providerConfig = run.providerConfig = getActiveProviderConfig();
         const nativeAnthropic = providerConfig.provider === 'anthropic';
         if (!nativeAnthropic) anthropicPromptCache = {};
         const adapter = createAdapter(providerConfig);
-        const retry = createRequestRetry();
+        const batchFeedback = createToolBatchFeedback();
         const delivery = createResponseDelivery(run.deliverySettings, providerConfig);
         const pinnedMessages = delivery?.createPrelude ? recordDeliveryPrelude(delivery, run.controller.signal) : [];
         let rounds = 0;
@@ -768,13 +782,14 @@ export function createAssistantRuntime(deps) {
 
             const options = mainRequestContext(delivery, {
                 ...providerMessageOptions, pinnedMessages,
-                finalAnswerReminderText: pendingFinalAnswerReminderText || providerMessageOptions.finalAnswerReminderText,
+                finalAnswerReminderText: [pendingFinalAnswerReminderText || providerMessageOptions.finalAnswerReminderText, batchFeedback.pending].filter(Boolean).join('\n'),
             });
             run.requestContext = options;
             const { requestTools } = options;
             const allowedToolNames = new Set(requestTools.map(definition => definition.function.name));
             let requestSignature = '';
             let result;
+            let resolvedToolCalls;
             try {
                 const requestTask = {
                     tools: requestTools,
@@ -873,7 +888,6 @@ export function createAssistantRuntime(deps) {
                 }
                 streamActive = false;
                 retry.reset();
-                pendingFinalAnswerReminderText = '';
                 run.requestHadImages = false;
                 previousRequestSignature = requestSignature;
                 lastRequestCompactions = requestCompactions;
@@ -904,7 +918,24 @@ export function createAssistantRuntime(deps) {
                 throw error;
             }
 
-            const resolvedToolCalls = resolveResultToolCalls(result, providerConfig);
+            try {
+                resolvedToolCalls = batchFeedback.resolve(result, providerConfig);
+            } finally {
+                // A rejected reply can still contain genuine progress, even on the final attempt.
+                if (!resolvedToolCalls) {
+                    if (hasVisibleText(result.text) || result.thoughts?.length) {
+                        const progress = { content: result.text || '', thoughts: result.thoughts };
+                        if (streamingAssistantMessage) finalizeStreamingAssistantMessage(streamingAssistantMessage, progress);
+                        else pushMessage({ role: 'assistant', ...progress });
+                    } else dropStreamingAssistantMessage(streamingAssistantMessage);
+                }
+            }
+            if (!resolvedToolCalls) {
+                previousRequestSignature = '';
+                pendingToolResponses = null;
+                continue;
+            }
+            pendingFinalAnswerReminderText = '';
 
             if (resolvedToolCalls.length) {
                 pendingToolResponses = null;
@@ -1039,8 +1070,10 @@ export function createAssistantRuntime(deps) {
         toProviderMessages,
         getActiveContextMessages,
         async runAssistantLoop(run) {
-            try { return await runAssistantLoop(run); }
+            const retry = createRequestRetry(run);
+            try { return await runAssistantLoop(run, retry); }
             finally {
+                retry.reset();
                 run.imagePolicy?.release?.();
                 delete run.imagePolicy;
                 delete run.providerConfig;
