@@ -88,6 +88,7 @@ export function buildAppMarkup(state) {
                         </section>
                         <section class="xb-assistant-approval-slot" id="xb-assistant-approval-slot"></section>
                         <form class="xb-assistant-compose" id="xb-assistant-form">
+                            <section class="xb-assistant-task-plan" id="xb-assistant-task-plan" hidden></section>
                             <div class="xb-assistant-toast xb-assistant-chat-toast" id="xb-assistant-toast" aria-live="polite"></div>
                             <div class="xb-assistant-compose-row">
                                 <div class="xb-assistant-attachment-gallery xb-assistant-draft-gallery" id="xb-assistant-draft-gallery" style="display:none;"></div>

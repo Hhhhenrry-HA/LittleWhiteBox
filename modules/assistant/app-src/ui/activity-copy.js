@@ -1,6 +1,7 @@
 import { ASSISTANT_WINDOW_COPY } from '../../shared/window-layout.js';
 
 export const ACTIVITY_COPY = {
+    planUpdated: '更新任务计划',
     author: { user: '你', assistant: '小白助手' },
     statuses: {
         queued: '等待中',

@@ -58,6 +58,7 @@ import { bindApiPopover } from './ui/api-entry.js';
 import { bindContextMeter, renderContextMeter } from './ui/context-meter.js';
 import { buildAppMarkup as buildAssistantAppMarkup } from './ui/app-shell.js';
 import { createChatUi } from './ui/chat-ui.js';
+import { createTaskPlanStrip } from './ui/task-plan-strip.js';
 import { MESSAGE_ACTION_COPY } from './ui/message-actions.js';
 import { getMessageActions, getRerollUserIndex } from './state/message-actions.js';
 import { rewindUserTurn } from './state/compaction-history.js';
@@ -280,8 +281,8 @@ async function persistWorkspaceUiState() {
     return result;
 }
 
-function persistSession() {
-    return sessionStore?.persistSession();
+function persistSession(appendedMessage) {
+    return sessionStore?.persistSession(appendedMessage);
 }
 
 async function saveHistoryEdit(next) {
@@ -1373,6 +1374,8 @@ function scheduleContextStatsUpdateForRender() {
     }
 }
 
+const renderTaskPlan = createTaskPlanStrip(state);
+
 function renderActivity() {
     const root = document.getElementById(ROOT_ID);
     if (!root?.firstChild) return;
@@ -1383,6 +1386,7 @@ function renderActivity() {
     if (status.textContent !== retryText) status.textContent = retryText;
     renderMessages(root.querySelector('#xb-assistant-chat'));
     renderApprovalPanel(root.querySelector('#xb-assistant-approval-slot'));
+    renderTaskPlan(root.querySelector('#xb-assistant-task-plan'));
     followChatToBottom(root.querySelector('#xb-assistant-chat'));
     updateChatScrollButtonsVisibility(root);
     renderCurrentContextMeter(root);

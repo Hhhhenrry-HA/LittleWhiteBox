@@ -50,7 +50,7 @@ for (const failed of [false, true]) test(`confirmed skill receipts survive ${fai
     const original = structuredClone(state.messages);
     const compact = compaction.ensureContextBudget({ async chat() {
         if (failed) throw new Error('fixture summary outage');
-        return summaryResult('A prose summary mentions builtin-planning but contains no skill receipt.');
+        return summaryResult('A prose summary mentions builtin-skill-management but contains no skill receipt.');
     } }, new AbortController().signal);
     if (failed) await assert.rejects(compact, { code: 'assistant_summary_failed' });
     else await compact;
@@ -74,7 +74,7 @@ for (const failed of [false, true]) test(`confirmed skill receipts survive ${fai
         assert.equal(currentHistorySummary(state), '');
     }
     assert.deepEqual(loadedSkillIds(state.messages, state.archivedSkillIds), ['builtin-card-files', 'builtin-live-page']);
-    assert.equal(loadedSkillIds(state.messages, state.archivedSkillIds).includes('builtin-planning'), false);
+    assert.equal(loadedSkillIds(state.messages, state.archivedSkillIds).includes('builtin-skill-management'), false);
     const oldSessionId = state.assistantSessionId;
     const cleared = await store.clearSession();
     assert.equal(cleared.ok, true);

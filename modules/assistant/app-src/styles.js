@@ -1842,6 +1842,48 @@ export function injectAssistantStyles(rootId) {
             min-height: 0;
             overflow: visible;
         }
+        .xb-assistant-task-plan {
+            margin-block: 0 6px;
+            min-width: 0;
+            border: 1px solid var(--xb-assistant-border);
+            border-radius: 8px;
+            background: var(--xb-assistant-surface-soft);
+            font-size: 13px;
+        }
+        .xb-assistant-task-plan summary {
+            padding: 6px 10px;
+            line-height: 24px;
+            cursor: pointer;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: var(--xb-assistant-text-soft);
+        }
+        .xb-assistant-task-plan summary:focus-visible {
+            outline: 2px solid var(--xb-assistant-accent);
+            outline-offset: -2px;
+            border-radius: 8px;
+        }
+        .xb-assistant-task-plan ol {
+            list-style: none;
+            margin: 0;
+            max-height: min(27dvh, 12rem);
+            padding: 0 10px 8px;
+            overflow: auto;
+        }
+        .xb-assistant-task-plan li {
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+            padding: 3px 0;
+            overflow-wrap: anywhere;
+        }
+        .xb-assistant-plan-mark {
+            flex: 0 0 1em;
+            text-align: center;
+            color: var(--xb-assistant-text-soft);
+        }
+        .xb-assistant-task-plan li[data-status="in_progress"] .xb-assistant-plan-mark { color: var(--xb-assistant-accent-strong); }
         .xb-assistant-compose-row {
             display: grid;
             gap: 2px;

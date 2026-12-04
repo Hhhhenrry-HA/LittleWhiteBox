@@ -52,13 +52,11 @@ import {
     buildDefaultPreset,
     normalizeAssistantSettings,
 } from "../agent-core/config.js";
-import { createPlanLedger, isPlanToolName } from "../agent-core/plan-ledger.js";
 import {
     loadSharedAgentSettings,
     saveSharedAgentSettings,
     SHARED_AGENT_SETTINGS_KEY,
 } from "../agent-core/settings-repository.js";
-import { plansTable as assistantPlansTable } from "./shared/session-db.js";
 import {
     findLocalDirectoryByPath as kernelFindLocalDirectoryByPath,
     findLocalSourceFileByPath as kernelFindLocalSourceFileByPath,
@@ -143,7 +141,6 @@ let assistantFrameReady = false;
 let pendingOpenSettingsReveal = false;
 let pendingCardWorkspace = null;
 let pendingDraftMessage = '';
-const planLedger = createPlanLedger({ plansTable: assistantPlansTable });
 
 function summarizeLocalSourcesForDebug(localSources) {
     const normalizedSources = normalizeLocalSourcesSnapshot(localSources);
@@ -3187,11 +3184,6 @@ async function executeToolCall(name, args, options = {}) {
             return await readWorkspaceNote(args, options);
         case TOOL_NAMES.WRITE_WORKLOG:
             return await writeWorkspaceNote(args, options);
-        case TOOL_NAMES.PLAN_CREATE:
-        case TOOL_NAMES.PLAN_UPDATE:
-        case TOOL_NAMES.PLAN_LIST:
-        case TOOL_NAMES.PLAN_GET:
-            return await planLedger.execute(name, options.assistantSessionId, args);
         case TOOL_NAMES.READ_SKILLS_CATALOG:
             return await readSkillsCatalogTool(args, options);
         case TOOL_NAMES.READ_SKILL:
@@ -3497,7 +3489,6 @@ async function handleIframeMessage(event) {
             const requestId = payload?.requestId || '';
             const toolName = payload?.name || '';
             const args = payload?.arguments || {};
-            const assistantSessionId = String(payload?.assistantSessionId || '').trim();
             const workspaceMeta = buildWorkspaceOpMeta(payload?.workspaceMeta, {
                 source: isWorkspaceMutationTool(toolName) ? WORKSPACE_SOURCES.TOOL : WORKSPACE_SOURCES.HYDRATE,
                 baseVersion: getLocalSourcesToolRuntime().getWorkspaceState().version,
@@ -3525,11 +3516,6 @@ async function handleIframeMessage(event) {
                 };
                 let result = type === WORKSPACE_MESSAGE_TYPES.CARD_RELOAD
                     ? await reloadCardFromComposer(iframe, args, requestId, { signal: controller.signal, onLocalSourcesUpdated })
-                    : isPlanToolName(toolName)
-                    ? await executeToolCall(toolName, args, {
-                        signal: controller.signal,
-                        assistantSessionId,
-                    })
                     : await getLocalSourcesToolRuntime().execute(toolName, args, {
                         signal: controller.signal,
                         workspaceMeta,

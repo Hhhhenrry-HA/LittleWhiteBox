@@ -5,6 +5,7 @@ import { CARD_ROOT } from '../../card-workspace/paths.js';
 import { workspaceImageReferences } from '../shared/workspace-state.js';
 import { BACKUP_COPY as C } from './copy.js';
 import { BACKUP_MAX_BYTES } from './limits.js';
+import { validPlanSteps } from '../shared/plan-contract.js';
 
 const FORMAT = 'littlewhitebox-assistant-backup';
 const VERSION = 1;
@@ -31,6 +32,15 @@ function validate(data) {
             && (m.toolCalls === undefined || Array.isArray(m.toolCalls) && m.toolCalls.every(c => record(c) && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.arguments === 'string'))
             && (m.thoughts === undefined || Array.isArray(m.thoughts) && m.thoughts.every(t => record(t) && typeof t.text === 'string'))
             && (m.attachments === undefined || Array.isArray(m.attachments) && m.attachments.every(a => record(a) && a.kind === 'image' && typeof a.name === 'string')));
+    }
+    for (const checkpoint of data.compactions) {
+        if (checkpoint.plan !== undefined) {
+            const plan = checkpoint.plan;
+            requireValid(record(plan) && validPlanSteps(plan.steps) && plan.steps.length > 0
+                && (plan.throughUser === undefined || plan.throughUser === true)
+                && (plan.inHistory === undefined || plan.inHistory === true));
+        }
+        if (checkpoint.turnStart?.planSteps !== undefined) requireValid(validPlanSteps(checkpoint.turnStart.planSteps));
     }
     const ids = new Set();
     for (const p of data.plans) {

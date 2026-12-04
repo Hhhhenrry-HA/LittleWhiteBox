@@ -140,9 +140,10 @@ export function createSessionStore(deps) {
         return currentSessionId;
     }
 
-    function buildSnapshot() {
+    function buildSnapshot(appendedMessage) {
         const sessionId = getCurrentSessionIdSync();
-        const activeMessages = getActiveContextMessages()
+        const messages = getActiveContextMessages();
+        const activeMessages = (appendedMessage ? [...messages, appendedMessage] : messages)
             .filter(isPersistableMessage)
             .map((message, index) => serializeMessage(message, normalizeAttachments, normalizeThoughtBlocks, index, sessionId));
 
@@ -170,8 +171,8 @@ export function createSessionStore(deps) {
         });
     }
 
-    function persistSession() {
-        const snapshot = buildSnapshot();
+    function persistSession(appendedMessage) {
+        const snapshot = buildSnapshot(appendedMessage);
         writeQueue = writeQueue
             .catch((caughtError) => { console.warn({ source: import.meta.url, operation: "persistSession" }, caughtError); })
             .then(async () => {

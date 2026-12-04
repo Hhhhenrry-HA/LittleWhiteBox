@@ -30,7 +30,7 @@ function harness(t, role, sessionTransport, responses, host) {
     const sources = upsertLocalSourceFile([], path, original).nextSources;
     const run = { id: 'json-fixture', controller: new AbortController(), toolRequestIds: new Set(), workspaceBaseline: sources };
     const state = { activeRun: run, localSources: sources, messages: [{ role: 'user', content: '修改测试文件' }],
-        archivedSkillIds: role === 'delegate' ? ['builtin-planning'] : [] };
+    };
     const pendingToolCalls = new Map(), dispatched = [], requests = [];
     const queues = {
         main: role === 'main' ? [...responses] : [

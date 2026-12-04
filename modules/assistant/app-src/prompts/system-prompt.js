@@ -73,9 +73,6 @@ const CAPABILITIES = [
     ' - InspectPage: read the frontend-card iframes running in the current chat: elements, styles, DOM and page errors',
     ' - ReadLogs: read recent main-page warnings, errors and LittleWhiteBox module logs',
     '',
-    '## Session Coordination',
-    ' - For multi-step creation, research or independent subtasks, ReadSkill builtin-planning provides planning and delegation tools',
-    '',
     '## No Access',
     ' - Backend internals, databases, and unindexed files',
 ].join('\n');

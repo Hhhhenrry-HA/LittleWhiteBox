@@ -3,7 +3,9 @@ import { ACTIVITY_COPY } from './ui/activity-copy.js';
 import { createEncodedCopyCache, createImageMeasurements, createRequestImageProjection, hasImageParts, hasImageToolMessages } from './runtime/request-images.js';
 import { readWorkspaceImageById } from '../shared/workspace-images.js';
 import { createDelegateDrawingResults } from '../../draw/assistant/delegate-results.js';
-import { currentHistorySummary, compactionPosition } from './state/compaction-history.js';
+import { currentCheckpoint, currentHistorySummary, compactionPosition } from './state/compaction-history.js';
+import { taskPlanCheckpointText } from './state/task-plan.js';
+import { PLAN_WRITE, validatePlanWrite } from '../shared/plan-contract.js';
 import { pluginAsset } from '../../../core/build-assets.js';
 import { analyzeJavaScriptApiRequest } from '../runtime-src/jsapi-runtime.js';
 import { withAssistantJsApiManifest } from '../shared/extension-jsapi-manifest.ts';
@@ -238,15 +240,19 @@ export function createAssistantRuntime(deps) {
         SUMMARY_TRIGGER_TOKENS,
     });
 
-    function appendMessage(message) {
-        state.messages.push({
+    function prepareMessage(message) {
+        return {
             ...compactionPosition(state),
             ...message,
             attachments: normalizeAttachments(message.attachments),
             thoughts: message?.role === 'assistant'
                 ? filterThoughtsForCurrentTurn(message.thoughts)
                 : normalizeThoughtBlocks(message.thoughts),
-        });
+        };
+    }
+
+    function appendMessage(message) {
+        state.messages.push(prepareMessage(message));
     }
 
     function pushMessage(message) {
@@ -315,7 +321,9 @@ export function createAssistantRuntime(deps) {
         const messages = [{ role: 'system', content: systemPrompt }];
         if (options.delivery) messages.push({ role: 'system', content: options.delivery.instructions });
         const summary = options.historySummary ?? currentHistorySummary(state);
-        const summaryText = summary ? `${HISTORY_SUMMARY_PREFIX}\n${summary}` : '';
+        const checkpoint = options.historyCheckpoint ?? (options.historySummary === '' ? null : currentCheckpoint(state));
+        const memory = [summary, taskPlanCheckpointText(checkpoint?.plan)].filter(Boolean).join('\n\n');
+        const summaryText = memory ? `${HISTORY_SUMMARY_PREFIX}\n${memory}` : '';
         const history = projectModelHistory(baseMessages);
         // The summary opens the conversation: inside its first user message, or alone when history starts elsewhere.
         const summaryCarrier = summaryText && history[0]?.role === 'user' ? history[0] : null;
@@ -626,6 +634,10 @@ export function createAssistantRuntime(deps) {
                         advanceToolActivity(toolCall, run, 'running');
                         toolResult = await runDelegateTool(parsedArguments, run, options.webResults);
                     }
+                } else if (toolCall.name === PLAN_WRITE) {
+                    toolResult = options.role === 'delegate'
+                        ? { ok: false, error: 'plan_not_available' }
+                        : validatePlanWrite(parsedArguments);
                 } else if (toolCall.name === TOOL_NAMES.TOOL_RESULT_READ) {
                     run.controller.signal.throwIfAborted();
                     toolResult = options.webResults.read(parsedArguments);
@@ -971,16 +983,25 @@ export function createAssistantRuntime(deps) {
                     advanceToolActivity(toolCall, run, 'preparing');
                     // Only the adapter knows how this batch arrived; call arguments and replay payloads cannot prove provenance.
                     const reminder = failure && recordToolErrorForLightBrake(run, toolCall.name, failure.error);
-                    const toolResult = projectToolFailure(webResults, failure ? { ...failure, ...(reminder ? { reminder } : {}) }
+                    let toolResult = projectToolFailure(webResults, failure ? { ...failure, ...(reminder ? { reminder } : {}) }
                         : await executeAssistantToolCall(toolCall, parsedArguments, run, {
                             webResults, allowedToolNames, delivery, toolCallsAreNative: result.toolCallsAreNative === true,
                         }));
                     if (toolCall.name === TOOL_DELIVER && toolResult?.ok === true) delivered = true;
-                    pushMessage(buildToolResultMessage({
-                        toolCallId: toolCall.id,
-                        toolName: toolCall.name,
-                        toolResult,
-                    }));
+                    const receipt = result => buildToolResultMessage({ toolCallId: toolCall.id, toolName: toolCall.name, toolResult: result });
+                    if (toolCall.name === PLAN_WRITE && toolResult.ok === true) {
+                        // Publish only after the conversation and its successful receipt commit together.
+                        const item = prepareMessage(receipt(toolResult));
+                        const saved = await persistSession(item);
+                        if (saved?.ok === false) {
+                            toolResult = { ok: false, error: 'plan_save_failed', message: saved.error };
+                            pushMessage(receipt(toolResult));
+                        } else {
+                            state.messages.push(item);
+                        }
+                    } else {
+                        pushMessage(receipt(toolResult));
+                    }
                     toolResponses.push({
                         id: toolCall.id,
                         name: toolCall.name,

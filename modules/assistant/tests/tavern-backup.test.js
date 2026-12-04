@@ -45,7 +45,10 @@ test('archive downloads stop on incomplete, oversized and interrupted responses'
 async function seed() {
     await db.delete(); await db.open();
     await db.meta.bulkPut([{ key, value: 'first' }, { key: 'other', value: 'local-only' }]);
-    await db.sessions.put({ id: 'first', compactions: [{ summary: 'summary' }], archivedSkillIds: ['skill'] });
+    await db.sessions.put({ id: 'first', compactions: [{ summary: 'summary',
+        plan: { steps: [{ content: '起草开场', status: 'in_progress' }], throughUser: true },
+        turnStart: { planSteps: [{ content: '核对设定', status: 'in_progress' }], archivedSkillIds: [] },
+    }], archivedSkillIds: ['skill'] });
     await db.messages.bulkPut([
         { role: 'user', content: '资料', handoff: '位置' },
         { role: 'assistant', content: '', thoughts: [{label:'思考',text:'考虑'}],

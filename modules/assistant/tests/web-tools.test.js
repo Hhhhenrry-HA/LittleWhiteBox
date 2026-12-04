@@ -22,7 +22,7 @@ function runtimeHarness(t, { config = settings('tavily'), delegateConfig = setti
     t.mock.method(console, 'info', () => {});
     const run = { id: 'web-test', controller: new AbortController(), toolRequestIds: new Set(), workspaceBaseline: [] };
     const state = { activeRun: run, messages: [{ role: 'user', content: 'Read the public reference.' }], archivedTurnCount: 0,
-        archivedSkillIds: delegateSteps.length ? ['builtin-planning'] : [] };
+    };
     const requests = [], saved = [];
     let requestId = 0;
     const queues = { main: [...steps], delegate: [...delegateSteps] };

@@ -1,11 +1,12 @@
 import { createModelRequestRetry } from './model-retry.js';
 import { resetMessageWindow } from '../../../agent-core/ui/message-windowing.js';
-import { checkpointText, currentHistorySummary } from '../state/compaction-history.js';
+import { checkpointText, currentCheckpoint, currentHistorySummary } from '../state/compaction-history.js';
+import { projectTaskPlan, taskPlanSnapshot } from '../state/task-plan.js';
 import { selectCompactionRange } from './compaction-range.js';
 import { buildSummaryRequest, readSubmittedSummary } from './summary-request.js';
 import { ACTIVITY_COPY } from '../ui/activity-copy.js';
 import { loadedSkillIds } from '../../shared/skill-tools.js';
-import { COORDINATION_TOOLS } from '../../skills/contract.js';
+import { DELEGATE_RUN, PLAN_WRITE } from '../../shared/plan-contract.js';
 import { imageResultFiles } from '../../shared/image-tools.js';
 import { dropInvalidatedThinkingFromMessage } from '../../../agent-core/runtime/protocol.js';
 import { estimateTokenCount, estimateConversationTokens, estimateMessageTokenCosts } from '../../../agent-core/runtime/context-tokens.js';
@@ -15,7 +16,7 @@ import { TOOL_RESULT_READ } from '../../../agent-core/runtime/tool-result-contra
 // The delegate's visible conclusion may be empty even after it produced images.
 // Preserve its exact handoff as data; never store or send image bytes in a summary.
 function delegateDrawingHandoff(message) {
-    if (message.role !== 'tool' || message.toolName !== COORDINATION_TOOLS.DELEGATE_RUN) return null;
+    if (message.role !== 'tool' || message.toolName !== DELEGATE_RUN) return null;
     let result;
     try { result = JSON.parse(message.content); } catch { return null; }
     const images = imageResultFiles(result).map(file => file.path);
@@ -85,7 +86,8 @@ export function createHistoryCompactionController(deps) {
             return normalizeSummarySourceText(lines.join('\n\n'));
         }
         if (message.role === 'assistant' && Array.isArray(message.toolCalls) && message.toolCalls.length) {
-            const toolLines = message.toolCalls.map((toolCall) => `工具: ${toolCall.name} ${toolCall.arguments || '{}'}`.trim());
+            const toolLines = message.toolCalls.filter(call => call.name !== PLAN_WRITE)
+                .map(toolCall => `工具: ${toolCall.name} ${toolCall.arguments || '{}'}`.trim());
             return normalizeSummarySourceText([message.content || '', ...toolLines].filter(Boolean).join('\n'));
         }
         // The page handoff is part of what the user sent; keep it in the summary source.
@@ -141,8 +143,11 @@ export function createHistoryCompactionController(deps) {
     async function summarizeMessages({ adapter, providerConfig, presetName }, messages, summary, signal, handoffs, retainedUser) {
         try {
             const inputLimit = requestInputLimit(providerConfig);
-            const source = retainedUser ? [retainedUser, ...messages] : messages;
-            for (const lines of buildSummaryChunks(splitMessagesIntoTurns(projectModelHistory(source)), handoffs, inputLimit, retainedUser)) {
+            const source = projectModelHistory(retainedUser ? [retainedUser, ...messages] : messages).filter(message =>
+                (message.role !== 'tool' || message.toolName !== PLAN_WRITE)
+                && (message.role !== 'assistant' || message.content?.trim() || !message.toolCalls?.length
+                    || message.toolCalls.some(call => call.name !== PLAN_WRITE)));
+            for (const lines of buildSummaryChunks(splitMessagesIntoTurns(source), handoffs, inputLimit, retainedUser)) {
                 const request = buildSummaryRequest(buildSummarySource(lines, summary), providerConfig, signal);
                 const inputTokens = estimateConversationTokens({ messages: [{ role: 'system', content: request.systemPrompt }, ...request.messages],
                     tools: request.tools, providerConfig });
@@ -192,7 +197,7 @@ export function createHistoryCompactionController(deps) {
         checkLimit(fixed);
         function autoRange() {
             // A summary can share the first user's wire message; only raw history spends the tail allowance.
-            const raw = currentHistorySummary(state) ? toProviderMessages(context, { ...options, historySummary: '' }) : original;
+            const raw = currentCheckpoint(state) ? toProviderMessages(context, { ...options, historySummary: '' }) : original;
             // Claude's signed thinking is sent until a checkpoint replaces the prefix.
             const claude = ['anthropic', 'sillytavern-claude'].includes(providerConfig.provider);
             const replay = claude ? raw.map(dropInvalidatedThinkingFromMessage) : raw;
@@ -243,10 +248,15 @@ export function createHistoryCompactionController(deps) {
             const last = records.findLastIndex(record => record.summary);
             const carried = last >= (pinned?.compactionEpoch ?? 0) ? records[last].drawingHandoffs || [] : [];
             const drawingHandoffs = [...carried, ...handoffs.values()];
-            const checkpoint = { summary, ...(drawingHandoffs.length ? { drawingHandoffs } : {}) };
+            const previousPlan = currentCheckpoint(state)?.plan;
+            // The latest user is pinned but still crossed in the logical prefix
+            // when pruning this turn's early tools. Count that user exactly once.
+            const prefix = hasCurrent && pinned ? [...prior, pinned, ...archived.slice(priorCount)] : archived;
+            const plan = taskPlanSnapshot(projectTaskPlan(prefix, previousPlan).steps, retained, { throughUser: hasCurrent });
+            const checkpoint = { summary, ...(drawingHandoffs.length ? { drawingHandoffs } : {}), ...(plan ? { plan } : {}) };
             signal?.throwIfAborted();
             const messages = retained.map(dropInvalidatedThinkingFromMessage);
-            const next = await prepareRetained(messages, { ...options, historySummary: checkpointText(checkpoint) }, signal);
+            const next = await prepareRetained(messages, { ...options, historySummary: checkpointText(checkpoint), historyCheckpoint: checkpoint }, signal);
             const after = count(next);
             let record;
             if (after >= before) {
@@ -257,7 +267,7 @@ export function createHistoryCompactionController(deps) {
                 record = { before, ...checkpoint, after };
                 if (hasCurrent) record.turnStart = {
                     archivedSkillIds: loadedSkillIds(prior, previous.archivedSkillIds),
-                    ...(prior.length ? { summary: priorSummary } : {}),
+                    ...(prior.length ? { summary: priorSummary, planSteps: projectTaskPlan(prior, previousPlan).steps } : {}),
                 };
                 state.messages = messages;
                 state.archivedSkillIds = loadedSkillIds(archived, previous.archivedSkillIds);
