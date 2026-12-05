@@ -221,7 +221,7 @@ const BASE_TOOL_DEFINITIONS = [
                                             startLine: { type: 'integer', minimum: 1, description: 'First line to replace, inclusive.' },
                                             endLine: { type: 'integer', minimum: 1, description: 'Last line to replace, inclusive.' },
                                             insertAtLine: { type: 'integer', minimum: 1, description: 'Insert before this line. Use totalLines + 1 to append.' },
-                                            oldString: { type: 'string', minLength: 1, description: 'A unique fragment of the current text.' },
+                                            oldString: { type: 'string', minLength: 1, description: 'Copy the text to replace. Include verified adjacent text only when needed to distinguish multiple occurrences.' },
                                             newString: { type: 'string', description: 'Replacement or inserted text. Use an empty string to remove the selected lines or fragment.' },
                                         },
                                     },

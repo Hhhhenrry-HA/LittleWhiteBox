@@ -1658,7 +1658,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/main.js",
       "relativePath": "modules/assistant/app-src/main.js",
       "extension": ".js",
-      "sizeBytes": 84155
+      "sizeBytes": 84230
     },
     {
       "source": "littlewhitebox",
@@ -1679,7 +1679,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/prompts/system-prompt.js",
       "relativePath": "modules/assistant/app-src/prompts/system-prompt.js",
       "extension": ".js",
-      "sizeBytes": 13664
+      "sizeBytes": 14102
     },
     {
       "source": "littlewhitebox",
@@ -1875,7 +1875,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/tooling.js",
       "relativePath": "modules/assistant/app-src/tooling.js",
       "extension": ".js",
-      "sizeBytes": 68080
+      "sizeBytes": 68152
     },
     {
       "source": "littlewhitebox",
@@ -2344,7 +2344,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/shared/plan-contract.js",
       "relativePath": "modules/assistant/shared/plan-contract.js",
       "extension": ".js",
-      "sizeBytes": 2631
+      "sizeBytes": 2878
     },
     {
       "source": "littlewhitebox",

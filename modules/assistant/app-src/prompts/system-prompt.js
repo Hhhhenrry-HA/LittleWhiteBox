@@ -1,3 +1,5 @@
+import { PLAN_WRITE } from '../../shared/plan-contract.js';
+
 // ============================================================
 // 身份与环境
 // ============================================================
@@ -94,9 +96,14 @@ const REFERENCE_DOCS = [
 // ============================================================
 // 工具使用指导
 // ============================================================
-const TOOL_GUIDELINES = [
+const toolGuidelines = (role) => [
     '# Tool Usage Guidance',
     '',
+    ...(role === 'delegate' ? [] : [
+        '## Planning Work',
+        ` - 多步任务开工前，用 \`${PLAN_WRITE}\` 把高层目标拆成具体步骤。先计划再执行，避免“边想边做”。`,
+        '',
+    ]),
     '## Tool Layers',
     ' - Lookup tools gather facts from project code or workspace text.',
     ' - Workspace tools change only `local/...` files.',
@@ -162,7 +169,7 @@ const BEHAVIOR_GUIDELINES = [
 // ============================================================
 // 主系统提示词
 // ============================================================
-export const SYSTEM_PROMPT = [
+const buildSystemPrompt = (role) => [
     IDENTITY_SECTION,
     '',
     RESPONSIBILITIES,
@@ -173,10 +180,13 @@ export const SYSTEM_PROMPT = [
     '',
     REFERENCE_DOCS,
     '',
-    TOOL_GUIDELINES,
+    toolGuidelines(role),
     '',
     BEHAVIOR_GUIDELINES,
 ].join('\n');
+
+export const SYSTEM_PROMPT = buildSystemPrompt('main');
+export const DELEGATE_SYSTEM_PROMPT = buildSystemPrompt('delegate');
 
 // ============================================================
 // 历史摘要提示词

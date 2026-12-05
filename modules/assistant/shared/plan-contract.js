@@ -33,9 +33,11 @@ export const PLAN_WRITE_TOOL = {
     function: {
         name: PLAN_WRITE,
         description: [
-            'Write the complete ordered checklist for the current task. Each successful write replaces the previous list and returns {ok:true}.',
-            'Before starting multi-step work, break the goal into concrete steps and record the plan. Use short Chinese step names for the user.',
-            'Update when a stage finishes or the approach changes. Complete the previous step and start the next in one write.',
+            'Save the current task checklist. Each successful write replaces the previous checklist.',
+            'Update promptly when a stage finishes or the approach changes.',
+            'When moving to the next step, mark the finished step complete and the next step in progress in one write.',
+            'Before giving the final reply, update the checklist if it differs from the actual progress. Leave unfinished steps unchecked and explain in the reply what remains and why.',
+            'Returns {ok:true} after saving. Validation or save failures return ok:false, error and message, and leave the previous checklist unchanged.',
         ].join('\n'),
         parameters: {
             type: 'object',
@@ -47,7 +49,7 @@ export const PLAN_WRITE_TOOL = {
                     items: {
                         type: 'object',
                         properties: {
-                            content: { type: 'string', maxLength: MAX_STEP_LENGTH, description: 'One line naming a concrete step.' },
+                            content: { type: 'string', maxLength: MAX_STEP_LENGTH, description: 'A short, single-line Chinese step name shown to the user.' },
                             status: { type: 'string', enum: Object.keys(PLAN_STATUS) },
                         },
                         required: ['content', 'status'],
