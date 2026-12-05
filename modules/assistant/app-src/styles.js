@@ -1935,6 +1935,7 @@ export function injectAssistantStyles(rootId) {
         }
         .xb-assistant-compose-permission {
             position: relative;
+            flex: none;
             min-width: 0;
             color: var(--xb-assistant-text-soft);
         }
@@ -2067,10 +2068,30 @@ export function injectAssistantStyles(rootId) {
         }
         .xb-assistant-compose #xb-assistant-send {
             position: relative;
-            margin-inline-start: auto;
             border-radius: 50%;
             background: transparent;
         }
+        .xb-assistant-model-picker {
+            position: relative;
+            margin-inline-start: auto;
+            min-width: 0;
+            max-width: 34%;
+        }
+        .xb-assistant-model-picker > button { max-width: 100%; }
+        .xb-assistant-model-picker > button span { overflow: hidden; text-overflow: ellipsis; }
+        .xb-assistant-compose .xb-assistant-model-picker > button svg { width: 12px; height: 12px; }
+        .xb-assistant-model-picker .xb-assistant-compose-menu {
+            inset-inline: auto 0;
+            width: min(286px, calc(100vw - 84px));
+            max-width: none;
+            min-width: 0;
+        }
+        .xb-assistant-model-picker .xb-assistant-compose-menu-item span { overflow-wrap: anywhere; }
+        .xb-assistant-model-picker .xb-assistant-compose-menu-item span[aria-hidden] { margin-inline-start: auto; color: var(--xb-assistant-accent-strong); }
+        .xb-assistant-model-picker small, .xb-assistant-model-picker .xb-assistant-picker-back { color: var(--xb-assistant-text-soft); }
+        .xb-assistant-model-picker small { flex: none; }
+        .xb-assistant-picker-list { max-height: min(45vh, 320px); overflow-y: auto; overscroll-behavior: contain; }
+        .xb-assistant-picker-list > small { display: block; padding: 8px 10px; }
         .xb-assistant-compose #xb-assistant-send::before {
             content: "";
             position: absolute;

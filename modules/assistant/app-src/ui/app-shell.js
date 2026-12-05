@@ -5,6 +5,7 @@ import { chromeIcon } from './chrome-icons.js';
 import { backupButton, backupDialog } from '../../backup/panel.js';
 import { contextMeterMarkup } from './context-meter.js';
 import { composerActionsMarkup } from './composer.js';
+import { modelPickerMarkup } from './model-picker.js';
 import { confirmDialogMarkup } from './confirm-dialog.js';
 import { COMPOSER_COPY } from './composer-copy.js';
 import { compactionPanelMarkup } from './compaction-panel.js';
@@ -114,6 +115,7 @@ export function buildAppMarkup(state) {
                                         </div>
                                     </div>
                                     ${composerActionsMarkup()}
+                                    ${modelPickerMarkup()}
                                     <button id="xb-assistant-send" type="submit" aria-label="${COMPOSER_COPY.send}">${chromeIcon('send')}</button>
                                 </div>
                             </div>

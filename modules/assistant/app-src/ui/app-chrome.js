@@ -64,7 +64,7 @@ export function renderAppChrome(root, state, options = {}) {
     } = options;
 
     const sendButton = root.querySelector('#xb-assistant-send');
-    sendButton.disabled = !!state.isClearingConversation || !!state.isClosingAssistant;
+    sendButton.disabled = !!state.isClearingConversation || !!state.isClosingAssistant || (!state.isBusy && state.configSave.status === 'saving');
     sendButton.classList.toggle('is-busy', state.isBusy);
     updateChromeIcon(sendButton, state.isBusy ? 'stop' : 'send');
     renderComposerActions(root, state);

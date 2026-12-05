@@ -175,7 +175,7 @@ const BASE_TOOL_DEFINITIONS = [
         function: {
             name: TOOL_NAMES.WRITE,
             description: [
-                'Write a `local/` text file. Use for new files or whole-file rewrites.',
+                'Create or overwrite a `local/` text file with the supplied content.',
                 'On success, returns the saved path, whether it was created or overwritten, and its byte and line counts. Zero lines means the saved file is empty.',
                 'Can directly create a new `local/...` file path, including `local/file.txt` or `local/<root>/file.txt`.',
             ].join('\n'),
@@ -560,11 +560,14 @@ export function isWebTool(name) {
     return name === TOOL_NAMES.WEB_SEARCH || name === TOOL_NAMES.WEB_FETCH;
 }
 
-/** @param {{ providerConfig?: object, imageInput?: boolean, skillIds?: string[], role?: string }} options */
+/** @param {{ providerConfig?: Record<string, unknown>, imageInput?: boolean, skillIds?: string[], role?: string }} options */
 export function getAssistantToolDefinitions({ providerConfig = {}, imageInput = true, skillIds = [], role = 'main' } = {}) {
     const webEnabled = isWebConfigured(providerConfig);
-    return filterSkillTools(buildToolDefinitions({ imageInput }), skillIds, { role }).filter(({ function: { name } }) =>
+    const tools = filterSkillTools(buildToolDefinitions({ imageInput }), skillIds, { role }).filter(({ function: { name } }) =>
         webEnabled || !isWebTool(name));
+    if (providerConfig.provider !== 'anthropic') return tools;
+    return tools.map(tool => tool.function.name === TOOL_NAMES.WRITE || tool.function.name === TOOL_NAMES.APPLY_PATCH
+        ? { ...tool, eager_input_streaming: true } : tool);
 }
 
 function safeJsonParse(text, fallback = null) {

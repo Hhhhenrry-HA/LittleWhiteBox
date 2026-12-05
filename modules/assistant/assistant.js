@@ -54,6 +54,7 @@ import {
 } from "../agent-core/config.js";
 import {
     loadSharedAgentSettings,
+    onSharedAgentSettingsSaved,
     saveSharedAgentSettings,
     SHARED_AGENT_SETTINGS_KEY,
 } from "../agent-core/settings-repository.js";
@@ -218,6 +219,7 @@ function handleAssistantEditorContextEvent(event) {
 
 async function persistAssistantSettings(patch, { silent = true } = {}) {
     const result = await saveSharedAgentSettings(patch, {
+        source: 'assistant',
         storage: AssistantStorage,
         silent,
         normalizeOptions: {
@@ -3601,6 +3603,15 @@ async function handleIframeMessage(event) {
     }
 }
 
+let unsubscribeSettings;
+function forwardSharedSettings(config, source) {
+    if (source === 'assistant') return;
+    settingsCache = config;
+    settingsLoaded = true;
+    const iframe = assistantFrameReady && getAssistantHostWindow().getIframe();
+    if (iframe) postToIframe(iframe, { type: 'xb-assistant:shared-settings-saved', payload: { config: buildRuntimeConfig() } });
+}
+
 export async function initAssistant() {
     try {
         await loadAssistantSettings();
@@ -3608,6 +3619,7 @@ export async function initAssistant() {
         console.warn({ source: import.meta.url, operation: "initAssistant" }, caughtError);
     }
     document.addEventListener('xb-assistant:editor-context', handleAssistantEditorContextEvent);
+    unsubscribeSettings ??= onSharedAgentSettingsSaved(forwardSharedSettings);
     window.xiaobaixAssistant = {
         open: openAssistant,
         openSettings: openAssistantSettings,
@@ -3623,6 +3635,8 @@ export async function initAssistant() {
 }
 
 export function cleanupAssistant() {
+    unsubscribeSettings?.();
+    unsubscribeSettings = undefined;
     document.removeEventListener('xb-assistant:editor-context', handleAssistantEditorContextEvent);
     closeAssistant();
     delete window.xiaobaixAssistant;

@@ -49,7 +49,7 @@ export function createSendWorkflow({ state, normalizeAttachments, freezeHandoff,
     }
 
     function sendLocked() {
-        return pendingClose || state.isClosingAssistant || state.isPreparingRun || state.isClearingConversation;
+        return pendingClose || state.isClosingAssistant || state.isPreparingRun || state.isClearingConversation || state.configSave?.status === 'saving';
     }
 
     async function submit(input, resizeComposer) {

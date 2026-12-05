@@ -33,14 +33,14 @@ function runtimeHarness(t, { config = settings('tavily'), delegateConfig = setti
         formatToolResultDisplay, normalizeAttachments: () => [], normalizeThoughtBlocks: () => [],
         buildUserContentParts: message => message.content,
         getActiveProviderConfig: () => config, getDelegateProviderConfig: () => delegateConfig,
-        getToolDefinitions: ({ role, skillIds }) => getAssistantToolDefinitions({ providerConfig: role === 'delegate' ? delegateConfig : config, role, skillIds }),
+        getToolDefinitions: ({ providerConfig, role, skillIds }) => getAssistantToolDefinitions({ providerConfig: providerConfig ?? (role === 'delegate' ? delegateConfig : config), role, skillIds }),
         SYSTEM_PROMPT: '', MAX_CONTEXT_TOKENS: 100000, SUMMARY_TRIGGER_TOKENS: 90000,
         REQUEST_TIMEOUT_MS: 1000,
         isAbortError: error => error.name === 'AbortError' || error.message === 'assistant_aborted',
         createAdapter: providerConfig => {
             const role = providerConfig === delegateConfig ? 'delegate' : 'main';
             return { supportsSessionToolLoop: session, async chat(task) {
-                requests.push({ role, tools: task.tools, messages: structuredClone(task.messages || []), toolResponses: structuredClone(task.toolResponses || []) });
+                requests.push({ role, provider: providerConfig.provider, tools: task.tools, messages: structuredClone(task.messages || []), toolResponses: structuredClone(task.toolResponses || []) });
                 assert.ok(queues[role].length, 'Unexpected model retry');
                 const step = queues[role].shift();
                 return typeof step === 'function' ? step(task) : step;
@@ -48,8 +48,33 @@ function runtimeHarness(t, { config = settings('tavily'), delegateConfig = setti
         },
         post() { assert.fail('Web tools must not dispatch to the workspace host'); },
     });
-    return { run, state, requests, saved, runtime, queues, start: () => runtime.runAssistantLoop(run) };
+    return { run, state, requests, saved, runtime, queues, start: () => runtime.runAssistantLoop(run),
+        selectDelegate: next => { delegateConfig = next; } };
 }
+
+// Switching presets must not mix protocols or spend the next preset's search credit on an in-flight job.
+test('a delegate keeps its request tools and search provider until the next delegation', async t => {
+    const claude = { ...settings('exa'), provider: 'anthropic' }, openai = settings('tavily');
+    for (const [initial, next] of [[openai, claude], [claude, openai]]) await t.test(initial.provider, async t => {
+        const searches = [];
+        t.mock.method(globalThis, 'fetch', async url => {
+            searches.push(new URL(url).hostname);
+            return Response.json({ results: [{ title: 'Guide', url: urls[0], content: text, highlights: [text] }] });
+        });
+        const search = call(TOOL_NAMES.WEB_SEARCH, { query: 'reference' });
+        const delegate = call(TOOL_NAMES.DELEGATE_RUN, { task: 'Find the reference' });
+        const h = runtimeHarness(t, { delegateConfig: initial, steps: [delegate, delegate, done],
+            delegateSteps: [() => { h.selectDelegate(next); return search; }, done, search, done] });
+        await h.start();
+        const requests = h.requests.filter(r => r.role === 'delegate');
+        assert.deepEqual(requests.map(r => r.provider), [initial.provider, initial.provider, next.provider, next.provider]);
+        for (const { provider, tools } of requests) {
+            assert.deepEqual(tools.filter(tool => tool.eager_input_streaming).map(tool => tool.function.name),
+                provider === 'anthropic' ? [TOOL_NAMES.WRITE, TOOL_NAMES.APPLY_PATCH] : []);
+        }
+        assert.deepEqual(searches, [initial, next].map(config => config.webProvider === 'exa' ? 'api.exa.ai' : 'api.tavily.com'));
+    });
+});
 
 // A thought-only search completion stays visible, while a follow-up replays the paid
 // search exactly once with no empty assistant turn and no local notice in the next request.

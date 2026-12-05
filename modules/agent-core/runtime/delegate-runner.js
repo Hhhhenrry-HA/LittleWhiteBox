@@ -230,7 +230,7 @@ export function createDelegateRunner(deps = {}) {
             const requestContext = getRequestContext();
             const systemPrompt = buildDelegateSystemPrompt(getSystemPrompt(requestContext));
             messages[0] = { role: 'system', content: systemPrompt };
-            const tools = filterDelegateToolDefinitions(resolveToolDefinitions({ ...requestContext, messages }), TOOL_NAMES);
+            const tools = filterDelegateToolDefinitions(resolveToolDefinitions({ ...requestContext, messages, providerConfig }), TOOL_NAMES);
             const allowedToolNames = new Set(tools.map(getToolName).filter(Boolean));
             const requestSignature = JSON.stringify({ requestContext, systemPrompt, toolNames: [...allowedToolNames].sort() });
             const continueSession = adapter?.supportsSessionToolLoop && previousRequestSignature === requestSignature;
@@ -352,7 +352,7 @@ export function createDelegateRunner(deps = {}) {
                             argsSummary: summarizeToolArguments(parsedArguments),
                             summary: `${toolCall.name} ${summarizeToolArguments(parsedArguments) || ''}`.trim(),
                         });
-                        toolResult = await executeToolCall(toolCall, parsedArguments, parentRun, { messages });
+                        toolResult = await executeToolCall(toolCall, parsedArguments, parentRun, { messages, providerConfig });
                     }
                     toolResult = projectToolResult(toolResult);
                     messages.push({

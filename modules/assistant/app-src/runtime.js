@@ -491,7 +491,7 @@ export function createAssistantRuntime(deps) {
                     projection.release();
                 }
             },
-            resolveToolDefinitions: ({ messages, imageInput } = {}) => resolveToolDefinitions({ role: 'delegate', messages, imageInput }),
+            resolveToolDefinitions: context => resolveToolDefinitions({ ...context, role: 'delegate' }),
             isAbortError,
             TOOL_NAMES,
             projectToolResult: result => projectToolFailure(webResults, result),
@@ -500,7 +500,7 @@ export function createAssistantRuntime(deps) {
                     allowDelegate: false,
                     trackToolErrors: false,
                     role: 'delegate',
-                    messages: context.messages,
+                    ...context,
                     webResults,
                 });
                 drawings.observe(toolCall.name, parsedArguments, result);
@@ -642,9 +642,7 @@ export function createAssistantRuntime(deps) {
                     run.controller.signal.throwIfAborted();
                     toolResult = options.webResults.read(parsedArguments);
                 } else if (isWebTool(toolCall.name)) {
-                    const providerConfig = options.role === 'delegate'
-                        ? getDelegateProviderConfig?.(run)
-                        : getActiveProviderConfig();
+                    const providerConfig = options.role === 'delegate' ? options.providerConfig : getActiveProviderConfig();
                     advanceToolActivity(toolCall, run, 'running');
                     const executeWebTool = toolCall.name === TOOL_NAMES.WEB_SEARCH ? runWebSearchTool : runWebFetchTool;
                     toolResult = await executeWebTool(providerConfig || {}, parsedArguments, {

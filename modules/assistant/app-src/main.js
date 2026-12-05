@@ -40,6 +40,8 @@ import { createWorkspaceStore } from './workspace/workspace-store.js';
 import { closeAssistantWorkspace } from './workspace/workspace-lifecycle.js';
 import { ACTIVITY_COPY } from './ui/activity-copy.js';
 import { bindComposerActions, confirmCardReload } from './ui/composer.js';
+import { bindModelPicker } from './ui/model-picker.js';
+import { resolveAgentPreset } from '../../agent-core/provider-resolution.js';
 import { confirmInDialog } from './ui/confirm-dialog.js';
 import { COMPOSER_COPY } from './ui/composer-copy.js';
 import { ASSISTANT_NARROW_QUERY, isAssistantMobileDevice, shouldAutoRevealWorkspace } from '../shared/window-layout.js';
@@ -956,7 +958,7 @@ const attachmentsManager = createAttachmentsManager({
     maxImageAttachments: MAX_IMAGE_ATTACHMENTS,
     maxImageFileBytes: MAX_IMAGE_FILE_BYTES,
     getReservedAttachmentSlots: () => sendWorkflow.reservedAttachmentSlots(),
-    isImageInputEnabled: () => settingsPanel.isImageInputEnabled(),
+    isImageInputEnabled: () => isRuntimeImageEnabled(),
 });
 
 const {
@@ -1074,22 +1076,33 @@ const settingsPanel = createSettingsPanel({
 });
 
 const {
-    getActiveProviderConfig,
     syncConfigToForm,
     bindSettingsPanelEvents,
 } = settingsPanel;
 
+function getActiveProviderConfig(options = {}) {
+    if (options.role && options.role !== 'main') return settingsPanel.getActiveProviderConfig(options);
+    const config = settingsPanel.getSavedConfig();
+    return resolveAgentPreset(config.presets[config.currentPresetName], config, config.currentPresetName);
+}
+
+function isRuntimeImageEnabled(options = {}) {
+    return settingsPanel.isImageInputEnabled({ ...options, runtime: true });
+}
+
 // The sidebar row reflects saved settings, not an unsaved form draft.
 function getApiSummary() {
-    const presetName = state.config?.currentPresetName || DEFAULT_PRESET_NAME;
-    return { presetName, model: state.config?.presets?.[presetName]?.model || '' };
+    const config = settingsPanel.getSavedConfig();
+    const presetName = config.currentPresetName;
+    const { model, provider, savedModels } = config.presets[presetName];
+    return { presetName, model, provider, models: savedModels };
 }
 
 function getEnabledToolDefinitions(options = {}) {
     const role = options.role === 'delegate' ? 'delegate' : 'main';
-    const providerConfig = getActiveProviderConfig(role === 'delegate' ? { role: 'delegate' } : {});
+    const providerConfig = role === 'delegate' ? options.providerConfig : state.activeRun?.providerConfig ?? getActiveProviderConfig();
     return getAssistantToolDefinitions({ providerConfig,
-        imageInput: options.imageInput ?? settingsPanel.isImageInputEnabled({ role }), role, skillIds: options.skillIds || [] });
+        imageInput: options.imageInput ?? isRuntimeImageEnabled({ role }), role, skillIds: options.skillIds || [] });
 }
 
 const drawingRecovery = createDrawingRecovery({
@@ -1107,7 +1120,7 @@ const chatUi = createChatUi({
     getToolActions: (call, result) => drawingRecovery.actions(call.name, result),
     normalizeAttachments,
     renderAttachmentGallery,
-    isImageInputEnabled: () => settingsPanel.isImageInputEnabled(),
+    isImageInputEnabled: () => isRuntimeImageEnabled(),
     onLocalPathClick: (path) => {
         return focusWorkspacePanelTarget(path, { reveal: true });
     },
@@ -1128,7 +1141,7 @@ function createAdapter(providerConfig = getActiveProviderConfig()) {
     return createAgentAdapter(providerConfig);
 }
 
-function getInjectedSystemPrompt({ role = 'main', imageInput = settingsPanel.isImageInputEnabled({ role }) } = {}) {
+function getInjectedSystemPrompt({ role = 'main', imageInput = isRuntimeImageEnabled({ role }) } = {}) {
     const identityContent = String(state.runtime?.identityContent || '').trim();
     const skillsPromptSummary = String(state.runtime?.skillsPromptSummary || '').trim();
     const permissionPrompt = buildPermissionModePrompt(state.permissionMode);
@@ -1176,10 +1189,10 @@ const runtime = createAssistantRuntime({
     getToolDefinitions: getEnabledToolDefinitions,
     getActiveProviderConfig,
     getDelegateProviderConfig: () => getActiveProviderConfig({ role: 'delegate' }),
-    getCompactionProviderConfig: () => resolveCompactionProviderConfig(state.config, getCompactionApi()),
+    getCompactionProviderConfig: () => resolveCompactionProviderConfig(settingsPanel.getSavedConfig(), getCompactionApi()),
     getSystemPrompt: getInjectedSystemPrompt,
-    isImageInputEnabled: options => settingsPanel.isImageInputEnabled(options),
-    bindImageInput: options => settingsPanel.bindImageInput(options),
+    isImageInputEnabled: isRuntimeImageEnabled,
+    bindImageInput: options => settingsPanel.bindImageInput({ ...options, runtime: true }),
     flushPendingWorkspaceChanges,
     SYSTEM_PROMPT,
     HISTORY_SUMMARY_PREFIX,
@@ -1212,7 +1225,7 @@ sessionStore = createSessionStore({
     getActiveContextMessages,
 });
 
-let deliveryPanel, compactionPanel, openApiPopover;
+let deliveryPanel, compactionPanel, openApiPopover, modelPicker;
 
 function applyConfig(config) {
     const nextConfig = normalizeAssistantConfig(config || {});
@@ -1412,6 +1425,7 @@ function render() {
         state.configFormSyncPending = false;
     }
     deliveryPanel.refreshStatus();
+    modelPicker.refresh();
     compactionPanel.refresh();
     scheduleContextStatsUpdateForRender();
     ensureWorkspaceSelection();
@@ -1482,6 +1496,12 @@ async function runBackup(direction, signal, { onDownload, onUnpack, onApply }) {
 }
 
 function bindEvents(root) {
+    modelPicker = bindModelPicker(root, {
+        read: getApiSummary,
+        disabled: () => state.isBusy || state.isPreparingRun || state.isClosingAssistant || state.isClearingConversation,
+        saving: () => state.configSave.status === 'saving',
+        choose: settingsPanel.saveModelSelection,
+    });
     bindContextMeter(root);
     bindBackup(root, { run: runBackup, showToast });
     bindComposerActions(root, { state, confirm: confirmAction, loadCard: () => executeComposerAction('card'),
@@ -1562,6 +1582,7 @@ function bindEvents(root) {
     deliveryPanel = bindDeliveryPanel(root, { load: loadDeliverySettings, save: saveDeliverySettings,
         getProviderConfig: getActiveProviderConfig, bindPopover: bindPage, onSaved: scheduleContextStatsUpdateForRender });
     compactionPanel = bindCompactionPanel(root, { bindPage, getConfig: () => state.config, getChoice: getCompactionApi, choose: chooseCompactionApi,
+        getMainModel: () => getApiSummary().model,
         openLogistics() {
             openApiPopover();
             const tab = root.querySelector('#xb-assistant-config-tab-logistics');
@@ -1739,7 +1760,7 @@ function bindEvents(root) {
         }
 
         if (action === 'reroll') {
-            if (state.isBusy || state.isPreparingRun) return;
+            if (state.isBusy || state.isPreparingRun || state.configSave.status === 'saving') return;
             const turnUserIndex = getRerollUserIndex(state.messages, messageIndex);
             if (turnUserIndex < 0) {
                 showToast(MESSAGE_ACTION_COPY.noUserInput);
@@ -1926,6 +1947,10 @@ window.addEventListener('message', (event) => {
         return;
     }
     const data = event.data || {};
+    if (data.type === 'xb-assistant:shared-settings-saved') {
+        if (state.config) settingsPanel.acceptSavedConfig(data.payload.config);
+        return;
+    }
     if (data.type === 'xb-assistant:card-workspace') {
         const reveal = data.payload.reveal === true || shouldAutoRevealWorkspace();
         if (!reveal) {
