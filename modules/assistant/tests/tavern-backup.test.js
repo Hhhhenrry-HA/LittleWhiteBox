@@ -24,17 +24,21 @@ function chunkedResponse(headers) {
 // 代理可以省略长度或在传输中压缩；交给解包的字节必须逐个一致（否则无法换设备）。
 test('archive downloads preserve all chunks with fixed, missing or HTTP-compressed length', async () => {
     for (const headers of [{ 'Content-Length': '4' }, {}, { 'Content-Encoding': 'gzip', 'Content-Length': '2' }]) {
-        assert.deepEqual(await readBackupBytes(chunkedResponse(headers), 4), Uint8Array.of(11, 22, 33, 44));
+        const progress = [];
+        const options = { maxBytes: 4, onDownload: (received, total) => progress.push([received, total]) };
+        assert.deepEqual(await readBackupBytes(chunkedResponse(headers), options), Uint8Array.of(11, 22, 33, 44));
+        // 只有与收到字节同口径的文件长度才能用作进度分母。
+        assert.deepEqual(progress, headers['Content-Length'] === '4' ? [[0, 4], [1, 4], [3, 4], [4, 4]] : []);
     }
 });
 
 // 短包、超限和中断都必须在替换本机内容前失败（聊天或工作区可能丢失）。
 test('archive downloads stop on incomplete, oversized and interrupted responses', async () => {
     for (const header of ['3', '5']) {
-        await assert.rejects(readBackupBytes(chunkedResponse({ 'Content-Length': header }), 5), { message: BACKUP_COPY.invalid });
+        await assert.rejects(readBackupBytes(chunkedResponse({ 'Content-Length': header }), { maxBytes: 5 }), { message: BACKUP_COPY.invalid });
     }
     for (const headers of [{ 'Content-Length': '4' }, {}, { 'Content-Encoding': 'gzip', 'Content-Length': '2' }]) {
-        await assert.rejects(readBackupBytes(chunkedResponse(headers), 3), { message: BACKUP_COPY.tooLarge });
+        await assert.rejects(readBackupBytes(chunkedResponse(headers), { maxBytes: 3 }), { message: BACKUP_COPY.tooLarge });
     }
     for (const headers of [{ 'Content-Length': '4' }, {}]) {
         const stream = new ReadableStream({ start(controller) { controller.error(new Error('interrupted')); } });

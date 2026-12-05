@@ -1436,7 +1436,7 @@ function render() {
     });
 }
 
-async function runBackup(direction, signal, applying) {
+async function runBackup(direction, signal, { onDownload, onUnpack, onApply }) {
     if (backupActive || state.isBusy || state.isPreparingRun || state.isClearingConversation || state.isClosingAssistant
         || state.localImportProgress.active) throw new Error(BACKUP_COPY.busy);
     if (state.editingMessageIndex >= 0) throw new Error(BACKUP_COPY.edit);
@@ -1461,9 +1461,12 @@ async function runBackup(direction, signal, applying) {
             await uploadBackup(state.assistantSessionId, signal);
             return;
         }
-        const { data, sessionId } = await restoreBackup(state.assistantSessionId, signal, async () => {
-            await settleLocalWrites();
-            applying();
+        const { data, sessionId } = await restoreBackup(state.assistantSessionId, signal, {
+            onDownload, onUnpack,
+            async beforeReplace() {
+                await settleLocalWrites();
+                onApply();
+            },
         });
         resetCompactionState();
         sessionStore.adoptSession(sessionId, data, data.messages);

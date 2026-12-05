@@ -1658,7 +1658,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/main.js",
       "relativePath": "modules/assistant/app-src/main.js",
       "extension": ".js",
-      "sizeBytes": 84230
+      "sizeBytes": 84335
     },
     {
       "source": "littlewhitebox",
@@ -1868,7 +1868,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/styles.js",
       "relativePath": "modules/assistant/app-src/styles.js",
       "extension": ".js",
-      "sizeBytes": 91109
+      "sizeBytes": 91385
     },
     {
       "source": "littlewhitebox",
@@ -2113,7 +2113,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/backup/copy.js",
       "relativePath": "modules/assistant/backup/copy.js",
       "extension": ".js",
-      "sizeBytes": 1488
+      "sizeBytes": 1839
     },
     {
       "source": "littlewhitebox",
@@ -2148,7 +2148,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/backup/panel.js",
       "relativePath": "modules/assistant/backup/panel.js",
       "extension": ".js",
-      "sizeBytes": 3341
+      "sizeBytes": 4675
     },
     {
       "source": "littlewhitebox",
@@ -2162,7 +2162,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/backup/transfer.js",
       "relativePath": "modules/assistant/backup/transfer.js",
       "extension": ".js",
-      "sizeBytes": 4188
+      "sizeBytes": 4400
     },
     {
       "source": "littlewhitebox",
@@ -2806,7 +2806,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/tavern-backup.test.js",
       "relativePath": "modules/assistant/tests/tavern-backup.test.js",
       "extension": ".js",
-      "sizeBytes": 6409
+      "sizeBytes": 6775
     },
     {
       "source": "littlewhitebox",

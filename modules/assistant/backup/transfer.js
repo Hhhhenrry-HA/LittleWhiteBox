@@ -16,13 +16,13 @@ function toBase64(bytes) {
     });
 }
 
-async function download(signal) {
+async function download(signal, onDownload) {
     const response = await fetch(URL_PATH, { headers: await getHostRequestHeaders(), cache: 'no-store', signal });
     if (!response.ok) throw new Error(response.status === 404 ? C.missing : C.http(response.status));
-    return readBackupBytes(response);
+    return readBackupBytes(response, { onDownload });
 }
 
-export async function readBackupBytes(response, maxBytes = BACKUP_MAX_BYTES) {
+export async function readBackupBytes(response, { maxBytes = BACKUP_MAX_BYTES, onDownload } = {}) {
     const header = response.headers.get('content-length');
     const length = header !== null && /^\d+$/.test(header) ? Number(header) : null;
     if (length !== null && length > maxBytes) {
@@ -35,11 +35,13 @@ export async function readBackupBytes(response, maxBytes = BACKUP_MAX_BYTES) {
     if (length !== null && (!encoding || encoding === 'identity')) {
         const bytes = new Uint8Array(length);
         let offset = 0;
+        onDownload?.(offset, length);
         await response.body.pipeTo(new WritableStream({
             write(chunk) {
                 if (chunk.byteLength > length - offset) throw new Error(C.invalid);
                 bytes.set(chunk, offset);
                 offset += chunk.byteLength;
+                onDownload?.(offset, length);
             },
         }));
         if (offset !== length) throw new Error(C.invalid);
@@ -82,8 +84,10 @@ export async function uploadBackup(sessionId, signal) {
     throw new Error(C.unknown, { cause: uploadError });
 }
 
-export async function restoreBackup(sessionId, signal, beforeReplace) {
-    const backup = await runPackageTask('decode', await download(signal), signal);
+export async function restoreBackup(sessionId, signal, { onDownload, onUnpack, beforeReplace }) {
+    const bytes = await download(signal, onDownload);
+    onUnpack();
+    const backup = await runPackageTask('decode', bytes, signal);
     await beforeReplace();
     signal.throwIfAborted();
     return { sessionId: await replaceFromBackup(sessionId, backup), data: backup.data };

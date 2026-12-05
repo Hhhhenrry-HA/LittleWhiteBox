@@ -1,8 +1,8 @@
 {
-  "buildId": "1aa0d6d5a0a821ff22b1",
+  "buildId": "688020dc8093fba839d0",
   "entries": {
     "apps/assistant": {
-      "file": "apps/assistant-BNHYW12A.js",
+      "file": "apps/assistant-m35ElOoy.js",
       "css": []
     },
     "apps/debug-panel": {
@@ -98,7 +98,7 @@
     }
   },
   "resources": {
-    "apps/assistant-BNHYW12A.js": {
+    "apps/assistant-m35ElOoy.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/build-assets-CzCSC94G.js",
@@ -123,12 +123,12 @@
         "shared/contract-BcMVuDVm.js",
         "shared/message-markdown-BtMeLxZ9.js",
         "shared/recovery-Di0kEIcJ.js",
-        "shared/copy-BfI-x48t.js",
+        "shared/copy-6SIDaXds.js",
         "shared/jsapi-runtime-WBLMaTDT.js",
         "shared/message-windowing-cCmjH7SK.js"
       ],
       "dynamicImports": [
-        "shared/transfer-DM3UU4Mt.js"
+        "shared/transfer-DhA60bG8.js"
       ],
       "css": []
     },
@@ -1075,16 +1075,16 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/copy-BPxCEAc-.js": {
+    "shared/copy-6SIDaXds.js": {
       "imports": [
-        "shared/rolldown-runtime-W-g5d7YK.js"
+        "shared/plan-contract-Box_mBnC.js"
       ],
       "dynamicImports": [],
       "css": []
     },
-    "shared/copy-BfI-x48t.js": {
+    "shared/copy-BPxCEAc-.js": {
       "imports": [
-        "shared/plan-contract-Box_mBnC.js"
+        "shared/rolldown-runtime-W-g5d7YK.js"
       ],
       "dynamicImports": [],
       "css": []
@@ -2093,11 +2093,11 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/transfer-DM3UU4Mt.js": {
+    "shared/transfer-DhA60bG8.js": {
       "imports": [
         "shared/plan-contract-Box_mBnC.js",
         "shared/host-request-headers-B0Lsctxz.js",
-        "shared/copy-BfI-x48t.js"
+        "shared/copy-6SIDaXds.js"
       ],
       "dynamicImports": [],
       "css": []

@@ -6,7 +6,12 @@ export const BACKUP_COPY = {
     restoreConfirm: '用酒馆存档替换这台设备的小白助手聊天记录和工作区。这台设备独有的内容会被覆盖，酒馆存档保留。',
     save: '保存到酒馆', replace: '替换本地内容', cancel: '取消', close: '关闭',
     stopWaiting: '停止等待',
-    saving: '正在保存到酒馆…', restoring: '正在读取酒馆存档…', applying: '正在替换本地内容…',
+    saving: '正在保存到酒馆…', restoring: '正在下载存档…', unpacking: '正在解压并检查存档…', applying: '正在恢复聊天记录和工作区…',
+    downloadProgress(received, total, percent) {
+        const [unit, divisor] = total >= 1e6 ? ['MB', 1e6] : total >= 1e3 ? ['kB', 1e3] : ['B', 1];
+        const size = bytes => Number((bytes / divisor).toFixed(1));
+        return `${size(received)} / ${size(total)} ${unit} · ${percent}%`;
+    },
     uploaded: '已保存到酒馆', restored: '已从酒馆恢复',
     busy: '请等当前操作结束后再使用酒馆存档。', edit: '请先完成正在编辑的消息。',
     unsaved: '有工作区改动尚未保存，请先处理后再试。',

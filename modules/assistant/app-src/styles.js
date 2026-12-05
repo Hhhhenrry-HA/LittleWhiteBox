@@ -58,6 +58,8 @@ export function injectAssistantStyles(rootId) {
         .xb-assistant-backup-dialog::backdrop { background: rgba(47, 43, 38, .34); }
         .xb-assistant-backup-dialog h2 { margin: 0; font-size: 17px; }
         .xb-assistant-backup-dialog p { margin: 14px 0; line-height: 1.6; }
+        .xb-assistant-backup-dialog [data-download]:not([hidden]) { display: grid; gap: 6px; margin: -8px 0 16px; font-variant-numeric: tabular-nums; }
+        .xb-assistant-backup-dialog progress { width: 100%; height: 8px; accent-color: var(--xb-assistant-accent-strong); }
         .xb-assistant-backup-dialog [data-choices]:not([hidden]) { display: grid; gap: 8px; margin: 18px 0; }
         .xb-assistant-backup-dialog footer { display: flex; justify-content: flex-end; gap: 8px; }
         .xb-assistant-backup-dialog button { min-height: 40px; padding: 6px 12px; border: 1px solid var(--xb-assistant-border); border-radius: 8px; font: inherit; color: inherit; background: var(--xb-assistant-surface-soft); cursor: pointer; }
