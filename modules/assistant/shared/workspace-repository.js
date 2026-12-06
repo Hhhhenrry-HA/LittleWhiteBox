@@ -4,6 +4,11 @@ import { normalizeWorkspaceState, normalizeWorkspaceUiState, WORKSPACE_RECORD_ID
 import { findLocalSourceFileByPath, normalizeLocalSources, validateLocalSourcesSnapshot } from './local-workspace-kernel.js';
 import { applyWorkspaceObservations, findWorkspaceConflicts, reconcileEditorWriteRetry, verifiedPatchPaths, WORKSPACE_CONFLICT } from './workspace-preconditions.js';
 
+const CONFLICT_HINT = Object.freeze({
+    appeared: '目标路径原先不存在。请先读取新出现的内容，再决定如何修改。',
+    changed: '目标路径已被其他操作修改。请重新读取最新内容，再决定如何修改。',
+});
+
 export function createWorkspaceRepository(database = db) {
     const table = database.table(workspaceTable.name);
     const imageTable = database.table(workspaceImageBlobsTable.name);
@@ -72,11 +77,14 @@ export function createWorkspaceRepository(database = db) {
                     replaySources = applyWorkspaceObservations(current.localSources, preconditions);
                 }
             }
-            if (conflictPaths.length) return {
-                result: { ok: false, error: WORKSPACE_CONFLICT, conflictPaths },
-                conflictSnapshot: current.localSources,
-                committed: false,
-            };
+            if (conflictPaths.length) {
+                const reasons = conflictPaths.map(path => preconditions.find(p => p.path === path)?.expected.kind === 'absent' ? 'appeared' : 'changed');
+                return {
+                    result: { ok: false, error: WORKSPACE_CONFLICT, conflictPaths, message: [...new Set(reasons)].map(key => CONFLICT_HINT[key]).join(' ') },
+                    conflictSnapshot: current.localSources,
+                    committed: false,
+                };
+            }
             // Mutation handlers stage changes from this snapshot only; no fetch,
             // UI callback, or host message may run inside this transaction.
             const { result, nextSources, newImageBlobs, cardSync, filesUnchanged } = await execute(replaySources ?? current.localSources);

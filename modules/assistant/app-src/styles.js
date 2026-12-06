@@ -654,13 +654,18 @@ export function injectAssistantStyles(rootId) {
             transform: none;
         }
         .xb-assistant-chrome-button svg {
-            width: 18px;
-            height: 18px;
+            width: var(--xb-assistant-chrome-icon-size, 18px);
+            height: var(--xb-assistant-chrome-icon-size, 18px);
             fill: none;
             stroke: currentColor;
             stroke-width: 1.6;
             stroke-linecap: round;
             stroke-linejoin: round;
+        }
+        :is(.xb-assistant-topbar, #xb-assistant-settings-entry, .xb-assistant-toolbar-cluster, .xb-assistant-mobile-actions) > .xb-assistant-chrome-button {
+            --xb-assistant-chrome-icon-size: 20px;
+            border: 0;
+            border-radius: 8px;
         }
         .xb-assistant-chrome-button:focus-visible,
         .xb-assistant-context summary:focus-visible {
@@ -681,7 +686,7 @@ export function injectAssistantStyles(rootId) {
         }
         .xb-assistant-context summary::-webkit-details-marker { display: none; }
         .xb-assistant-context summary:hover { background: var(--xb-assistant-accent-soft); }
-        .xb-assistant-context summary > svg { width: 32px; height: 32px; fill: none; stroke-width: 2.5; transform: rotate(-90deg); }
+        .xb-assistant-context summary > svg { width: 24px; height: 24px; fill: none; stroke-width: 2.5; transform: rotate(-90deg); }
         .xb-assistant-context-track { stroke: var(--xb-assistant-border); }
         .xb-assistant-context-fill { stroke: currentColor; stroke-dasharray: var(--context-fill, 0) 100; }
         .xb-assistant-context summary.is-warning { color: #c47529; }
@@ -1924,7 +1929,7 @@ export function injectAssistantStyles(rootId) {
             background: transparent;
             font: inherit;
             font-size: 13px;
-            line-height: 1;
+            line-height: 1.5;
             white-space: nowrap;
             cursor: pointer;
         }

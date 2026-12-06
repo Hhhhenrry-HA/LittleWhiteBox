@@ -6,7 +6,7 @@ import {
     isWorkspaceMutationTool,
 } from './workspace-protocol.js';
 import { getWorkspaceMutationPermissionError } from './workspace-mutation-policy.js';
-import { captureWorkspacePath, workspaceMutationScopes, workspaceReadEntries } from './workspace-preconditions.js';
+import { captureWorkspacePath, workspaceMutationScopes, workspacePathRead } from './workspace-preconditions.js';
 import { LOOKUP_SCOPE_LOCAL, normalizeLookupScope } from './lookup-scope.js';
 import { stageWorkspaceImageBatch, workspaceImageObservations } from './workspace-images.js';
 import { numberedConflictContext } from '../../agent-core/tools/patch-context.js';
@@ -135,8 +135,8 @@ export function createLocalSourcesToolRuntime(deps) {
                     } else if (MISSING_READ_ERRORS.has(result.error)) {
                         // Missing ancestors may need recreating too. A parent file's contents
                         // were not returned by this failed read and must remain unobserved.
-                        options.onWorkspaceObserved?.(workspaceReadEntries(localSources, path)
-                            .filter(item => item.expected.kind !== 'file').map(item => ({ ...item, scope: 'entry' })));
+                        options.onWorkspaceObserved?.(workspacePathRead(localSources, path).observations
+                            .filter(item => item.expected.kind !== 'file'));
                     }
                 }
             }

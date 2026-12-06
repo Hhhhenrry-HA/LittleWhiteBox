@@ -380,8 +380,6 @@ export function createDelegateRunner(deps = {}) {
                             : {}),
                     });
                 }
-                const stop = deps.toolBatchStop?.(parentRun);
-                if (stop) return { ok: false, status: 'failed', result: '', ...stop, rounds, toolCallCount, toolTrace: toolTrace.slice(-MAX_TOOL_TRACE_ITEMS) };
                 if (adapter?.supportsSessionToolLoop) {
                     pendingToolResponses = toolResponses;
                 }

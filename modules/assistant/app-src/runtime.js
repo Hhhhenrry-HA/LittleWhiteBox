@@ -32,7 +32,6 @@ import { createHistoryCompactionController, splitMessagesIntoTurns } from './run
 import { projectModelHistory } from './state/message-history.js';
 import { createStreamingMessageController } from './runtime/streaming-messages.js';
 import { settleAssistantRunFailure } from './runtime/run-failure.js';
-import { createPatchRetryGuard } from './runtime/patch-retries.js';
 import { callReadableWorkspaceTool } from '../shared/workspace-tool-paths.js';
 import { filterSkillTools, isSkillTool, loadedSkillIds } from '../shared/skill-tools.js';
 import { createResponseDelivery, DELIVERY_FINAL_STEP, isDeliveryTool, TOOL_DELIVER } from '../plugins/delivery/protocol.js';
@@ -469,13 +468,7 @@ export function createAssistantRuntime(deps) {
     }
 
     function createAssistantDelegateRunner(webResults, policy, drawings, retry) {
-        const patchRetries = createPatchRetryGuard();
         return createDelegateRunner({
-            toolBatchStop: run => {
-                const path = patchRetries.stoppedPath(run.workspaceBaseline);
-                if (path) run.repeatedPatchPath = path;
-                return path ? { error: 'repeated_patch_failure', summary: ACTIVITY_COPY.repeatedPatch(path) } : null;
-            },
             createToolBatchFeedback,
             createRequestRetry: () => retry,
             createAdapter,
@@ -508,7 +501,6 @@ export function createAssistantRuntime(deps) {
                 const result = await executeAssistantToolCall(toolCall, parsedArguments, run, {
                     allowDelegate: false,
                     trackToolErrors: false,
-                    patchRetries,
                     role: 'delegate',
                     ...context,
                     webResults,
@@ -519,9 +511,7 @@ export function createAssistantRuntime(deps) {
         });
     }
 
-    async function runDelegateTool(args, run, parentResults, patchRetries) {
-        const path = run.repeatedPatchPath || patchRetries?.pendingPath(run.workspaceBaseline);
-        if (path) return { ok: false, status: 'failed', error: 'repeated_patch_failure', summary: ACTIVITY_COPY.repeatedPatch(path) };
+    async function runDelegateTool(args, run, parentResults) {
         const policy = bindImages('delegate'), drawings = createDelegateDrawingResults();
         const retry = createRequestRetry(run);
         try {
@@ -646,7 +636,7 @@ export function createAssistantRuntime(deps) {
                         };
                     } else {
                         advanceToolActivity(toolCall, run, 'running');
-                        toolResult = await runDelegateTool(parsedArguments, run, options.webResults, options.patchRetries);
+                        toolResult = await runDelegateTool(parsedArguments, run, options.webResults);
                     }
                 } else if (toolCall.name === PLAN_WRITE) {
                     toolResult = options.role === 'delegate'
@@ -666,17 +656,12 @@ export function createAssistantRuntime(deps) {
                     run.controller.signal.throwIfAborted();
                     toolResult = options.webResults.project(toolResult);
                 } else {
-                    toolResult = await callReadableWorkspaceTool(toolCall.name, parsedArguments, async hostArguments => {
-                        let conflictSnapshot;
-                        const result = await callHostTool(toolCall.name, hostArguments, {
+                    toolResult = await callReadableWorkspaceTool(toolCall.name, parsedArguments, hostArguments =>
+                        callHostTool(toolCall.name, hostArguments, {
                             runId: run.id,
                             signal: run.controller.signal,
-                            onWorkspaceConflict: snapshot => { conflictSnapshot = snapshot; options.patchRetries?.checkConflict(snapshot); },
                             onDispatched: () => advanceToolActivity(toolCall, run, 'running'),
-                        });
-                        if (toolCall.name === TOOL_NAMES.APPLY_PATCH) options.patchRetries?.observe(hostArguments, result, run.workspaceBaseline, conflictSnapshot);
-                        return result;
-                    });
+                        }));
                     if (screenshot && toolResult?.ok) {
                         const { blob, label, ...receipt } = toolResult;
                         const copy = await encodeModelImage(blob);
@@ -771,7 +756,6 @@ export function createAssistantRuntime(deps) {
     }
 
     async function runAssistantLoop(run, retry) {
-        const patchRetries = createPatchRetryGuard();
         const webResults = createWebResults(createRequestId);
         run.imagePolicy = bindImages('main');
         const providerConfig = run.providerConfig = getActiveProviderConfig();
@@ -1013,7 +997,7 @@ export function createAssistantRuntime(deps) {
                     const reminder = failure && recordToolErrorForLightBrake(run, toolCall.name, failure.error);
                     let toolResult = projectToolFailure(webResults, failure ? { ...failure, ...(reminder ? { reminder } : {}) }
                         : await executeAssistantToolCall(toolCall, parsedArguments, run, {
-                            webResults, allowedToolNames, delivery, patchRetries, toolCallsAreNative: result.toolCallsAreNative === true,
+                            webResults, allowedToolNames, delivery, toolCallsAreNative: result.toolCallsAreNative === true,
                         }));
                     if (toolCall.name === TOOL_DELIVER && toolResult?.ok === true) delivered = true;
                     const receipt = result => buildToolResultMessage({ toolCallId: toolCall.id, toolName: toolCall.name, toolResult: result });
@@ -1039,11 +1023,6 @@ export function createAssistantRuntime(deps) {
                             : {}),
                     });
                     render();
-                }
-                const stoppedPath = run.repeatedPatchPath || patchRetries.stoppedPath(run.workspaceBaseline);
-                if (stoppedPath) {
-                    settleAssistantRunFailure({ messages: state.messages, notice: ACTIVITY_COPY.repeatedPatch(stoppedPath), pushMessage, persistSession });
-                    return;
                 }
                 if (delivered) {
                     state.progressLabel = '';

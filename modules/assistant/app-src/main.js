@@ -1228,7 +1228,7 @@ const {
 } = runtime;
 
 workspaceToolBridge.callHostTool = callHostTool;
-window[WORKSPACE_SCRIPT_SURFACE] = signal => createWorkspaceScriptFiles({ runId: state.activeRun?.id, signal,
+window[WORKSPACE_SCRIPT_SURFACE] = signal => createWorkspaceScriptFiles({ run: state.activeRun, signal,
     readWorkspace: workspaceRepository.readWorkspace, flush: flushPendingWorkspaceChanges, callHostTool });
 
 sessionStore = createSessionStore({

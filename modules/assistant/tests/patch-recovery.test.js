@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyPatchUpdateToText } from '../../agent-core/tools/apply-patch.js';
 import { sliceLinesWithBudget } from '../shared/read-window.js';
-import { createPatchRetryGuard } from '../app-src/runtime/patch-retries.js';
 import { loadWorkspaceHostTools } from './helpers/workspace-host.js';
 
 const path = 'local/demo.html';
@@ -87,23 +86,6 @@ test('competing decimal and version values never hybridize; independent Chinese 
     for (const pair of [[a, b], [b, a]]) assert.equal(apply(pair, source), '<button>关闭背包查看道具</button>');
 });
 
-test('the retry stop keys the submitted edits and touched files, giving corrections and new turns a fresh attempt', () => {
-    const args = { files: [{ path, edits: [edit('missing', 'new')] }] };
-    const reordered = { files: [{ edits: [{ newString: 'new', oldString: 'missing' }], path }] };
-    const receipt = { phase: 'failed', issue: { editIndex: 0, path } };
-    const sources = (content, other = '') => [{ files: [{ path, content }, { path: 'local/other.md', content: other }] }];
-    const guard = createPatchRetryGuard(), original = sources('a');
-    guard.observe(args, receipt, original);
-    guard.observe(args, receipt, original);
-    assert.equal(guard.stoppedPath(original), '');
-    const batch = (g, a, s) => { g.observe(a, receipt, s); return g.stoppedPath(s); };
-    assert.equal(batch(guard, reordered, sources('a', 'unrelated change')), path);
-    assert.equal(batch(guard, args, sources('changed')), '');
-    assert.equal(batch(guard, { files: [{ path, edits: [edit('corrected', 'new')] }] }, original), '');
-    assert.equal(batch(createPatchRetryGuard(), args, original), '');
-    guard.observe(args, receipt, original);
-    assert.equal(guard.stoppedPath(sources('same batch fixed the file')), '');
-});
 
 test('ambiguous matches disclose both exact locations and nearby text for a one-step correction', () => {
     assert.throws(() => apply([edit(lines[2], 'bad')]), e => {

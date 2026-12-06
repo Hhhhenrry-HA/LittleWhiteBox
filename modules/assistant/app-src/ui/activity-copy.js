@@ -47,12 +47,10 @@ export const ACTIVITY_COPY = {
         return `${action}（${attempt}/${limit}）`;
     },
     modelRefused: '模型拒绝了本次请求，未返回可用答复。已完成的操作仍保留。',
-    repeatedPatch: path => `已停止自动重试：${path} 的内容未变，助手再次提交了同一份失败的补丁。之前成功的修改已保留。`,
     patchFailure: {
         missing_block_match: '没找到要替换的原文，文件保持原样。',
         ambiguous_block_match: '这段原文在文件里出现了多次，需要选定位置。',
         conflicting_patch_edits: '两处修改对同一位置给出了不同内容，文件保持原样。',
-        workspace_conflict: '文件已被其他操作修改，这次补丁没有覆盖它。',
     },
     patchEdit: index => `第 ${index + 1} 处修改`,
     modelCooldown: ms => `模型服务要求等待 ${Math.ceil(ms / 1000)} 秒，本轮已停止自动重试。`,

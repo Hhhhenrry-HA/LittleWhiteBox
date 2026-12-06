@@ -25,7 +25,7 @@ const workspaceAdapter = {
     removeFile: removeLocalSourceFile, moveFile: moveLocalSourceFile,
 };
 
-function harness(t, role, sessionTransport, responses, host) {
+function harness(t, role, sessionTransport, responses, host, delegateResponses = []) {
     t.mock.method(console, 'info', () => {});
     const sources = upsertLocalSourceFile([], path, original).nextSources;
     const run = { id: 'json-fixture', controller: new AbortController(), toolRequestIds: new Set(), workspaceBaseline: sources };
@@ -36,7 +36,7 @@ function harness(t, role, sessionTransport, responses, host) {
         main: role === 'main' ? [...responses] : [
             { toolCalls: [{ id: 'delegate', name: TOOL_NAMES.DELEGATE_RUN, arguments: JSON.stringify({ task: '修改测试文件' }) }] }, done,
         ],
-        delegate: role === 'delegate' ? [...responses] : [],
+        delegate: role === 'delegate' ? [...responses] : [...delegateResponses],
     };
     let sequence = 0;
     const runtime = createAssistantRuntime({
@@ -121,36 +121,42 @@ for (const role of ['main', 'delegate']) for (const sessions of [false, true]) {
     });
 }
 
-// A successful Read between identical failures must not buy another model turn.
-for (const role of ['main', 'delegate']) for (const session of [false, true]) test(`${role}: repeated patch stops the whole turn after Read (session=${session})`, async t => {
+// A rejected patch must leave the file intact and allow the model to finish by another method.
+for (const role of ['main', 'delegate']) for (const session of [false, true]) test(`${role}: repeated patch failures allow a correction (session=${session})`, async t => {
     const host = await loadWorkspaceHostTools();
-    const bad = JSON.stringify({ files: [{ path, edits: [{ oldString: 'not in this file', newString: 'bad' }] }] });
+    const bad = JSON.stringify({ files: [{ path, edits: [{ oldString: '他说"错字"', newString: 'bad' }] }] });
     const h = harness(t, role, session, [
         { toolCalls: [call('initial', valid)] },
         { toolCalls: [call('bad-1', bad)] },
         { toolCalls: [{ id: 'read', name: 'Read', arguments: JSON.stringify({ filePath: path, scope: 'local' }) }] },
         { toolCalls: [call('bad-2', bad)] },
+        { toolCalls: [call('fix', JSON.stringify({ files: [{ path, edits: [{ startLine: 2, endLine: 2, newString: '已修正' }] }] }))] },
+        done,
     ], host);
     await h.start();
-    assert.equal(h.requests.filter(r => r.role === role).length, 4);
-    if (role === 'delegate') assert.equal(h.requests.filter(r => r.role === 'main').length, 1);
-    const afterRead = h.requests.filter(r => r.role === role)[3].request;
-    const read = afterRead.toolResponses?.at(-1)?.response ?? JSON.parse(afterRead.messages.at(-1).content);
-    assert.ok(read.content.includes('随便'));
-    assert.deepEqual(h.dispatched.map(d => d.name), ['apply_patch', 'apply_patch', 'Read', 'apply_patch']);
-    assert.ok(h.state.messages.some(m => m.role === 'notice' && m.content.includes(path)));
-    assert.equal(workspaceAdapter.findFile(h.state.localSources, path).content, replacement);
+    const requests = h.requests.filter(r => r.role === role);
+    assert.equal(requests.length, 6);
+    for (const i of [2, 4]) {
+        const req = requests[i].request;
+        const failure = req.toolResponses?.at(-1)?.response ?? JSON.parse(req.messages.at(-1).content);
+        assert.equal(failure.error, 'missing_block_match');
+        assert.ok(failure.issue.candidates.length);
+        assert.equal(requests[i].content, replacement);
+    }
+    assert.equal(workspaceAdapter.findFile(h.state.localSources, path).content, '她说"随便"\n已修正');
+    assert.equal(h.state.messages.at(-1).content, done.text);
 });
 
-test('a delegate following a repeated failed patch in the same batch costs no model request', async t => {
+test('a delegate following a failed patch in the same batch can complete its work', async t => {
     const bad = valid.replace(original, 'missing');
     const h = harness(t, 'main', true, [
         { toolCalls: [call('first', bad)] },
         { toolCalls: [call('again', bad), { id: 'delegate', name: TOOL_NAMES.DELEGATE_RUN, arguments: '{"task":"review"}' }] },
-    ], await loadWorkspaceHostTools());
+        done,
+    ], await loadWorkspaceHostTools(), [{ toolCalls: [call('correct', valid)] }, done]);
     await h.start();
-    assert.deepEqual(h.requests.map(r => r.role), ['main', 'main']);
-    assert.equal(JSON.parse(h.state.messages.find(m => m.toolName === TOOL_NAMES.DELEGATE_RUN).content).error, 'repeated_patch_failure');
+    assert.equal(workspaceAdapter.findFile(h.state.localSources, path).content, replacement);
+    assert.equal(JSON.parse(h.state.messages.find(m => m.toolName === TOOL_NAMES.DELEGATE_RUN).content).ok, true);
 });
 
 test('a screenshot from a finished turn leaves the next text-only tool loop incremental', async t => {

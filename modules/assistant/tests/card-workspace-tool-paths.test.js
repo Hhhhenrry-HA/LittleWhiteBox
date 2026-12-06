@@ -82,7 +82,7 @@ test('readable file tools share stored conflict targets and persist only the int
         },
     });
     const call = (name, args) => callReadableWorkspaceTool(name, args, converted => controller.callHostTool(name, converted, { runId: 'run' }));
-    const script = createWorkspaceScriptFiles({ runId: 'run', flush: async () => true, readWorkspace: repository.readWorkspace, callHostTool: controller.callHostTool });
+    const script = createWorkspaceScriptFiles({ run: state.activeRun, flush: async () => true, readWorkspace: repository.readWorkspace, callHostTool: controller.callHostTool });
     const addresses = await script.list('local/cards/');
     assert.equal(new Set(addresses).size, 3);
     const importedAddress = addresses.find(p => stored(p) === imported);

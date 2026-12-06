@@ -304,7 +304,7 @@ const BASE_TOOL_DEFINITIONS = [
             description: [
                 'Run JavaScript against workspace files or the live SillyTavern frontend. st.workspace.list/read/write let a script discover files, transform their complete text, and save related outputs together.',
                 'Use this when STscript or slash commands do not provide the needed entry point and you need to inspect, read, or operate on public frontend objects and state such as chatMetadata, saveMetadata, or public extension exports.',
-                'Code runs as an async function with normal JavaScript syntax and top-level await. Injected `ctx` and `getContext()` expose the documented context; `st` contains public script / extensions / slash namespaces, `st.state3` (ReadSkill builtin-state3), and `st.iframeRenderer` (ReadSkill builtin-live-page). The API reference lists available entry points; nested data is read from the live instance.',
+                'Code runs as an async function with normal JavaScript syntax and top-level await. Use the injected `ctx` directly; a top-level `const ctx` or `let ctx` redeclares it and fails. `getContext()` returns the same context. `st` contains public script / extensions / slash namespaces, `st.state3` (ReadSkill builtin-state3), and `st.iframeRenderer` (ReadSkill builtin-live-page). The API reference lists available entry points; nested data is read from the live instance.',
                 'The script itself returns the result; a return inside a callback only returns to that callback. Use return null when there is no data to return.',
                 'The tool classifies the code automatically as inspect, read, effect, or unknown. The Permission Mode section describes whether confirmation is required.',
                 'Returns ok, output, execution diagnostics, and any truncation flags. usedApis and calledApis describe references found in the code, not an execution trace. Return a focused result rather than an entire chat or metadata tree.',
@@ -757,7 +757,7 @@ export function formatToolResultDisplay(message) {
             summary: parsed.summary || '补丁未提交，没有修改任何文件。',
             details: [
                 location,
-                ACTIVITY_COPY.patchFailure[parsed.error] || issue?.message || parsed.message || parsed.error,
+                ACTIVITY_COPY.patchFailure[parsed.error] || parsed.message || issue?.message || parsed.error,
                 issue?.suggestion,
                 ...Array.from(issue?.candidates || [], item => item.content),
                 ...(Array.isArray(parsed.conflictPaths) ? parsed.conflictPaths : []),
@@ -800,6 +800,7 @@ export function formatToolResultDisplay(message) {
         ].filter(Boolean);
         const detailLines = [];
         if (parsed.path) detailLines.push(`路径：${parsed.path}`);
+        if (Array.isArray(parsed.conflictPaths)) detailLines.push(...parsed.conflictPaths);
         if (Number.isFinite(parsed.sizeBytes) && parsed.sizeBytes > 0) {
             detailLines.push(`大小：${Math.round(parsed.sizeBytes / 1024)} KB`);
         }

@@ -4,7 +4,7 @@ import {
     buildWorkspaceOpMeta,
     isWorkspaceMutationTool,
 } from '../../shared/workspace-protocol.js';
-import { applyWorkspaceObservations, buildWorkspacePreconditions } from '../../shared/workspace-preconditions.js';
+import { buildWorkspacePreconditions, observeRunWorkspace } from '../../shared/workspace-preconditions.js';
 import { INVALID_LOOKUP_SCOPE, LOOKUP_SCOPES, describeInvalidLookupScope } from '../../shared/lookup-scope.js';
 import { JSAPI_CANCEL_NOTICE } from '../../shared/jsapi-contract.js';
 import { hostToolErrorFacts } from '../../shared/host-tool-error.js';
@@ -53,11 +53,6 @@ export function createHostToolRequestController(deps) {
         const preconditions = options.workspaceMeta?.preconditions ?? (isWorkspaceMutationTool(name)
             ? buildWorkspacePreconditions(name, args, run ? run.workspaceBaseline : state.localSources, run?.workspaceReadLines)
             : undefined);
-        if (options.scriptReads) {
-            for (const item of preconditions) {
-                if (options.scriptReads.has(item.path)) item.expected = options.scriptReads.get(item.path);
-            }
-        }
         return buildWorkspaceOpMeta(options.workspaceMeta, {
             source: isWorkspaceMutationTool(name) ? WORKSPACE_SOURCES.TOOL : WORKSPACE_SOURCES.HYDRATE,
             baseVersion: Number(state.runtime?.workspace?.version) || 0,
@@ -125,10 +120,7 @@ export function createHostToolRequestController(deps) {
                 pendingToolCalls.delete(requestId);
                 cleanup();
                 try {
-                    if (run && !options.scriptReads && observations.length) {
-                        run.workspaceReadLines ??= new Map();
-                        run.workspaceBaseline = applyWorkspaceObservations(run.workspaceBaseline, observations, run.workspaceReadLines);
-                    }
+                    observeRunWorkspace(run, observations);
                     options.onWorkspaceObserved?.(observations);
                     if (conflictSnapshot) options.onWorkspaceConflict?.(conflictSnapshot);
                     resolve(value);

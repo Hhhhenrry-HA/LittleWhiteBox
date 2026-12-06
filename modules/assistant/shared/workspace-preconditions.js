@@ -3,7 +3,6 @@ import { parseNumberedQuote } from '../../agent-core/tools/numbered-lines.js';
 import { splitSourceLines } from '../../agent-core/runtime/text-preview.js';
 import {
     collectSourceDirectoryPaths,
-    findLocalDirectoryByPath,
     findLocalFileByPath,
     flattenLocalSourceFiles,
     insertWorkspaceImageFile,
@@ -56,13 +55,24 @@ export function workspaceMutationScopes(name, args = {}) {
         .sort((a, b) => a.path.localeCompare(b.path));
 }
 
-export function captureWorkspacePath(sources, path, scope = 'entry') {
-    const file = findLocalFileByPath(sources, path)?.file;
-    if (file) return { kind: 'file', file: normalizeLocalSourceFile(file) };
-    const directory = findLocalDirectoryByPath(sources, `${path}/`);
+// Repository snapshots and run baselines already contain workspace records.
+// A single-path observation needs neither a normalized copy nor a full directory listing.
+function snapshotFileSlot(sources, path) {
+    for (const source of sources) {
+        const index = source.files.findIndex(file => file.path === path);
+        if (index >= 0) return { source, index };
+    }
+}
+
+export function captureWorkspacePath(sources = [], path, scope = 'entry') {
+    const slot = snapshotFileSlot(sources, path);
+    if (slot) return { kind: 'file', file: normalizeLocalSourceFile(slot.source.files[slot.index]) };
+    const prefix = `${path}/`;
+    const directory = path === 'local' || sources.some(source => source.rootPath === prefix
+        || (path.startsWith(source.rootPath) && (source.directories.includes(path.slice(source.rootPath.length))
+            || source.files.some(file => file.path.startsWith(prefix)))));
     if (!directory) return { kind: 'absent' };
     if (scope !== 'tree') return { kind: 'directory' };
-    const prefix = `${path}/`;
     const directories = new Set();
     normalizeLocalSources(sources).forEach(source => {
         const root = canonicalPath(source.rootPath);
@@ -90,9 +100,13 @@ export function buildWorkspacePreconditions(name, args, sources, readLines) {
 
 // Reading a path establishes its entry and its directory chain. A failed
 // lookup below a file reveals nothing about that parent file's contents.
-export function workspaceReadEntries(sources, path) {
-    return buildWorkspacePreconditions('Write', { path }, sources)
-        .filter(item => item.scope === 'entry' || item.expected.kind !== 'file');
+export function workspacePathRead(sources, path) {
+    const entries = buildWorkspacePreconditions('Write', { path }, sources);
+    return {
+        target: entries.find(item => item.scope === 'entry').expected,
+        observations: entries.filter(item => item.scope === 'entry' || item.expected.kind !== 'file')
+            .map(item => ({ ...item, scope: 'entry' })),
+    };
 }
 
 export function findWorkspaceConflicts(name, args, preconditions, currentSources) {
@@ -191,9 +205,16 @@ function indexSaveReceipts(sources) {
 }
 
 // Change only paths actually read/committed, not unrelated files in a run's view.
-export function applyWorkspaceObservations(sources, observations = [], readLines) {
-    let next = normalizeLocalSources(sources);
+export function observeRunWorkspace(run, observations) {
+    if (!run || !observations.length) return;
+    run.workspaceReadLines ??= new Map();
+    run.workspaceBaseline = applyWorkspaceObservations(run.workspaceBaseline, observations, run.workspaceReadLines);
+}
+
+export function applyWorkspaceObservations(sources = [], observations = [], readLines) {
+    let next = sources;
     let applySave;
+    let structureChanged = false;
     for (const { path, scope, expected, submitted, rows, startLine, endLine, totalLines } of observations) {
         if (scope === 'parent') continue;
         if (scope === 'lines') {
@@ -208,12 +229,30 @@ export function applyWorkspaceObservations(sources, observations = [], readLines
         readLines?.delete(path);
         if (scope === 'tree' && readLines) for (const key of readLines.keys()) if (key.startsWith(path + '/')) readLines.delete(key);
         if (submitted) {
-            applySave ??= indexSaveReceipts(next);
+            if (!applySave) {
+                next = normalizeLocalSources(next);
+                applySave = indexSaveReceipts(next);
+            }
             applySave(submitted, expected.file);
             continue;
         }
         applySave = undefined;
+        if (expected.kind === 'file') {
+            const slot = snapshotFileSlot(next, path);
+            if (slot) {
+                const previous = slot.source.files[slot.index], file = expected.file;
+                if (Object.keys(previous).length !== Object.keys(file).length
+                    || Object.keys(file).some(key => previous[key] !== file[key])) {
+                    const files = slot.source.files.slice();
+                    files[slot.index] = file;
+                    next = next.map(source => source === slot.source ? { ...source, files } : source);
+                }
+                continue;
+            }
+        }
         const existing = captureWorkspacePath(next, path);
+        if (existing.kind === expected.kind && (expected.kind === 'absent' || scope !== 'tree')) continue;
+        structureChanged = true;
         if (scope === 'tree' || expected.kind !== 'directory' || existing.kind === 'file') {
             if (existing.kind !== 'absent') next = removeLocalSourcePath(next, path).nextSources;
         }
@@ -233,5 +272,5 @@ export function applyWorkspaceObservations(sources, observations = [], readLines
             next = next.map(source => ({ ...source, files: source.files.map(item => item.path === file.path ? file : item) }));
         }
     }
-    return normalizeLocalSources(next);
+    return structureChanged ? normalizeLocalSources(next) : next;
 }
