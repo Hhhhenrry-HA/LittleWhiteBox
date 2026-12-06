@@ -144,7 +144,7 @@ const toolGuidelines = (role) => [
     ' - Failure outside a card page, or source unknown → ReadLogs',
     '',
     '## Editing the Workspace',
-    ' - Change workspace files with Write / apply_patch / Move / Delete',
+    ' - To extract, assemble or check existing files programmatically, use RunJavaScriptApi with st.workspace; the source stays inside the script unless you return it.',
     ' - Use one Write for a short new file or a short whole-file rewrite. Use apply_patch for local edits or related changes across files.',
     ' - For a new large file or long-form draft, Write the structure and first complete section. After it saves, build out one section or feature at a time with apply_patch.',
     ' - For a long rewrite of an existing file, patch one section or feature at a time, leaving the rest intact until its turn.',

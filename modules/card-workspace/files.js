@@ -1,6 +1,6 @@
 import { locateVariableFile, projectVariableFiles } from '../variables/state3/definition/card-files.js';
 import { CARD_EXTENSION } from '../variables/state3/definition/format.js';
-import { CARD_ROOT, rootFor } from './paths.js';
+import { CARD_ROOT, rootFor, decodeCardKey } from './paths.js';
 import { serializeItemDocument, parseItemDocument, itemDocumentPath, ITEM_KINDS } from './item-document.js';
 import { projectAssetTask } from './asset-task.js';
 export { CARD_ROOT, rootFor } from './paths.js';
@@ -17,7 +17,8 @@ export function locateFile(path) {
     if (!path.startsWith(CARD_ROOT)) return null;
     const parts = path.slice(CARD_ROOT.length).split('/');
     if (parts.length < 2) return null;
-    const avatar = decodeURIComponent(parts.shift());
+    const avatar = decodeCardKey(parts.shift());
+    if (!avatar) return null;
     const relative = parts.join('/');
     const base = { avatar, root: rootFor(avatar), relative };
     if (relative === CARD_FILE) return { ...base, kind: 'card' };
@@ -29,7 +30,10 @@ export function locateFile(path) {
     let match = relative.match(/^message\/(0|[1-9]\d*)\.md$/);
     if (match) return { ...base, kind: 'greeting', index: Number(match[1]) };
     match = relative.match(/^world_book\/([^/]+)\/([^/]+)\.md$/);
-    if (match) return { ...base, kind: 'world', book: decodeURIComponent(match[1]) };
+    if (match) {
+        const book = decodeCardKey(match[1]);
+        return book ? { ...base, kind: 'world', book } : null;
+    }
     match = relative.match(/^(regex|tasks)\/([^/]+)\.md$/);
     if (match) return { ...base, kind: match[1] };
     return null;

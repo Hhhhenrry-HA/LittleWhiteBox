@@ -37,6 +37,9 @@ import { createSessionStore } from './state/session-store.js';
 import { bindBackup } from '../backup/panel.js';
 import { BACKUP_COPY } from '../backup/copy.js';
 import { createWorkspaceStore } from './workspace/workspace-store.js';
+import { WORKSPACE_SCRIPT_SURFACE } from '../shared/authoring-jsapi.js';
+import { workspaceRepository } from '../shared/workspace-repository.js';
+import { createWorkspaceScriptFiles } from './workspace/script-files.js';
 import { closeAssistantWorkspace } from './workspace/workspace-lifecycle.js';
 import { ACTIVITY_COPY } from './ui/activity-copy.js';
 import { bindComposerActions, confirmCardReload } from './ui/composer.js';
@@ -1225,6 +1228,8 @@ const {
 } = runtime;
 
 workspaceToolBridge.callHostTool = callHostTool;
+window[WORKSPACE_SCRIPT_SURFACE] = signal => createWorkspaceScriptFiles({ runId: state.activeRun?.id, signal,
+    readWorkspace: workspaceRepository.readWorkspace, flush: flushPendingWorkspaceChanges, callHostTool });
 
 sessionStore = createSessionStore({
     state,

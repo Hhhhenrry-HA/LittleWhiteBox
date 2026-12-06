@@ -10,6 +10,7 @@ import { normalizeLocalSources, upsertLocalSourceFile, findLocalFileByPath } fro
 import { createWorkspaceStore } from '../app-src/workspace/workspace-store.js';
 import { createLocalSourcesToolRuntime } from '../shared/local-sources-tool-runtime.js';
 import { createLocalSourcesManager } from '../app-src/workspace/local-sources.js';
+import { createWorkspaceScriptFiles } from '../app-src/workspace/script-files.js';
 import { createHostToolRequestController } from '../app-src/runtime/host-tool-requests.js';
 import { createPatchRetryGuard } from '../app-src/runtime/patch-retries.js';
 import { closeAssistantWorkspace } from '../app-src/workspace/workspace-lifecycle.js';
@@ -152,6 +153,69 @@ function editorWindow(t, repository, sources = initial, { beforeReceipt, timeout
         render: () => render?.(state), renderWorkspaceOnly: () => render?.(state) });
     return { state, manager, controller, runtime, pending };
 }
+
+// A script transforms the actual editor text. A newer edit to an output must
+// survive an attempted multi-file write, without leaving the other outputs behind.
+test('workspace script reads the editor, retries a conflicting batch and saves Chinese paths atomically', async t => {
+    const { ra, rb } = await setup(t);
+    const { state, controller, manager } = editorWindow(t, rb);
+    const run = state.activeRun = { id: 'script', toolRequestIds: new Set(), workspaceBaseline: initial };
+    const api = createWorkspaceScriptFiles({ runId: run.id, signal: new AbortController().signal,
+        readWorkspace: rb.readWorkspace, flush: manager.flushPendingWorkspaceChanges, callHostTool: controller.callHostTool });
+    manager.updateLocalFileContent(fileA, '用户草稿');
+    assert.equal(await api.read(fileA), '用户草稿');
+    assert.equal(content(run.workspaceBaseline), 'A0', 'script read does not mark the entire file as model-visible');
+    const svg = 'local/cards/写卡.png/图.svg';
+    const files = [{ path: svg, content: '<svg/>\r\n' }, { path: fileA, content: '完成' }];
+    await commit(ra, 'Write', { path: fileA, content: '用户再次保存' }, (await ra.readWorkspace()).localSources);
+    await assert.rejects(api.write(files), error => error.code === 'workspace_conflict' && error.details.paths.includes(fileA));
+    assert.deepEqual(await api.list('local/cards/'), []);
+    assert.equal(await api.read(fileA), '用户再次保存');
+    assert.deepEqual(await api.write(files), [svg, fileA]);
+    assert.deepEqual(await api.list('local/cards/写卡.png/'), [svg]);
+    assert.equal(await api.read(svg), files[0].content);
+    assert.equal(content((await ra.readWorkspace()).localSources), '完成');
+});
+
+test('a script can append a note without giving a queued model patch the new line numbers', async t => {
+    const { ra, rb } = await setup(t);
+    const original = '清单\n苹果\n价格: 10';
+    await commit(ra, 'Write', { path: fileA, content: original });
+    const base = (await rb.readWorkspace()).localSources;
+    const { state, controller, manager } = editorWindow(t, rb, base);
+    state.activeRun = { id: 'run', toolRequestIds: new Set(), workspaceBaseline: base };
+    const run = { runId: 'run' };
+    const script = createWorkspaceScriptFiles({ ...run, readWorkspace: rb.readWorkspace, flush: manager.flushPendingWorkspaceChanges, callHostTool: controller.callHostTool });
+    const read = (offset, limit) => controller.callHostTool('Read', { scope: 'local', filePath: fileA, offset, limit }, run);
+    const patch = row => controller.callHostTool('apply_patch', { files: [{ path: fileA, edits: [{ startLine: row, endLine: row, newString: '价格: 20' }] }] }, run);
+    await read(1, 3);
+    const edited = original.replace('价格', '库存: 5\n价格');
+    await commit(ra, 'Write', { path: fileA, content: edited }, base);
+    assert.deepEqual(await script.write([{ path: fileA, content: await script.read(fileA) + '\n备注' }]), [fileA]);
+    assert.equal((await patch(3)).error, 'workspace_conflict');
+    assert.equal(content((await ra.readWorkspace()).localSources), edited + '\n备注');
+    await read(4, 1);
+    assert.equal((await patch(4)).ok, true);
+    assert.equal(content((await ra.readWorkspace()).localSources), edited.replace('10', '20') + '\n备注');
+});
+
+test('a script can recreate a missing tree, but a competing recreation wins without partial writes', async t => {
+    const { ra, rb } = await setup(t);
+    const { state, controller, manager } = editorWindow(t, rb);
+    state.activeRun = { id: 'run', toolRequestIds: new Set(), workspaceBaseline: initial };
+    const script = createWorkspaceScriptFiles({ runId: 'run', readWorkspace: rb.readWorkspace, flush: manager.flushPendingWorkspaceChanges, callHostTool: controller.callHostTool });
+    const save = (path, value) => script.write([{ path, content: value }]);
+    await assert.rejects(script.read('local/story/'), /directory: local\/story/);
+    await commit(ra, 'Delete', { path: 'local/story/' });
+    await assert.rejects(script.read(fileA), /local_file_not_found/);
+    await save(fileA, '重建');
+    await save(fileA, '再次写入');
+    await assert.rejects(script.read(fileB), /local_file_not_found/);
+    await commit(ra, 'Write', { path: fileB, content: '用户重建' }, (await ra.readWorkspace()).localSources);
+    await assert.rejects(script.write([{ path: fileA, content: '不应保存' }, { path: fileB, content: '不应覆盖' }]), { code: 'workspace_conflict' });
+    const saved = (await rb.readWorkspace()).localSources;
+    assert.equal(content(saved), '再次写入'); assert.equal(content(saved, fileB), '用户重建');
+});
 
 test('a stale numbered patch returns the current lines and permits a targeted correction without another Read', async t => {
     const { ra, rb } = await setup(t);

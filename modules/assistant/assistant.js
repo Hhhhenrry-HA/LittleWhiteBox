@@ -18,7 +18,7 @@ import { shouldAutoRevealWorkspace } from './shared/window-layout.js';
 import { TOOL_NAMES } from "./app-src/tooling.js";
 import { BUILTIN_SKILLS, skillCatalogLine } from './shared/skill-tools.js';
 import { CARD_SKILL, FRONTEND_SKILL, cardSkillContent, frontendSkillContent } from '../card-workspace/assistant-contract.js';
-import { readableCardWorkspacePath, readableCardWorkspaceRelativePath } from '../card-workspace/paths.js';
+import { hasLiteralCardSegments, readableCardWorkspacePath, readableCardWorkspaceRelativePath } from '../card-workspace/paths.js';
 import { replacesSameCardItem } from '../card-workspace/files.js';
 import { STATE3_SKILL, state3SkillContent, cardWorkspaceRequest } from '../variables/state3/skill/contract.js';
 import { STATE2_SKILL, state2SkillContent } from '../variables/state2/skill/contract.js';
@@ -29,6 +29,10 @@ import { PREVIEW_SURFACE, STOP_PAGE_CAPTURE } from '../live-page-inspection/prev
 import { createModuleEvents, event_types } from '../../core/event-manager.js';
 import { state3JsApiNamespace } from '../variables/state3/skill/public-api.js';
 import { withAssistantJsApiManifest } from './shared/extension-jsapi-manifest.ts';
+import { WORKSPACE_SCRIPT_SURFACE } from './shared/authoring-jsapi.js';
+import { itemDocumentValue } from '../card-workspace/item-document.js';
+import { runRegexScript } from '../../../../regex/engine.js';
+import { checkJavaScriptSyntax } from '../../shared/common/script-syntax.js';
 import { iframeRendererJsApiNamespace } from '../iframe-renderer/assistant-api.ts';
 import { processMessageById } from '../iframe-renderer.js';
 import { isTauriTavernChatSurfaceManaged } from '../../integrations/tauritavern/environment.js';
@@ -516,7 +520,8 @@ function buildDocumentedJsApiContext(rawContext, manifest = {}) {
     return cloneDocumentedNamespace(rawContext, ctxTree);
 }
 
-function buildDocumentedJsApiNamespace(manifest = {}, documentedContext) {
+function buildDocumentedJsApiNamespace(manifest = {}, documentedContext, signal) {
+    let workspace;
     const slashRuntimeNamespace = {
         ...slashCommandsModule,
         SlashCommandParser,
@@ -528,6 +533,9 @@ function buildDocumentedJsApiNamespace(manifest = {}, documentedContext) {
 
     return Object.freeze({
         state3: state3JsApiNamespace(globalThis.LWB_StateV3),
+        get workspace() { return workspace ??= getAssistantHostWindow().getIframe().contentWindow[WORKSPACE_SCRIPT_SURFACE](signal); },
+        javascript: Object.freeze({ check: checkJavaScriptSyntax }),
+        cardFiles: Object.freeze({ testRegex: (documentText, sample) => runRegexScript(itemDocumentValue('regex', documentText), sample) }),
         workspacePreview: Object.freeze({ click: (path, selector) => getAssistantHostWindow().getIframe().contentWindow[PREVIEW_SURFACE].click(path, selector) }),
         iframeRenderer: iframeRendererJsApiNamespace(processMessageById, isTauriTavernChatSurfaceManaged()),
         script: cloneDocumentedNamespace(
@@ -1083,10 +1091,11 @@ function compileGlobPattern(pattern) {
 }
 
 function matchesGlob(publicPath, relativePath, matcher) {
-    const fullPath = normalizePathForMatch(readableCardWorkspacePath(publicPath));
+    const readable = readableCardWorkspacePath(publicPath);
+    const fullPath = normalizePathForMatch(readable);
     const shortPath = normalizePathForMatch(readableCardWorkspaceRelativePath(publicPath, relativePath));
     if (matcher.regex.test(fullPath) || matcher.regex.test(shortPath)
-        || matcher.regex.test(normalizePathForMatch(publicPath)) || matcher.regex.test(normalizePathForMatch(relativePath))) {
+        || (!hasLiteralCardSegments(readable) && (matcher.regex.test(normalizePathForMatch(publicPath)) || matcher.regex.test(normalizePathForMatch(relativePath))))) {
         return true;
     }
     if (matcher.basenameRegex) {
@@ -3058,7 +3067,7 @@ async function runJavaScriptApi(args = {}, options = {}) {
 
         const rawContext = getContext();
         const documentedContext = buildDocumentedJsApiContext(rawContext, manifest);
-        const st = buildDocumentedJsApiNamespace(manifest, documentedContext);
+        const st = buildDocumentedJsApiNamespace(manifest, documentedContext, options.signal);
         const result = await runtimeModule.runJavaScriptApi({
             code,
             purpose,

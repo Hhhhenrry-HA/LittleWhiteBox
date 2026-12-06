@@ -14,6 +14,7 @@ import { createWorkspaceRepository } from '../shared/workspace-repository.js';
 import { buildWorkspacePreconditions } from '../shared/workspace-preconditions.js';
 import { createLocalSourcesToolRuntime } from '../shared/local-sources-tool-runtime.js';
 import { createHostToolRequestController } from '../app-src/runtime/host-tool-requests.js';
+import { createWorkspaceScriptFiles } from '../app-src/workspace/script-files.js';
 import { normalizeLocalSources, upsertLocalSourceFile, flattenLocalSourceFiles } from '../shared/local-workspace-kernel.js';
 import { loadWorkspaceHostTools } from './helpers/workspace-host.js';
 
@@ -28,7 +29,6 @@ test('card paths round-trip without aliases; unrelated workspace percent names s
     for (const path of paths) {
         assert.equal(stored(readable(path)), path);
         assert.equal(stored(path), path);
-        assert.equal(readable(readable(path)), readable(path));
     }
     assert.equal(readable(paths[0]), 'local/cards/作者测试.png/system_prompt.md');
     assert.equal(readable(paths[1]), 'local/cards/Alice Smith.png/system_prompt.md');
@@ -39,6 +39,20 @@ test('card paths round-trip without aliases; unrelated workspace percent names s
         assert.equal(stored(readable(path)), path);
         assert.equal(locateFile(stored(readable(path))).avatar, names[0]);
     }
+});
+
+test('imported filenames and card filenames with the same readable spelling keep distinct addresses', () => {
+    const segments = ['中文 卡.png', encodeURIComponent('中文 卡.png'), '%e4%b8%ad.png', '%!原样', '%', 'a%2Fb', 'a%252Fb', 'x%2ey', 'A B', 'A%20B'];
+    for (const pathFor of [segment => 'local/cards/' + segment + '/message/0.md',
+        segment => rootFor('作者.png') + 'regex/' + segment + '.md',
+        segment => rootFor('作者.png') + 'world_book/' + segment + '/x.md']) {
+        const paths = segments.map(pathFor);
+        assert.equal(new Set(paths.map(readable)).size, paths.length);
+        for (const path of paths) assert.equal(stored(readable(path)), path);
+    }
+    assert.equal(locateFile('local/cards/中文 卡.png/message/0.md'), null);
+    assert.equal(locateFile('local/cards/100%/message/0.md'), null);
+    assert.equal(locateFile(rootFor('作者.png') + 'world_book/中文/x.md'), null);
 });
 
 test('readable file tools share stored conflict targets and persist only the intended edits', async t => {
@@ -52,6 +66,8 @@ test('readable file tools share stored conflict targets and persist only the int
     const englishRaw = rootFor('Alice Smith.png') + 'system_prompt.md';
     const unchanged = `Literal reference: ${raw}`;
     let cache = upsertLocalSourceFile(upsertLocalSourceFile([], raw, unchanged).nextSources, englishRaw, 'English').nextSources;
+    const imported = 'local/cards/作者测试.png/system_prompt.md';
+    cache = upsertLocalSourceFile(cache, imported, '普通导入').nextSources;
     await db.table('workspace').put({ id: 'main', localSources: cache });
     const state = { localSources: cache, runtime: {}, activeRun: { id: 'run', toolRequestIds: new Set(), workspaceBaseline: structuredClone(cache) } };
     const pending = new Map(), posted = [];
@@ -66,6 +82,14 @@ test('readable file tools share stored conflict targets and persist only the int
         },
     });
     const call = (name, args) => callReadableWorkspaceTool(name, args, converted => controller.callHostTool(name, converted, { runId: 'run' }));
+    const script = createWorkspaceScriptFiles({ runId: 'run', flush: async () => true, readWorkspace: repository.readWorkspace, callHostTool: controller.callHostTool });
+    const addresses = await script.list('local/cards/');
+    assert.equal(new Set(addresses).size, 3);
+    const importedAddress = addresses.find(p => stored(p) === imported);
+    assert.equal(await script.read(importedAddress), '普通导入');
+    assert.deepEqual(await script.write([{ path: importedAddress, content: '独立修改' }]), [importedAddress]);
+    assert.ok((await call('Read', { scope: 'local', filePath: importedAddress })).content.includes('独立修改'));
+    assert.equal(await script.read(path), unchanged);
     const listing = await call('LS', { scope: 'local', path: 'local/cards/' });
     assert.ok(listing.items.some(item => item.publicPath === readable(rootFor('作者测试.png'))));
     const directory = await call('Read', { scope: 'local', filePath: 'local/cards/' });
@@ -112,7 +136,8 @@ test('readable file tools share stored conflict targets and persist only the int
     const reopened = flattenLocalSourceFiles((await repository.readWorkspace()).localSources);
     assert.equal(reopened.find(item => item.path === raw).content, 'confirmed edit');
     assert.equal(reopened.find(item => item.path === englishRaw).content, 'English');
-    assert.equal(reopened.length, 2);
+    assert.equal(reopened.find(item => item.path === imported).content, '独立修改');
+    assert.equal(reopened.length, 3);
 });
 
 // Overwriting a tracked regex with a scratch draft must neither lose its

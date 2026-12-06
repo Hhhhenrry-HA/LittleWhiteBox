@@ -50,12 +50,18 @@ export function createHostToolRequestController(deps) {
 
     function buildWorkspaceRequestMeta(name, args, options = {}) {
         const run = state.activeRun?.id === options.runId ? state.activeRun : null;
+        const preconditions = options.workspaceMeta?.preconditions ?? (isWorkspaceMutationTool(name)
+            ? buildWorkspacePreconditions(name, args, run ? run.workspaceBaseline : state.localSources, run?.workspaceReadLines)
+            : undefined);
+        if (options.scriptReads) {
+            for (const item of preconditions) {
+                if (options.scriptReads.has(item.path)) item.expected = options.scriptReads.get(item.path);
+            }
+        }
         return buildWorkspaceOpMeta(options.workspaceMeta, {
             source: isWorkspaceMutationTool(name) ? WORKSPACE_SOURCES.TOOL : WORKSPACE_SOURCES.HYDRATE,
             baseVersion: Number(state.runtime?.workspace?.version) || 0,
-            preconditions: isWorkspaceMutationTool(name)
-                ? buildWorkspacePreconditions(name, args, run ? run.workspaceBaseline : state.localSources, run?.workspaceReadLines)
-                : undefined,
+            preconditions,
             path: typeof args?.path === 'string'
                 ? args.path
                 : (typeof args?.filePath === 'string'
@@ -119,7 +125,7 @@ export function createHostToolRequestController(deps) {
                 pendingToolCalls.delete(requestId);
                 cleanup();
                 try {
-                    if (run && observations.length) {
+                    if (run && !options.scriptReads && observations.length) {
                         run.workspaceReadLines ??= new Map();
                         run.workspaceBaseline = applyWorkspaceObservations(run.workspaceBaseline, observations, run.workspaceReadLines);
                     }

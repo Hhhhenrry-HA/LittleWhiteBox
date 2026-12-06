@@ -88,6 +88,13 @@ export function buildWorkspacePreconditions(name, args, sources, readLines) {
     }));
 }
 
+// Reading a path establishes its entry and its directory chain. A failed
+// lookup below a file reveals nothing about that parent file's contents.
+export function workspaceReadEntries(sources, path) {
+    return buildWorkspacePreconditions('Write', { path }, sources)
+        .filter(item => item.scope === 'entry' || item.expected.kind !== 'file');
+}
+
 export function findWorkspaceConflicts(name, args, preconditions, currentSources) {
     if (!Array.isArray(preconditions)) throw new Error('workspace_preconditions_required');
     return workspaceMutationScopes(name, args).filter(({ path, scope }) => {
