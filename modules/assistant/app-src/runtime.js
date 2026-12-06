@@ -1,6 +1,7 @@
 import { createModelRequestRetry, isModelRefusal } from './runtime/model-retry.js';
 import { ACTIVITY_COPY } from './ui/activity-copy.js';
-import { createEncodedCopyCache, createImageMeasurements, createRequestImageProjection, hasImageParts, hasImageToolMessages } from './runtime/request-images.js';
+import { createEncodedCopyCache, createImageMeasurements, createRequestImageProjection, encodeModelImage, hasImageParts, hasImageToolMessages, needsImageReplay } from './runtime/request-images.js';
+import { PAGE_VIEW_COPY } from '../../live-page-inspection/page-view-copy.js';
 import { readWorkspaceImageById } from '../shared/workspace-images.js';
 import { createDelegateDrawingResults } from '../../draw/assistant/delegate-results.js';
 import { currentCheckpoint, currentHistorySummary, compactionPosition } from './state/compaction-history.js';
@@ -31,6 +32,7 @@ import { createHistoryCompactionController, splitMessagesIntoTurns } from './run
 import { projectModelHistory } from './state/message-history.js';
 import { createStreamingMessageController } from './runtime/streaming-messages.js';
 import { settleAssistantRunFailure } from './runtime/run-failure.js';
+import { createPatchRetryGuard } from './runtime/patch-retries.js';
 import { callReadableWorkspaceTool } from '../shared/workspace-tool-paths.js';
 import { filterSkillTools, isSkillTool, loadedSkillIds } from '../shared/skill-tools.js';
 import { createResponseDelivery, DELIVERY_FINAL_STEP, isDeliveryTool, TOOL_DELIVER } from '../plugins/delivery/protocol.js';
@@ -174,13 +176,13 @@ export function createAssistantRuntime(deps) {
     const bindImages = role => deps.bindImageInput?.({ role }) ?? { enabled: () => imageInputEnabled(role) };
     const imageMeasurements = createImageMeasurements();
     const encodedImageCopies = createEncodedCopyCache();
-    const meterImages = createRequestImageProjection({ measurements: imageMeasurements });
+    const meterImages = createRequestImageProjection({ measurements: imageMeasurements, readScreenshot: id => state.activeRun?.screenshots?.get(id) });
     const mainProvider = () => state.activeRun?.providerConfig ?? getActiveProviderConfig();
 
     // One run-level cache serves both roles; each role projects only when its own preset accepts images.
     function runImageProjection(run) {
         return run.imageProjection ??= createRequestImageProjection({ readBlob: readWorkspaceImageById, measurements: imageMeasurements,
-            copies: encodedImageCopies });
+            copies: encodedImageCopies, readScreenshot: id => run.screenshots?.get(id) });
     }
 
     // One in-memory Anthropic breakpoint for the main conversation, shared across runs.
@@ -467,7 +469,13 @@ export function createAssistantRuntime(deps) {
     }
 
     function createAssistantDelegateRunner(webResults, policy, drawings, retry) {
+        const patchRetries = createPatchRetryGuard();
         return createDelegateRunner({
+            toolBatchStop: run => {
+                const path = patchRetries.stoppedPath(run.workspaceBaseline);
+                if (path) run.repeatedPatchPath = path;
+                return path ? { error: 'repeated_patch_failure', summary: ACTIVITY_COPY.repeatedPatch(path) } : null;
+            },
             createToolBatchFeedback,
             createRequestRetry: () => retry,
             createAdapter,
@@ -483,6 +491,7 @@ export function createAssistantRuntime(deps) {
                     await projection.load(replay, run.controller.signal, policy.enabled);
                     if (imageInput !== policy.enabled()) return null;
                     const request = { ...task, messages: projection.project(replay) };
+                    if (!task.messages && !needsImageReplay(request.messages, task.toolResponses)) return task;
                     delete request.toolResponses;
                     delete request.finalAnswerReminderText;
                     if (hasImageParts(request.messages)) request.retainSession = false;
@@ -499,6 +508,7 @@ export function createAssistantRuntime(deps) {
                 const result = await executeAssistantToolCall(toolCall, parsedArguments, run, {
                     allowDelegate: false,
                     trackToolErrors: false,
+                    patchRetries,
                     role: 'delegate',
                     ...context,
                     webResults,
@@ -509,7 +519,9 @@ export function createAssistantRuntime(deps) {
         });
     }
 
-    async function runDelegateTool(args, run, parentResults) {
+    async function runDelegateTool(args, run, parentResults, patchRetries) {
+        const path = run.repeatedPatchPath || patchRetries?.pendingPath(run.workspaceBaseline);
+        if (path) return { ok: false, status: 'failed', error: 'repeated_patch_failure', summary: ACTIVITY_COPY.repeatedPatch(path) };
         const policy = bindImages('delegate'), drawings = createDelegateDrawingResults();
         const retry = createRequestRetry(run);
         try {
@@ -544,6 +556,8 @@ export function createAssistantRuntime(deps) {
             }
 
             const invalid = assistantToolInputFailure(toolCall.name, parsedArguments);
+            const screenshot = toolCall.name === TOOL_NAMES.INSPECT_PAGE && parsedArguments?.action === 'screenshot';
+            if (screenshot && !imageInputEnabled(options.role)) return { ok: false, error: 'image_input_off', message: PAGE_VIEW_COPY.noVision };
             if (invalid) {
                 const reminder = trackToolErrors && recordToolErrorForLightBrake(run, toolCall.name, invalid.message);
                 return reminder ? { ...invalid, reminder } : invalid;
@@ -632,7 +646,7 @@ export function createAssistantRuntime(deps) {
                         };
                     } else {
                         advanceToolActivity(toolCall, run, 'running');
-                        toolResult = await runDelegateTool(parsedArguments, run, options.webResults);
+                        toolResult = await runDelegateTool(parsedArguments, run, options.webResults, options.patchRetries);
                     }
                 } else if (toolCall.name === PLAN_WRITE) {
                     toolResult = options.role === 'delegate'
@@ -652,11 +666,26 @@ export function createAssistantRuntime(deps) {
                     run.controller.signal.throwIfAborted();
                     toolResult = options.webResults.project(toolResult);
                 } else {
-                    toolResult = await callReadableWorkspaceTool(toolCall.name, parsedArguments, hostArguments => callHostTool(toolCall.name, hostArguments, {
-                        runId: run.id,
-                        signal: run.controller.signal,
-                        onDispatched: () => advanceToolActivity(toolCall, run, 'running'),
-                    }));
+                    toolResult = await callReadableWorkspaceTool(toolCall.name, parsedArguments, async hostArguments => {
+                        let conflictSnapshot;
+                        const result = await callHostTool(toolCall.name, hostArguments, {
+                            runId: run.id,
+                            signal: run.controller.signal,
+                            onWorkspaceConflict: snapshot => { conflictSnapshot = snapshot; options.patchRetries?.checkConflict(snapshot); },
+                            onDispatched: () => advanceToolActivity(toolCall, run, 'running'),
+                        });
+                        if (toolCall.name === TOOL_NAMES.APPLY_PATCH) options.patchRetries?.observe(hostArguments, result, run.workspaceBaseline, conflictSnapshot);
+                        return result;
+                    });
+                    if (screenshot && toolResult?.ok) {
+                        const { blob, label, ...receipt } = toolResult;
+                        const copy = await encodeModelImage(blob);
+                        run.controller.signal.throwIfAborted();
+                        if (!copy.url) throw Error(PAGE_VIEW_COPY.noFrame);
+                        const id = createRequestId('screenshot');
+                        (run.screenshots ??= createEncodedCopyCache()).set(id, { url: copy.url, length: copy.url.length });
+                        toolResult = { ...receipt, screenshot: { id, label } };
+                    }
                     if (toolCall.name === TOOL_NAMES.READ_LOGS) {
                         run.controller.signal.throwIfAborted();
                         toolResult = options.webResults.project(toolResult);
@@ -742,6 +771,7 @@ export function createAssistantRuntime(deps) {
     }
 
     async function runAssistantLoop(run, retry) {
+        const patchRetries = createPatchRetryGuard();
         const webResults = createWebResults(createRequestId);
         run.imagePolicy = bindImages('main');
         const providerConfig = run.providerConfig = getActiveProviderConfig();
@@ -840,7 +870,7 @@ export function createAssistantRuntime(deps) {
                 const continueSession = adapter?.supportsSessionToolLoop
                     && lastRequestCompactions === requestCompactions
                     && previousRequestSignature === requestSignature
-                    && !(imageInput && (hasImageParts(budgetMessages) || hasImageToolMessages(budgetMessages)));
+                    && !(imageInput && needsImageReplay(budgetMessages, pendingToolResponses));
                 if (Array.isArray(pendingToolResponses) && pendingToolResponses.length && continueSession) {
                     requestTask.toolResponses = pendingToolResponses;
                 } else if (pendingFinalAnswerReminderText && continueSession) {
@@ -899,7 +929,7 @@ export function createAssistantRuntime(deps) {
                 streamActive = false;
                 retry.reset();
                 run.requestHadImages = false;
-                previousRequestSignature = requestSignature;
+                previousRequestSignature = requestTask.retainSession === false ? '' : requestSignature;
                 lastRequestCompactions = requestCompactions;
                 const promptCache = readPromptCacheUsage(result?.usage);
                 console.info('[Assistant][ModelRequest] round:result', {
@@ -983,7 +1013,7 @@ export function createAssistantRuntime(deps) {
                     const reminder = failure && recordToolErrorForLightBrake(run, toolCall.name, failure.error);
                     let toolResult = projectToolFailure(webResults, failure ? { ...failure, ...(reminder ? { reminder } : {}) }
                         : await executeAssistantToolCall(toolCall, parsedArguments, run, {
-                            webResults, allowedToolNames, delivery, toolCallsAreNative: result.toolCallsAreNative === true,
+                            webResults, allowedToolNames, delivery, patchRetries, toolCallsAreNative: result.toolCallsAreNative === true,
                         }));
                     if (toolCall.name === TOOL_DELIVER && toolResult?.ok === true) delivered = true;
                     const receipt = result => buildToolResultMessage({ toolCallId: toolCall.id, toolName: toolCall.name, toolResult: result });
@@ -1009,6 +1039,11 @@ export function createAssistantRuntime(deps) {
                             : {}),
                     });
                     render();
+                }
+                const stoppedPath = run.repeatedPatchPath || patchRetries.stoppedPath(run.workspaceBaseline);
+                if (stoppedPath) {
+                    settleAssistantRunFailure({ messages: state.messages, notice: ACTIVITY_COPY.repeatedPatch(stoppedPath), pushMessage, persistSession });
+                    return;
                 }
                 if (delivered) {
                     state.progressLabel = '';
@@ -1095,6 +1130,7 @@ export function createAssistantRuntime(deps) {
                 retry.reset();
                 run.imagePolicy?.release?.();
                 delete run.imagePolicy;
+                delete run.screenshots;
                 delete run.providerConfig;
                 delete run.imageProjection;
             }

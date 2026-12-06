@@ -23,6 +23,10 @@ import { replacesSameCardItem } from '../card-workspace/files.js';
 import { STATE3_SKILL, state3SkillContent, cardWorkspaceRequest } from '../variables/state3/skill/contract.js';
 import { STATE2_SKILL, state2SkillContent } from '../variables/state2/skill/contract.js';
 import { LIVE_PAGE_SKILL, livePageSkillContent } from '../live-page-inspection/tool-contract.ts';
+import { stopPageCapture } from '../live-page-inspection/element-capture.js';
+import { captureInspectionPage } from '../live-page-inspection/screenshot.js';
+import { PREVIEW_SURFACE, STOP_PAGE_CAPTURE } from '../live-page-inspection/preview-api.js';
+import { createModuleEvents, event_types } from '../../core/event-manager.js';
 import { state3JsApiNamespace } from '../variables/state3/skill/public-api.js';
 import { withAssistantJsApiManifest } from './shared/extension-jsapi-manifest.ts';
 import { iframeRendererJsApiNamespace } from '../iframe-renderer/assistant-api.ts';
@@ -34,7 +38,7 @@ import { buildPatchFailureResult, runPatchValidationAndApply } from "../agent-co
 import { hostToolErrorFacts } from './shared/host-tool-error.js';
 import { createLocalSourcesToolRuntime } from "./shared/local-sources-tool-runtime.js";
 import { workspaceRepository } from './shared/workspace-repository.js';
-import { MAX_READ_RETURN_CHARS, MAX_READ_LINE_CHARS, headPreviewLines, sliceLinesWithBudget, truncateReadLine } from './shared/read-window.js';
+import { MAX_READ_RETURN_CHARS, MAX_READ_LINE_CHARS, headPreviewLines, sliceLinesWithBudget, splitSourceLines, truncateReadLine } from './shared/read-window.js';
 import { readTextPreview } from '../agent-core/runtime/text-preview.js';
 import { orderedConcurrentRead } from '../agent-core/runtime/ordered-concurrent-read.js';
 import {
@@ -524,6 +528,7 @@ function buildDocumentedJsApiNamespace(manifest = {}, documentedContext) {
 
     return Object.freeze({
         state3: state3JsApiNamespace(globalThis.LWB_StateV3),
+        workspacePreview: Object.freeze({ click: (path, selector) => getAssistantHostWindow().getIframe().contentWindow[PREVIEW_SURFACE].click(path, selector) }),
         iframeRenderer: iframeRendererJsApiNamespace(processMessageById, isTauriTavernChatSurfaceManaged()),
         script: cloneDocumentedNamespace(
             scriptModule,
@@ -1471,7 +1476,7 @@ async function readFile(args = {}, options = {}) {
 
     if (shouldStreamTailPreview) {
         const preview = await readRemoteTextPreview(entry.publicPath, options, requestedTail, true);
-        const tailLines = preview.text === '' ? [] : preview.text.split('\n').slice(-requestedTail);
+        const tailLines = preview.text === '' ? [] : splitSourceLines(preview.text).slice(-requestedTail);
         const previewSizeBytes = indexedSizeBytes ?? preview.sizeBytes;
         const slice = sliceLinesWithBudget(tailLines, 1, tailLines.length, { numbered: false, fromEnd: true });
 
@@ -1508,7 +1513,7 @@ async function readFile(args = {}, options = {}) {
         || requestedTail !== null;
 
     const content = await readTextFile(entry.publicPath, options);
-    const lines = content === '' ? [] : content.split('\n');
+    const lines = content === '' ? [] : splitSourceLines(content);
     const totalLines = lines.length;
     const sizeBytes = new TextEncoder().encode(content).length;
 
@@ -1614,7 +1619,7 @@ async function writeLocalFile(args = {}, options = {}) {
         created: !existingEntry,
         overwritten: !!existingEntry,
         sizeBytes: update.file.sizeBytes,
-        totalLines: content === '' ? 0 : content.split('\n').length,
+        totalLines: content === '' ? 0 : splitSourceLines(content).length,
     };
 }
 
@@ -1828,7 +1833,7 @@ async function grepFiles(args = {}, options = {}) {
             }
             continue;
         }
-        const lines = read.value.split('\n');
+        const lines = splitSourceLines(read.value);
         const matches = [];
 
         lines.forEach((line, lineIndex) => {
@@ -3110,7 +3115,10 @@ async function executeToolCall(name, args, options = {}) {
             return readLogs();
         }
         case TOOL_NAMES.INSPECT_PAGE: {
-            const { runLivePageInspection } = await import('../live-page-inspection/service.ts');
+            const { runLivePageInspection, startLivePageInspection } = await import('../live-page-inspection/service.ts');
+            if (args.action === 'screenshot') {
+                return captureInspectionPage(args, { app: getAssistantHostWindow().getIframe(), inspection: startLivePageInspection, getContext, signal: options.signal });
+            }
             return runLivePageInspection(args);
         }
         case TOOL_NAMES.CARD_FILES:
@@ -3354,6 +3362,7 @@ function requestAssistantClose() {
 }
 
 function closeAssistant() {
+    stopPageCapture();
     window.removeEventListener('message', handleIframeMessageEvent);
     getAssistantHostWindow().close();
     getLocalSourcesToolRuntime().clearLocalSources();
@@ -3395,6 +3404,9 @@ async function handleIframeMessage(event) {
     const { type, payload } = event.data;
 
     switch (type) {
+        case STOP_PAGE_CAPTURE:
+            stopPageCapture();
+            break;
         case 'xb-assistant:ready': {
             assistantFrameReady = true;
             observeBackgroundTask(assistantPermission.read().then(permissionMode => {
@@ -3604,6 +3616,7 @@ async function handleIframeMessage(event) {
 }
 
 let unsubscribeSettings;
+let captureEvents;
 function forwardSharedSettings(config, source) {
     if (source === 'assistant') return;
     settingsCache = config;
@@ -3620,6 +3633,10 @@ export async function initAssistant() {
     }
     document.addEventListener('xb-assistant:editor-context', handleAssistantEditorContextEvent);
     unsubscribeSettings ??= onSharedAgentSettingsSaved(forwardSharedSettings);
+    if (!captureEvents) {
+        captureEvents = createModuleEvents('assistant-page-capture');
+        captureEvents.on(event_types.CHAT_CHANGED, stopPageCapture);
+    }
     window.xiaobaixAssistant = {
         open: openAssistant,
         openSettings: openAssistantSettings,
@@ -3635,6 +3652,8 @@ export async function initAssistant() {
 }
 
 export function cleanupAssistant() {
+    captureEvents?.cleanup();
+    captureEvents = undefined;
     unsubscribeSettings?.();
     unsubscribeSettings = undefined;
     document.removeEventListener('xb-assistant:editor-context', handleAssistantEditorContextEvent);

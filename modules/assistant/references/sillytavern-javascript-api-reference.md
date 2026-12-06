@@ -2259,4 +2259,9 @@ registerHelper: () => { }
 **状态判断**: 这是兼容旧代码保留的空入口，调用不会带来有效能力。
 
 **使用建议**: 默认忽略，不要在新代码、助手方案或故障排查时把它当成可用模板扩展机制。
+
 ---
+
+### 小白助手：工作区 HTML 预览
+
+`await st.workspacePreview.click(path, selector)` 按 `local/` 路径打开工作区单文件 HTML 的预览，点击唯一匹配的控件。沿用 JS 执行权限；返回 `{ok:true}` 表示已派发点击。用 InspectPage 的 screenshot 动作查看点开后的画面。

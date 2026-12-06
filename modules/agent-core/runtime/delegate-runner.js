@@ -295,7 +295,7 @@ export function createDelegateRunner(deps = {}) {
                     }
                 }
                 pendingFinalAnswerReminderText = '';
-                previousRequestSignature = requestSignature;
+                previousRequestSignature = preparedTask.retainSession === false ? '' : requestSignature;
             } catch (error) {
                 if (typeof isAbortError === 'function' && isAbortError(error)) {
                     throw error;
@@ -380,6 +380,8 @@ export function createDelegateRunner(deps = {}) {
                             : {}),
                     });
                 }
+                const stop = deps.toolBatchStop?.(parentRun);
+                if (stop) return { ok: false, status: 'failed', result: '', ...stop, rounds, toolCallCount, toolTrace: toolTrace.slice(-MAX_TOOL_TRACE_ITEMS) };
                 if (adapter?.supportsSessionToolLoop) {
                     pendingToolResponses = toolResponses;
                 }

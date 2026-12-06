@@ -44,6 +44,9 @@ export function toolOutcome(result, toolName = result?.toolName) {
         return { status: 'partial', note: shortText(result.message) };
     }
     if (result.status === 'partial') return { status: 'partial', note: shortText(result.message) };
+    if (toolName === TOOL_NAMES.APPLY_PATCH && result.ok === false && Object.hasOwn(ACTIVITY_COPY.patchFailure, result.error)) {
+        return { status: 'failed', note: ACTIVITY_COPY.patchFailure[result.error] };
+    }
     if (result.ok === false || result.execution?.isError === true) {
         return { status: 'failed', note: shortText(result.message || result.execution?.errorMessage || result.error) };
     }

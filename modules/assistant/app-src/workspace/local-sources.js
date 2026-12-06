@@ -1274,7 +1274,7 @@ export function createLocalSourcesManager(deps) {
         return true;
     }
 
-    function focusWorkspaceTarget(targetPath = '', { reveal = shouldAutoRevealWorkspace() } = {}) {
+    function focusWorkspaceTarget(targetPath = '', { reveal = shouldAutoRevealWorkspace(), viewerMode } = {}) {
         if (targetPath) {
             const selectionOptions = { persist: false, reveal: false };
             const opened = (isLocalRootPath(targetPath) && selectWorkspaceDirectory(LOCAL_SOURCE_PREFIX, selectionOptions))
@@ -1288,6 +1288,7 @@ export function createLocalSourcesManager(deps) {
             ensureWorkspaceSelection();
         }
 
+        if (targetPath && viewerMode) state.viewerMode = viewerMode;
         if (reveal) state.isWorkspaceOpen = true;
         state.workspacePanelMode = 'workspace';
         persistWorkspaceUiStateImmediately();

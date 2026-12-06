@@ -331,7 +331,7 @@ for (const role of ['main', 'delegate']) test(`a ${role} preset without image in
     if (delegate) assert.equal(requestImages(h.requests.at(-1)).length, 1);
 });
 
-for (const delegate of [false, true]) test(`image context forces complete session replay, including deletion (${delegate ? 'delegate' : 'main'})`, async t => {
+for (const delegate of [false, true]) test(`deleting a dispatched image rebuilds the lost session once, then continues without pixels (${delegate ? 'delegate' : 'main'})`, async t => {
     let deleted = false;
     const file = { path: 'local/images/view.png', name: 'view.png', kind: 'image', mimeType: 'image/png', sizeBytes: 4, blobId: 'image-result' };
     const imageSteps = [step(call(TOOL_NAMES.READ_IMAGE, { path: file.path })), step(call(TOOL_NAMES.DELETE, { path: file.path })), { text: '', toolCalls: [] }, done];
@@ -348,12 +348,11 @@ for (const delegate of [false, true]) test(`image context forces complete sessio
     const requests = h.requests.filter(item => item.role === (delegate ? 'delegate-0' : 'main'));
     const images = request => request.messages?.flatMap(message => Array.isArray(message.content) ? message.content : []).filter(part => part.type === 'image_url');
     assert.equal(requests.length, 4);
-    const systemParts = request => request.messages.filter(message => message.role === 'system').length;
-    // The final-answer reminder trails the replay instead of changing the system prefix.
-    assert.equal(systemParts(requests[3]), systemParts(requests[2]));
-    assert.equal(requests[3].messages.at(-1).role, 'user');
     assert.equal(requests[1].toolResponses, undefined); assert.equal(images(requests[1]).length, 1);
     assert.equal(requests[2].toolResponses, undefined); assert.equal(images(requests[2]).length, 0);
+    assert.ok(requests[2].messages.some(m => Array.isArray(m.content) && m.content.some(p => p.text?.includes(file.path))));
+    assert.equal(requests[3].messages, undefined);
+    assert.ok(requests[3].finalAnswerReminderText);
     // Security/storage boundary: model-only image bytes must not enter persisted chat JSON.
     assert.equal(JSON.stringify(h.state.messages).includes('data:image/'), false);
 });

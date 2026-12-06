@@ -134,6 +134,7 @@ export function buildAppMarkup(state) {
                     </aside>
                 </div>
             </main>
+            <div id="xb-page-capture" aria-live="polite"></div>
             ${confirmDialogMarkup()}
             ${backupDialog()}
         </div>

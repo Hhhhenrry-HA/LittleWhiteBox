@@ -1,6 +1,14 @@
-import { getProviderLabel, PROVIDER_OPTIONS } from '../../../agent-core/provider-resolution.js';
+import { getProviderLabel } from '../../../agent-core/provider-resolution.js';
+import { getProviderOptionGroups } from '../../../agent-core/ui/settings-markup.js';
 import { COMPOSER_COPY as C } from './composer-copy.js';
 import { chromeIcon } from './chrome-icons.js';
+
+const providerGroups = getProviderOptionGroups();
+
+function describeProvider(provider) {
+    const group = providerGroups.find(({ options }) => options.some(option => option.value === provider));
+    return [group?.label, getProviderLabel(provider)].filter(Boolean).join(' · ');
+}
 
 export function modelPickerMarkup() {
     return `<div class="xb-assistant-model-picker">
@@ -48,16 +56,15 @@ export function bindModelPicker(root, { read, choose, disabled, saving }) {
         trigger.setAttribute('aria-expanded', 'true');
         if (page === 'home') {
             menu.replaceChildren(...['model', 'provider'].map(field => row(
-                field === 'model' ? data.model || C.model : getProviderLabel(data.provider),
+                field === 'model' ? data.model || C.model : describeProvider(data.provider),
                 field, () => show(field, 'selected'), { summary: C[field], mark: '›' })));
         } else {
             const field = page;
-            const options = field === 'model' ? data.models.map(value => ({ value, label: value })) : PROVIDER_OPTIONS;
-            const back = row(field === 'model' ? C.chooseModel : C.chooseProvider, 'back', () => show('home', field), { summary: '‹' });
+            const back = row(field === 'model' ? C.chooseModel : C.provider, 'back', () => show('home', field), { summary: '‹' });
             back.classList.add('xb-assistant-picker-back');
             const list = doc.createElement('div');
-            list.className = 'xb-assistant-picker-list';
-            for (const option of options) {
+            list.className = field === 'provider' ? 'xb-assistant-picker-list is-provider' : 'xb-assistant-picker-list';
+            function optionRow(option) {
                 const selected = option.value === data[field];
                 const item = row(option.label, selected ? 'selected' : '', () => {
                     choose(field, option.value);
@@ -65,9 +72,23 @@ export function bindModelPicker(root, { read, choose, disabled, saving }) {
                     show('home', field);
                 }, { mark: selected ? '✓' : '' });
                 item.setAttribute('aria-pressed', String(selected));
-                list.append(item);
+                return item;
             }
-            if (!options.length) {
+            if (field === 'provider') {
+                for (const { label, options } of providerGroups) {
+                    const group = doc.createElement('div');
+                    group.className = 'xb-assistant-picker-group';
+                    group.setAttribute('role', 'group');
+                    group.setAttribute('aria-label', label);
+                    const heading = doc.createElement('small');
+                    heading.textContent = label;
+                    heading.setAttribute('aria-hidden', 'true');
+                    group.append(heading, ...options.map(optionRow));
+                    list.append(group);
+                }
+            } else if (data.models.length) {
+                list.append(...data.models.map(value => optionRow({ value, label: value })));
+            } else {
                 const empty = doc.createElement('small');
                 empty.textContent = C.noModels;
                 list.append(empty);
@@ -80,7 +101,7 @@ export function bindModelPicker(root, { read, choose, disabled, saving }) {
     function refresh() {
         const data = read();
         trigger.firstElementChild.textContent = data.model || C.model;
-        trigger.title = `${C.modelPicker} · ${getProviderLabel(data.provider)}`;
+        trigger.title = `${C.modelPicker} · ${describeProvider(data.provider)}`;
         trigger.disabled = disabled();
         if (trigger.disabled) close();
         else if (page && ['presetName', 'models', 'model', 'provider'].some(key => last[key] !== data[key])) show(page);

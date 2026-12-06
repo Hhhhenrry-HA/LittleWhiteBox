@@ -1,13 +1,14 @@
+import { CONNECTION_METHOD_LABEL } from '../../../agent-core/ui/settings-markup.js';
+
 export const COMPOSER_COPY = Object.freeze({
     attach: '添加附件',
     send: '发送',
     stop: '终止',
     actions: '操作',
-    modelPicker: '切换模型或协议',
+    modelPicker: `切换模型或${CONNECTION_METHOD_LABEL}`,
     model: '模型',
-    provider: '协议',
+    provider: CONNECTION_METHOD_LABEL,
     chooseModel: '选择模型',
-    chooseProvider: '选择协议',
     noModels: '请先在 API 设置中拉取模型并保存预设。',
     loadCard: '载入当前角色卡',
     compact: '压缩聊天记录',

@@ -54,7 +54,7 @@ export function createHostToolRequestController(deps) {
             source: isWorkspaceMutationTool(name) ? WORKSPACE_SOURCES.TOOL : WORKSPACE_SOURCES.HYDRATE,
             baseVersion: Number(state.runtime?.workspace?.version) || 0,
             preconditions: isWorkspaceMutationTool(name)
-                ? buildWorkspacePreconditions(name, args, run ? run.workspaceBaseline : state.localSources)
+                ? buildWorkspacePreconditions(name, args, run ? run.workspaceBaseline : state.localSources, run?.workspaceReadLines)
                 : undefined,
             path: typeof args?.path === 'string'
                 ? args.path
@@ -119,7 +119,10 @@ export function createHostToolRequestController(deps) {
                 pendingToolCalls.delete(requestId);
                 cleanup();
                 try {
-                    if (run && observations.length) run.workspaceBaseline = applyWorkspaceObservations(run.workspaceBaseline, observations);
+                    if (run && observations.length) {
+                        run.workspaceReadLines ??= new Map();
+                        run.workspaceBaseline = applyWorkspaceObservations(run.workspaceBaseline, observations, run.workspaceReadLines);
+                    }
                     options.onWorkspaceObserved?.(observations);
                     if (conflictSnapshot) options.onWorkspaceConflict?.(conflictSnapshot);
                     resolve(value);

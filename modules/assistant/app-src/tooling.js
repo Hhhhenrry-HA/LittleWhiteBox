@@ -10,8 +10,9 @@ import { drawTools, DRAW_IMAGE, DRAW_PRESETS, SAVE_DRAW_IMAGES, DRAW_COPY } from
 import { READ_IMAGE, READ_IMAGE_TOOL, IMAGE_COPY, imageResultFiles } from '../shared/image-tools.js';
 import { COPY as CARD_COPY } from '../../card-workspace/copy.js';
 import { LOOKUP_SCOPES, LOOKUP_SCOPE_PROJECT, LOOKUP_SCOPE_LOCAL } from '../shared/lookup-scope.js';
-import { INSPECT_PAGE_TOOL } from '../../live-page-inspection/tool-contract.ts';
+import { INSPECT_PAGE, getInspectPageTool } from '../../live-page-inspection/tool-contract.ts';
 import { COPY as INSPECTION_COPY } from '../../live-page-inspection/contract.ts';
+import { PAGE_VIEW_COPY } from '../../live-page-inspection/page-view-copy.js';
 import { READ_LOGS_TOOL, LOG_TOOL_COPY } from '../../debug-panel/log-tool-contract.js';
 
 function lookupScopeParameter(pathParameter = 'path') {
@@ -27,7 +28,7 @@ function lookupScopeParameter(pathParameter = 'path') {
 // ============================================================
 export const TOOL_NAMES = {
     READ_LOGS: READ_LOGS_TOOL.function.name,
-    INSPECT_PAGE: INSPECT_PAGE_TOOL.function.name,
+    INSPECT_PAGE,
     CARD_FILES: CARD_TOOL.function.name,
     CARD_ASSETS: CARD_ASSETS_TOOL.function.name,
     DRAW_IMAGE, DRAW_PRESETS, SAVE_DRAW_IMAGES, READ_IMAGE,
@@ -64,12 +65,11 @@ export const TOOL_NAMES = {
 // Image tools depend on whether the run's model preset accepts image input.
 const IMAGE_TOOLS_SLOT = Symbol('imageTools');
 function imageToolDefinitions(imageInput) {
-    return [...(imageInput ? [READ_IMAGE_TOOL] : []), ...drawTools({ imageInput })];
+    return [getInspectPageTool(imageInput), ...(imageInput ? [READ_IMAGE_TOOL] : []), ...drawTools({ imageInput })];
 }
 
 const BASE_TOOL_DEFINITIONS = [
     withPagedToolResult(READ_LOGS_TOOL),
-    INSPECT_PAGE_TOOL,
     CARD_TOOL,
     CARD_ASSETS_TOOL,
     IMAGE_TOOLS_SLOT,
@@ -197,8 +197,8 @@ const BASE_TOOL_DEFINITIONS = [
             description: [
                 'Apply a batch of changes to workspace text files. A batch can edit, create, delete and move multiple files. If any operation fails, none of the changes are saved.',
                 'Use line numbers from Read. If a previous edit makes the target line number uncertain, use Read on the target area before editing it by line number.',
-                'Group all edits to a file in one entry. Line edits in that entry refer to the same pre-edit content; the tool handles shifts. Use either line positions or oldString for that file.',
-                'Returns ok and phase (applied, unchanged or failed). Successful results list changes, with numbered previews for line edits; failed results report the issue or conflicting paths.',
+                'Group edits to a file in one entry and locate them against its pre-edit content. Use either line positions or oldString for that file.',
+                'Returns ok and phase (applied, unchanged or failed). On failure, issue identifies the file and edit; expected shows the searched text and candidates show numbered current excerpts when available. Use a verified candidate to correct the edit. Conflicting edits identify both indices.',
             ].join('\n'),
             parameters: {
                 type: 'object',
@@ -221,7 +221,7 @@ const BASE_TOOL_DEFINITIONS = [
                                             startLine: { type: 'integer', minimum: 1, description: 'First line to replace, inclusive.' },
                                             endLine: { type: 'integer', minimum: 1, description: 'Last line to replace, inclusive.' },
                                             insertAtLine: { type: 'integer', minimum: 1, description: 'Insert before this line. Use totalLines + 1 to append.' },
-                                            oldString: { type: 'string', minLength: 1, description: 'Copy the text to replace. Include verified adjacent text only when needed to distinguish multiple occurrences.' },
+                                            oldString: { type: 'string', minLength: 1, description: 'The fragment to replace, or consecutive numbered lines copied from Read to target that location. newString contains only file text.' },
                                             newString: { type: 'string', description: 'Replacement or inserted text. Use an empty string to remove the selected lines or fragment.' },
                                         },
                                     },
@@ -741,6 +741,7 @@ export function formatToolResultDisplay(message) {
     if (images.length) return { summary: [[TOOL_NAMES.DRAW_IMAGE, TOOL_NAMES.SAVE_DRAW_IMAGES].includes(message.toolName) ? DRAW_COPY.saved(images.length) : IMAGE_COPY.result(images.length), parsed.ok === false ? parsed.message || parsed.error : ''].filter(Boolean).join(' · '), details: images.map(file => `[${file.name}](<${file.path}>)`).join('\n') };
 
     if (message.toolName === TOOL_NAMES.INSPECT_PAGE) {
+        if (parsed.screenshot) return { summary: PAGE_VIEW_COPY.captured, details: parsed.screenshot.label };
         return {
             summary: parsed.ok === false ? parsed.message : [INSPECTION_COPY.result, parsed.next ? INSPECTION_COPY.continued : ''].filter(Boolean).join(' · '),
             details: [parsed.frame ? JSON.stringify(parsed.frame, null, 2) : '', parsed.content || ''].filter(Boolean).join('\n\n'),
@@ -751,13 +752,14 @@ export function formatToolResultDisplay(message) {
 
     if (message.toolName === TOOL_NAMES.APPLY_PATCH && parsed.ok === false) {
         const issue = parsed.issue;
-        const location = [issue?.path, Number.isInteger(issue?.editIndex) ? `第 ${issue.editIndex + 1} 处修改` : ''].filter(Boolean).join(' · ');
+        const location = [issue?.path, ...[issue?.editIndex, issue?.conflictingEditIndex].filter(Number.isInteger).map(ACTIVITY_COPY.patchEdit)].filter(Boolean).join(' · ');
         return {
             summary: parsed.summary || '补丁未提交，没有修改任何文件。',
             details: [
                 location,
-                issue?.message || parsed.message || parsed.error,
+                ACTIVITY_COPY.patchFailure[parsed.error] || issue?.message || parsed.message || parsed.error,
                 issue?.suggestion,
+                ...Array.from(issue?.candidates || [], item => item.content),
                 ...(Array.isArray(parsed.conflictPaths) ? parsed.conflictPaths : []),
             ].filter(Boolean).join('\n'),
         };

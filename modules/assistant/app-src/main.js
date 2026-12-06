@@ -44,6 +44,8 @@ import { bindModelPicker } from './ui/model-picker.js';
 import { resolveAgentPreset } from '../../agent-core/provider-resolution.js';
 import { confirmInDialog } from './ui/confirm-dialog.js';
 import { COMPOSER_COPY } from './ui/composer-copy.js';
+import { PREVIEW_SURFACE, STOP_PAGE_CAPTURE } from '../../live-page-inspection/preview-api.js';
+import { openHtmlPreview, clickHtmlPreview } from './workspace/html-preview.js';
 import { ASSISTANT_NARROW_QUERY, isAssistantMobileDevice, shouldAutoRevealWorkspace } from '../shared/window-layout.js';
 import { isLocalSourceFileModified } from '../shared/local-workspace-kernel.js';
 import { locateFile } from '../../card-workspace/files.js';
@@ -301,6 +303,7 @@ async function saveHistoryEdit(next) {
 }
 
 function clearSession() {
+    post(STOP_PAGE_CAPTURE);
     return sessionStore?.clearSession();
 }
 
@@ -752,6 +755,12 @@ function focusWorkspacePanelTarget(targetPath = '', options = {}) {
     }
     return focusWorkspaceTarget(normalizedPath, options);
 }
+
+const openPreview = path => openHtmlPreview(document, path, focusWorkspacePanelTarget);
+window[PREVIEW_SURFACE] = Object.freeze({
+    open: openPreview,
+    click: async (path, selector) => clickHtmlPreview(await openPreview(path), selector),
+});
 
 function buildSlashApprovalResult(command, approved) {
     if (approved) {
@@ -1875,25 +1884,13 @@ function bindEvents(root) {
         if (files.length) await appendDraftImageFiles(files);
     });
 
-    localFileInput.addEventListener('change', async (event) => {
-        const files = Array.from(event.currentTarget.files || []);
-        if (!files.length) return;
-        try {
-            await appendLocalSourceFiles(files, { mode: 'files' });
-        } finally {
-            event.currentTarget.value = '';
-        }
-    });
-
-    localDirectoryInput.addEventListener('change', async (event) => {
-        const files = Array.from(event.currentTarget.files || []);
-        if (!files.length) return;
-        try {
-            await appendLocalSourceFiles(files, { mode: 'directory' });
-        } finally {
-            event.currentTarget.value = '';
-        }
-    });
+    for (const [picker, mode] of [[localFileInput, 'files'], [localDirectoryInput, 'directory']]) {
+        picker.addEventListener('change', async () => {
+            const files = Array.from(picker.files);
+            picker.value = '';
+            if (files.length) await appendLocalSourceFiles(files, { mode });
+        });
+    }
 
     input.addEventListener('paste', async (event) => {
         if (state.isBusy) return;

@@ -1066,6 +1066,10 @@ export function injectAssistantStyles(rootId) {
             overflow: auto;
             padding: 0 0 16px;
         }
+        [data-workspace-html-preview] { isolation: isolate; min-width: 0; min-height: 0; background: white; }
+        [data-workspace-html-preview] > iframe { display: block; width: 100%; height: 100%; border: 0; }
+        #xb-page-capture:not(:empty) { position: fixed; right: 10px; top: 48px; z-index: 130; max-width: min(26rem, calc(100% - 20px)); display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 10px; border: 1px solid var(--xb-assistant-border); border-radius: 8px; background: var(--xb-assistant-surface); color: var(--xb-assistant-text); font-size: 12px; }
+        #xb-page-capture:empty { display: none; }
         .xb-assistant-workspace-image-preview {
             display: grid;
             place-items: center;
@@ -2091,7 +2095,19 @@ export function injectAssistantStyles(rootId) {
         .xb-assistant-model-picker small, .xb-assistant-model-picker .xb-assistant-picker-back { color: var(--xb-assistant-text-soft); }
         .xb-assistant-model-picker small { flex: none; }
         .xb-assistant-picker-list { max-height: min(45vh, 320px); overflow-y: auto; overscroll-behavior: contain; }
+        .xb-assistant-picker-list.is-provider { max-height: min(58vh, 420px); }
         .xb-assistant-picker-list > small { display: block; padding: 8px 10px; }
+        .xb-assistant-picker-group + .xb-assistant-picker-group {
+            margin-top: 4px;
+            padding-top: 4px;
+            border-top: 1px solid var(--xb-assistant-border);
+        }
+        .xb-assistant-picker-group > small {
+            display: block;
+            padding: 6px 10px 2px;
+            font-size: 12px;
+            font-weight: 600;
+        }
         .xb-assistant-compose #xb-assistant-send::before {
             content: "";
             position: absolute;

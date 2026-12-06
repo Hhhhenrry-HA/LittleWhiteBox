@@ -2,7 +2,7 @@ import db, { workspaceImageBlobsTable, workspaceTable } from './session-db.js';
 import { reconcileDeletedCardFiles } from '../../card-workspace/deleted-files.js';
 import { normalizeWorkspaceState, normalizeWorkspaceUiState, WORKSPACE_RECORD_ID, workspaceImageReferences } from './workspace-state.js';
 import { findLocalSourceFileByPath, normalizeLocalSources, validateLocalSourcesSnapshot } from './local-workspace-kernel.js';
-import { applyWorkspaceObservations, findWorkspaceConflicts, reconcileEditorWriteRetry, WORKSPACE_CONFLICT } from './workspace-preconditions.js';
+import { applyWorkspaceObservations, findWorkspaceConflicts, reconcileEditorWriteRetry, verifiedPatchPaths, WORKSPACE_CONFLICT } from './workspace-preconditions.js';
 
 export function createWorkspaceRepository(database = db) {
     const table = database.table(workspaceTable.name);
@@ -59,6 +59,9 @@ export function createWorkspaceRepository(database = db) {
             const current = normalizeWorkspaceState(await table.get(WORKSPACE_RECORD_ID));
             if (signal?.aborted) throw new Error('tool_aborted');
             let conflictPaths = findWorkspaceConflicts(name, args, preconditions, current.localSources);
+            const rebasedPaths = name === 'apply_patch' && conflictPaths.length
+                ? verifiedPatchPaths(args, conflictPaths, preconditions, current.localSources) : [];
+            if (rebasedPaths.length) conflictPaths = conflictPaths.filter(path => !rebasedPaths.includes(path));
             let replaySources = null;
             if (conflictPaths.length && name === 'Write' && typeof retryContent === 'string') {
                 const reconciled = reconcileEditorWriteRetry(args.path ?? args.filePath, retryContent, preconditions, current.localSources);
@@ -108,7 +111,7 @@ export function createWorkspaceRepository(database = db) {
             else delete record.deletedCardFiles;
             await table.put(record);
             if (signal?.aborted) throw new Error('tool_aborted');
-            return { result, committed: true, localSources };
+            return { result, committed: true, localSources, rebasedPaths };
         });
     }
 

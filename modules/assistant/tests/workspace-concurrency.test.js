@@ -11,6 +11,7 @@ import { createWorkspaceStore } from '../app-src/workspace/workspace-store.js';
 import { createLocalSourcesToolRuntime } from '../shared/local-sources-tool-runtime.js';
 import { createLocalSourcesManager } from '../app-src/workspace/local-sources.js';
 import { createHostToolRequestController } from '../app-src/runtime/host-tool-requests.js';
+import { createPatchRetryGuard } from '../app-src/runtime/patch-retries.js';
 import { closeAssistantWorkspace } from '../app-src/workspace/workspace-lifecycle.js';
 import { loadWorkspaceHostTools } from './helpers/workspace-host.js';
 import { observeBackgroundTask } from '../../../shared/common/async-errors.js';
@@ -150,6 +151,108 @@ function editorWindow(t, repository, sources = initial, { beforeReceipt, timeout
     const manager = createLocalSourcesManager({ state, createRequestId: () => createIdentifier(), persistWorkspaceUiState: async () => ({ ok: true }), confirm: async () => true, callHostTool: controller.callHostTool,
         render: () => render?.(state), renderWorkspaceOnly: () => render?.(state) });
     return { state, manager, controller, runtime, pending };
+}
+
+test('a stale numbered patch returns the current lines and permits a targeted correction without another Read', async t => {
+    const { ra, rb } = await setup(t);
+    const { state, controller } = editorWindow(t, rb);
+    state.activeRun = { id: 'run', toolRequestIds: new Set(), workspaceBaseline: normalizeLocalSources(initial) };
+    const patch = oldString => controller.callHostTool('apply_patch', { files: [{ path: fileA, edits: [{ oldString, newString: 'A2' }] }] }, { runId: 'run' });
+    await commit(ra, 'Write', { path: fileA, content: 'A1' });
+    const rejection = await patch('1\tA0');
+    assert.equal(rejection.error, 'workspace_conflict');
+    assert.equal(content((await ra.readWorkspace()).localSources), 'A1');
+    assert.equal(rejection.issue.candidates[0].content, '1\tA1');
+    assert.equal((await patch(rejection.issue.candidates[0].content)).ok, true);
+    assert.equal(content((await ra.readWorkspace()).localSources), 'A2');
+});
+
+test('after a concurrent insertion an exact price edit succeeds but a queued old line number cannot replace stock', async t => {
+    const { ra, rb } = await setup(t);
+    const original = 'Header\nOne\nTwo\nThree\nPrice: 10';
+    await commit(ra, 'Write', { path: fileA, content: original });
+    const base = (await ra.readWorkspace()).localSources;
+    const { state, controller } = editorWindow(t, rb, base);
+    state.activeRun = { id: 'run', toolRequestIds: new Set(), workspaceBaseline: base };
+    await commit(ra, 'Write', { path: fileA, content: 'Updated\nOne\nTwo\nThree\nStock: 8\nPrice: 10' }, base);
+    const patch = edit => controller.callHostTool('apply_patch', { files: [{ path: fileA, edits: [edit] }] }, { runId: 'run' });
+    assert.equal((await patch({ oldString: '1\tHeader', newString: 'Title' })).error, 'workspace_conflict');
+    assert.equal((await patch({ oldString: 'Price: 10', newString: 'Price: 20' })).ok, true);
+    assert.equal((await patch({ startLine: 5, endLine: 5, newString: 'Price: 20' })).error, 'workspace_conflict');
+    assert.equal(content((await ra.readWorkspace()).localSources), 'Updated\nOne\nTwo\nThree\nStock: 8\nPrice: 20');
+});
+
+test('a partial Read authorizes its shown price, not a moved price or the stock at its old line', async t => {
+    const { ra, rb } = await setup(t);
+    await commit(ra, 'Write', { path: fileA, content: '清单\n苹果\n价格: 10\n香蕉\n价格: 12' });
+    const base = (await ra.readWorkspace()).localSources;
+    const { state, controller } = editorWindow(t, rb, base);
+    state.activeRun = { id: 'run', toolRequestIds: new Set(), workspaceBaseline: base };
+    const run = { runId: 'run' };
+    const patch = edit => controller.callHostTool('apply_patch', { files: [{ path: fileA, edits: [edit] }] }, run);
+    const current = '清单\n苹果\n库存: 5\n价格: 11\n香蕉\n价格: 10';
+    await commit(ra, 'Write', { path: fileA, content: current }, base);
+    await controller.callHostTool('Read', { scope: 'local', filePath: fileA, limit: 1 }, run);
+    assert.equal((await patch({ startLine: 3, endLine: 3, newString: '价格: 20' })).error, 'workspace_conflict');
+    const wrongTarget = await patch({ oldString: '价格: 10', newString: '价格: 20' });
+    assert.equal(wrongTarget.error, 'workspace_conflict');
+    assert.match(wrongTarget.issue.candidates[0].content, /价格: 11/);
+    await controller.callHostTool('Read', { scope: 'local', filePath: fileA, offset: 6, limit: 1 }, run);
+    assert.equal((await patch({ oldString: '价格: 10', newString: '价格: 20' })).error, 'workspace_conflict');
+    assert.equal(content((await ra.readWorkspace()).localSources), current);
+    await controller.callHostTool('Read', { scope: 'local', filePath: fileA, offset: 4, limit: 1 }, run);
+    assert.equal((await patch({ startLine: 4, endLine: 4, newString: '价格: 20' })).ok, true);
+    assert.equal((await patch({ startLine: 2, endLine: 2, newString: '红苹果' })).ok, true);
+    assert.equal(content((await ra.readWorkspace()).localSources), current.replace('价格: 11', '价格: 20').replace('苹果', '红苹果'));
+});
+
+test('a whole-file rewrite can follow a complete paginated Read of the changed file', async t => {
+    const { ra, rb } = await setup(t);
+    const { state, controller } = editorWindow(t, rb);
+    state.activeRun = { id: 'run', toolRequestIds: new Set(), workspaceBaseline: initial };
+    const run = { runId: 'run' };
+    await commit(ra, 'Write', { path: fileA, content: '苹果\n香蕉' });
+    const read = offset => controller.callHostTool('Read', { scope: 'local', filePath: fileA, offset, limit: 1 }, run);
+    const rewrite = () => controller.callHostTool('Write', { filePath: fileA, content: '已整理' }, run);
+    await read(1);
+    assert.equal((await rewrite()).error, 'workspace_conflict');
+    await read(2);
+    assert.equal((await rewrite()).ok, true);
+    assert.equal(content((await ra.readWorkspace()).localSources), '已整理');
+});
+
+for (const edit of [{ oldString: 'A1', newString: 'fixed' }, { startLine: 1, endLine: 1, newString: 'fixed' }]) {
+    test('a blind conflict cannot authorize an overwrite; the retry stop tracks the actual file: ' + Object.keys(edit)[0], async t => {
+        const { ra, rb } = await setup(t);
+        const { state, controller } = editorWindow(t, rb);
+        const run = state.activeRun = { id: 'run', toolRequestIds: new Set(), workspaceBaseline: normalizeLocalSources(initial) };
+        const guard = createPatchRetryGuard(), args = { files: [{ path: fileA, edits: [edit] }] };
+        const attempt = async () => {
+            let snapshot;
+            const result = await controller.callHostTool('apply_patch', args, { runId: run.id,
+                onWorkspaceConflict: current => { guard.checkConflict(current); snapshot = current; } });
+            guard.observe(args, result, run.workspaceBaseline, snapshot);
+            return [result, guard.stoppedPath(run.workspaceBaseline)];
+        };
+        const external = async (path, value) => commit(ra, 'Write', { path, content: value }, (await ra.readWorkspace()).localSources);
+        await external(fileA, 'private A2');
+        let [result, stop] = await attempt();
+        assert.equal(result.phase, 'failed');
+        assert.equal(result.issue.path, fileA);
+        assert.doesNotMatch(JSON.stringify(result), /B0/);
+        if (edit.startLine) assert.match(result.issue.candidates[0].content, /private A2/);
+        assert.equal(stop, '');
+        await external(fileB, 'other private file');
+        assert.equal((await attempt())[1], fileA);
+        assert.equal(content(run.workspaceBaseline), 'A0');
+        await external(fileA, 'A1');
+        assert.equal((await attempt())[1], '');
+        assert.equal(content((await ra.readWorkspace()).localSources), 'A1');
+        await controller.callHostTool('Read', { scope: 'local', filePath: fileA }, { runId: run.id });
+        assert.equal((await attempt())[0].ok, true);
+        assert.equal(content((await ra.readWorkspace()).localSources), 'fixed');
+        assert.equal(content(run.workspaceBaseline, fileB), 'B0');
+    });
 }
 
 test('editor conflict retains latest typing across navigation and repeats conflict after a third edit', async t => {
