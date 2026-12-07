@@ -1,8 +1,8 @@
 {
-  "buildId": "2bc10971e487b03bf185",
+  "buildId": "0d447ffba038ed0588b9",
   "entries": {
     "apps/assistant": {
-      "file": "apps/assistant-Cy5yKDJv.js",
+      "file": "apps/assistant-oLetA1xe.js",
       "css": []
     },
     "apps/debug-panel": {
@@ -66,7 +66,7 @@
       "css": []
     },
     "runtime/assistant-jsapi": {
-      "file": "runtime/assistant-jsapi-DOXs4T5e.js",
+      "file": "runtime/assistant-jsapi-DdS2qBK8.js",
       "css": []
     },
     "runtime/call-generate": {
@@ -98,7 +98,7 @@
     }
   },
   "resources": {
-    "apps/assistant-Cy5yKDJv.js": {
+    "apps/assistant-oLetA1xe.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/build-assets-CzCSC94G.js",
@@ -119,12 +119,12 @@
         "shared/text-file-types-BV4VPmS3.js",
         "shared/copy-BPxCEAc-.js",
         "shared/settings-markup-DpXVmFY5.js",
-        "shared/host-tool-error-C40Iix65.js",
+        "shared/host-tool-error-ClnbxvpB.js",
         "shared/contract-CxjweXRr.js",
         "shared/message-markdown-BtMeLxZ9.js",
         "shared/recovery-1UGT-kX7.js",
         "shared/copy-CDEBWWDP.js",
-        "shared/jsapi-runtime-BVYKfbnw.js",
+        "shared/jsapi-runtime-Bo6TjGbz.js",
         "shared/message-windowing-DZr0ZkJ4.js"
       ],
       "dynamicImports": [
@@ -361,7 +361,7 @@
         "shared/planning-BwsvP5Xo.js",
         "shared/tts-voices-CikwJyZf.js",
         "shared/message-toolbar-DqDV3oLB.js",
-        "shared/host-tool-error-C40Iix65.js",
+        "shared/host-tool-error-ClnbxvpB.js",
         "shared/public-api-ByzkpzSE.js",
         "shared/docs-url-IvGWwRmu.js"
       ],
@@ -372,7 +372,7 @@
         "runtime/agent-core-BP-KcWvB.js",
         "shared/provider-floating-panel-Cyqndscb.js",
         "shared/settings-ui-CvRfvDA2.js",
-        "shared/jsapi-runtime-BVYKfbnw.js",
+        "shared/jsapi-runtime-Bo6TjGbz.js",
         "shared/log-tool-BdeNpkFu.js",
         "shared/service-DKATkWOS.js",
         "shared/service-BGjBeJwS.js",
@@ -401,9 +401,9 @@
       "dynamicImports": [],
       "css": []
     },
-    "runtime/assistant-jsapi-DOXs4T5e.js": {
+    "runtime/assistant-jsapi-DdS2qBK8.js": {
       "imports": [
-        "shared/jsapi-runtime-BVYKfbnw.js"
+        "shared/jsapi-runtime-Bo6TjGbz.js"
       ],
       "dynamicImports": [],
       "css": []
@@ -1383,7 +1383,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/host-tool-error-C40Iix65.js": {
+    "shared/host-tool-error-ClnbxvpB.js": {
       "imports": [
         "shared/plan-contract-RT3-YoMn.js",
         "shared/provider-resolution-C4iAYOxC.js",
@@ -1455,7 +1455,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/jsapi-runtime-BVYKfbnw.js": {
+    "shared/jsapi-runtime-Bo6TjGbz.js": {
       "imports": [
         "shared/script-execution-DCv-ZX1d.js"
       ],

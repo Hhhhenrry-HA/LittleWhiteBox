@@ -1700,7 +1700,15 @@ export function injectAssistantStyles(rootId) {
             text-align: left;
             cursor: pointer;
         }
-        .xb-assistant-process-toggle::before { content: '›'; font-size: 18px; }
+        .xb-assistant-process-toggle::before {
+            content: '';
+            flex: none;
+            width: .625em;
+            height: .625em;
+            background: currentColor;
+            clip-path: polygon(29% 0, 82% 50%, 29% 100%, 18% 90%, 60% 50%, 18% 10%);
+            translate: 0 .125em;
+        }
         .xb-assistant-process-toggle[aria-expanded="true"]::before { transform: rotate(90deg); }
         .xb-assistant-process-toggle:focus-visible { outline: 2px solid var(--xb-assistant-accent); outline-offset: 3px; }
         .xb-assistant-process-toggle[hidden], .xb-assistant-process-body[hidden],

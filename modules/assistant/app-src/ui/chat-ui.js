@@ -210,11 +210,8 @@ export function createChatUi(deps) {
             command.textContent = [
                 `请求性质：${formatJsApiRequestKind(approvalRequest.requestKind)}`,
                 approvalRequest.purpose ? `目的：${approvalRequest.purpose}` : '',
-                Array.isArray(approvalRequest.apiPaths) && approvalRequest.apiPaths.length ? `使用 API：${approvalRequest.apiPaths.join(', ')}` : '',
-                Array.isArray(approvalRequest.calledApis) && approvalRequest.calledApis.length ? `实际调用：${approvalRequest.calledApis.join(', ')}` : '',
+                Array.isArray(approvalRequest.calledApis) && approvalRequest.calledApis.length ? ACTIVITY_COPY.callsInCode(approvalRequest.calledApis) : '',
                 semanticEntries.length ? `判定依据：${semanticEntries.join(', ')}` : '',
-                approvalRequest.safety ? `安全说明：${approvalRequest.safety}` : '',
-                approvalRequest.expectedOutput ? `预期输出：${approvalRequest.expectedOutput}` : '',
                 approvalRequest.code ? `代码：\n${approvalRequest.code}` : '',
             ].filter(Boolean).join('\n\n');
         } else {

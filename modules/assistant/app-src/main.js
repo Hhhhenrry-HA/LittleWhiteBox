@@ -81,7 +81,7 @@ import {
 } from './workspace/local-workspace-ui.js';
 import { injectAssistantStyles } from './styles.js';
 import {
-    DELEGATE_SYSTEM_PROMPT,
+    buildSystemPrompt,
     HISTORY_SUMMARY_PREFIX,
     SYSTEM_PROMPT,
     buildImageInputPrompt,
@@ -1157,7 +1157,7 @@ function getInjectedSystemPrompt({ role = 'main', imageInput = isRuntimeImageEna
     const identityContent = String(state.runtime?.identityContent || '').trim();
     const skillsPromptSummary = String(state.runtime?.skillsPromptSummary || '').trim();
     const permissionPrompt = buildPermissionModePrompt(state.permissionMode);
-    const sections = [role === 'delegate' ? DELEGATE_SYSTEM_PROMPT : SYSTEM_PROMPT, buildImageInputPrompt(imageInput)];
+    const sections = [buildSystemPrompt(role, state.runtime || {}), buildImageInputPrompt(imageInput)];
     if (permissionPrompt) {
         sections.push(permissionPrompt);
     }

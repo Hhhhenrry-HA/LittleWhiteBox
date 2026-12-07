@@ -572,7 +572,6 @@ export function createAssistantRuntime(deps) {
                     const manifest = await loadJsApiManifest();
                     jsApiAnalysis = analyzeJavaScriptApiRequest({
                         code: parsedArguments.code,
-                        apiPaths: Array.isArray(parsedArguments.apiPaths) ? parsedArguments.apiPaths : [],
                         manifest,
                     });
                 } catch (error) {

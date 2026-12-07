@@ -138,8 +138,16 @@ function buildPublicEntries() {
 // scanned sources, so rebuilding without source changes must produce no diff.
 const manifest = {
     version: 2,
+    referenceVersion: referenceVersion(),
     files: [...buildPluginEntries(), ...buildPublicEntries()],
 };
+
+function referenceVersion() {
+    const reference = fs.readFileSync(path.join(pluginRoot, 'modules/assistant/references/stscript-reference.md'), 'utf8');
+    const version = /^---\r?\nsillytavern: (\d+\.\d+\.\d+)\r?\n---(?:\r?\n|$)/.exec(reference)?.[1];
+    if (!version) throw new Error('Missing SillyTavern reference version in STscript front matter.');
+    return version;
+}
 
 fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 fs.writeFileSync(outputPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');

@@ -302,12 +302,11 @@ function buildRuntimeConfig() {
 }
 
 async function buildAssistantRuntimePayload(signal) {
-    let fileCount = 0;
+    let fileIndex;
     try {
-        const manifest = await loadManifest(signal);
-        fileCount = Array.isArray(manifest.files) ? manifest.files.length : 0;
-    } catch {
-        fileCount = 0;
+        fileIndex = await loadManifest(signal);
+    } catch (error) {
+        console.warn('[Assistant] Failed to load the reference index:', error);
     }
 
     let identityContent = DEFAULT_IDENTITY_CONTENT;
@@ -328,7 +327,9 @@ async function buildAssistantRuntimePayload(signal) {
     return {
         moduleId: MODULE_ID,
         extensionPath: extensionFolderPath,
-        indexedFileCount: fileCount,
+        indexedFileCount: fileIndex?.files?.length || 0,
+        hostVersion: scriptModule.CLIENT_VERSION?.split(':')[1],
+        referenceVersion: fileIndex?.referenceVersion,
         identityContent,
         workspace: {
             kernelVersion: WORKSPACE_KERNEL_VERSION,
@@ -491,24 +492,13 @@ function cloneDocumentedValue(sourceValue, treeNode) {
         return sourceValue;
     }
 
-    const target = Object.create(null);
-    treeNode.children.forEach((childNode, key) => {
-        if (sourceValue == null || !(key in sourceValue)) return;
-        const clonedChild = cloneDocumentedValue(sourceValue[key], childNode);
-        target[key] = clonedChild;
-    });
-    return Object.freeze(target);
+    return cloneDocumentedNamespace(sourceValue, treeNode);
 }
 
-function cloneDocumentedNamespace(sourceNamespace, tree, wrappers = {}) {
+function cloneDocumentedNamespace(sourceNamespace, tree) {
     const target = Object.create(null);
     tree.children.forEach((childNode, key) => {
         if (sourceNamespace == null || !(key in sourceNamespace)) return;
-        const pathKey = key;
-        if (pathKey in wrappers) {
-            target[key] = wrappers[pathKey];
-            return;
-        }
         const clonedChild = cloneDocumentedValue(sourceNamespace[key], childNode);
         target[key] = clonedChild;
     });
@@ -520,7 +510,7 @@ function buildDocumentedJsApiContext(rawContext, manifest = {}) {
     return cloneDocumentedNamespace(rawContext, ctxTree);
 }
 
-function buildDocumentedJsApiNamespace(manifest = {}, documentedContext, signal) {
+function buildDocumentedJsApiNamespace(manifest = {}, signal) {
     let workspace;
     const slashRuntimeNamespace = {
         ...slashCommandsModule,
@@ -545,9 +535,6 @@ function buildDocumentedJsApiNamespace(manifest = {}, documentedContext, signal)
         extensions: cloneDocumentedNamespace(
             extensionsModule,
             createAllowedPathTree(Array.isArray(manifest.allowedPaths) ? manifest.allowedPaths : [], 'st.extensions.'),
-            {
-                getContext: () => documentedContext,
-            },
         ),
         slash: cloneDocumentedNamespace(
             slashRuntimeNamespace,
@@ -3054,9 +3041,6 @@ async function runJavaScriptApi(args = {}, options = {}) {
 
     const code = String(args.code || '').trim();
     const purpose = String(args.purpose || '').trim();
-    const safety = String(args.safety || '').trim();
-    const expectedOutput = String(args.expectedOutput || '').trim();
-    const apiPaths = Array.isArray(args.apiPaths) ? args.apiPaths : [];
 
     try {
         const [manifest, runtimeModule] = await Promise.all([
@@ -3067,13 +3051,10 @@ async function runJavaScriptApi(args = {}, options = {}) {
 
         const rawContext = getContext();
         const documentedContext = buildDocumentedJsApiContext(rawContext, manifest);
-        const st = buildDocumentedJsApiNamespace(manifest, documentedContext, options.signal);
+        const st = buildDocumentedJsApiNamespace(manifest, options.signal);
         const result = await runtimeModule.runJavaScriptApi({
             code,
             purpose,
-            apiPaths,
-            safety,
-            expectedOutput,
             manifest,
             ctx: documentedContext,
             st,
@@ -3110,9 +3091,6 @@ async function runJavaScriptApi(args = {}, options = {}) {
             requestKind: 'unknown',
             usedApis: [],
             calledApis: [],
-            note: [code, purpose, expectedOutput].every(Boolean)
-                ? ''
-                : '必须提供 code、purpose、expectedOutput。',
         });
     }
 }
