@@ -1511,7 +1511,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/ui/settings-markup.js",
       "relativePath": "modules/agent-core/ui/settings-markup.js",
       "extension": ".js",
-      "sizeBytes": 19486
+      "sizeBytes": 19470
     },
     {
       "source": "littlewhitebox",
@@ -1714,7 +1714,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/prompts/summary-prompt.js",
       "relativePath": "modules/assistant/app-src/prompts/summary-prompt.js",
       "extension": ".js",
-      "sizeBytes": 3152
+      "sizeBytes": 3421
     },
     {
       "source": "littlewhitebox",
@@ -1980,7 +1980,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/composer-copy.js",
       "relativePath": "modules/assistant/app-src/ui/composer-copy.js",
       "extension": ".js",
-      "sizeBytes": 1103
+      "sizeBytes": 1088
     },
     {
       "source": "littlewhitebox",

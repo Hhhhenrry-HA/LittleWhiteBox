@@ -14,7 +14,7 @@ function escapeHtml(text = '') {
 }
 
 export const MANUAL_MODEL_LABEL = '手动填写';
-export const CONNECTION_METHOD_LABEL = '连接方式';
+export const API_PROTOCOL_LABEL = '协议';
 
 export function getProviderOptionGroups(directLabel = '前端直连') {
     return [
@@ -48,7 +48,7 @@ function buildProviderMarkup(scope, directLabel) {
         options.map(item => `<option value="${escapeHtml(item.value)}">${escapeHtml(item.label)}</option>`).join('')
     }</optgroup>`).join('');
     return `<label>
-        <span>${CONNECTION_METHOD_LABEL}</span>
+        <span>${API_PROTOCOL_LABEL}</span>
         <select id="${id}">${providerOptionsMarkup}</select>
     </label>`;
 }
