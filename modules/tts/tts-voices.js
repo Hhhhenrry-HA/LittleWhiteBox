@@ -1,3 +1,6 @@
+import { SEED3_MODEL } from './seed3.js';
+import { SEED3_VOICE_ROWS } from './seed3-voice-catalog.js';
+
 // 火山引擎公共音色目录。企业专属的 _tob 音色不在这里注册。
 export const TTS2_VOICE_INFO = [
   { "value": "zh_female_vv_uranus_bigtts", "name": "Vivi 2.0", "scene": "通用场景" },
@@ -223,21 +226,45 @@ const TTS1_VOICE_INFO = [
   { "value": "en_female_skye_emo_v2_mars_bigtts", "name": "Serena", "scene": "多语种" }
 ];
 
-export const VOICE_DATA = [...TTS2_VOICE_INFO, ...TTS1_VOICE_INFO];
+const seed3Voices = SEED3_VOICE_ROWS.map(([value, name, gender, nativeLanguage, accent, scene]) =>
+  ({ value, name, gender, nativeLanguage, accent, scene, resourceId: SEED3_MODEL }));
+export const VOICE_DATA = [...seed3Voices, ...TTS2_VOICE_INFO, ...TTS1_VOICE_INFO];
 
 const TTS2_VOICE_IDS = new Set(TTS2_VOICE_INFO.map(item => item.value.toLowerCase()));
+const SEED3_VOICE_IDS = new Set(seed3Voices.map(item => item.value.toLowerCase()));
 
 export function isTts2Voice(value) {
   return TTS2_VOICE_IDS.has(String(value || '').trim().toLowerCase());
 }
 
 export function inferResourceIdBySpeaker(value, explicitResourceId = null) {
+  const speaker = String(value || '').trim().toLowerCase();
+  if (SEED3_VOICE_IDS.has(speaker)) return SEED3_MODEL;
   if (explicitResourceId) return explicitResourceId;
 
-  const speaker = String(value || '').trim().toLowerCase();
   if (speaker.startsWith('icl_') || speaker.startsWith('s_')) return 'seed-icl-2.0';
   if (isTts2Voice(speaker) || speaker.includes('_uranus_') || speaker.includes('_saturn_')) {
     return 'seed-tts-2.0';
   }
   return 'seed-tts-1.0';
+}
+
+export function hasVoiceCredentials(volc, resourceId) {
+  return resourceId === SEED3_MODEL ? Boolean(volc?.seed3ApiKey) : Boolean(volc?.appId && volc?.accessKey);
+}
+
+export function voiceVersion(resourceId) {
+  if (resourceId === SEED3_MODEL) return '3.0';
+  if (resourceId === 'seed-tts-2.0' || resourceId === 'seed-icl-2.0') return '2.0';
+  return '1.0';
+}
+
+export const SEED3_CLONE_FEE_NOTICE = '后付费复刻音色首次合成会收取槽位费。';
+
+export function isSeed3CloneVoice(speaker, resourceId) {
+  return resourceId === SEED3_MODEL && !SEED3_VOICE_IDS.has(String(speaker).trim().toLowerCase());
+}
+
+export function missingVoiceCredentials(resourceId) {
+  return resourceId === SEED3_MODEL ? '请先保存豆包语音 3.0 API Key' : '请先保存豆包语音 1.0 / 2.0 的 AppID 和 Access Token';
 }

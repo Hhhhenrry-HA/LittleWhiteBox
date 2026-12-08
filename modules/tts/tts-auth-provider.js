@@ -5,10 +5,11 @@
  */
 
 import { synthesizeV3, synthesizeV3Stream } from './tts-api.js';
+import { SEED3_MODEL, synthesizeSeed3 } from './seed3.js';
 import { normalizeEmotion } from './tts-text.js';
 import { inferResourceIdBySpeaker } from './tts-voices.js';
 import { getRequestHeaders } from "../../../../../../script.js";
-import { buildSynthesizeParams, speedToSpeechRate } from './tts-request.js';
+import { buildSynthesizeParams, describeTtsError, speedToSpeechRate } from './tts-request.js';
 
 // ============ 工具函数（内部） ============
 
@@ -26,7 +27,7 @@ function supportsStreaming() {
 
 function resolveContextTexts(context, resourceId) {
     const text = String(context || '').trim();
-    if (!text || resourceId !== 'seed-tts-2.0') return [];
+    if (!text || (resourceId !== 'seed-tts-2.0' && resourceId !== SEED3_MODEL)) return [];
     return [text];
 }
 
@@ -36,8 +37,11 @@ export function speedToV3SpeechRate(speed) {
     return speedToSpeechRate(speed);
 }
 
-export function buildV3Headers(resourceId, config) {
+function buildAuthHeaders(resourceId, config) {
     const stHeaders = getRequestHeaders() || {};
+    if (resourceId === SEED3_MODEL) {
+        return { ...stHeaders, 'Content-Type': 'application/json', 'X-Api-Key': config.volc.seed3ApiKey };
+    }
     const headers = {
         ...stHeaders,
         'Content-Type': 'application/json',
@@ -51,7 +55,11 @@ export function buildV3Headers(resourceId, config) {
     return headers;
 }
 
-// ============ 参数构建 ============
+export function synthesizeAuth(params, config, streamOptions) {
+    const headers = buildAuthHeaders(params.resourceId, config);
+    if (params.resourceId === SEED3_MODEL) return synthesizeSeed3(params, headers, streamOptions);
+    return streamOptions ? synthesizeV3Stream(params, headers, streamOptions) : synthesizeV3(params, headers);
+}
 
 // ============ 单段播放（导出供混合模式使用） ============
 
@@ -61,18 +69,12 @@ export async function speakSegmentAuth(messageId, segment, segmentIndex, batchId
         config, 
         player, 
         tryLoadLocalCache, 
-        updateState 
+        updateState,
+        signal,
     } = ctx;
     
     const speaker = segment.resolvedSpeaker;
-    const resourceId = segment.resolvedResourceId || inferResourceIdBySpeaker(speaker);
-    const params = buildSynthesizeParams({ text: segment.text, speaker, resourceId }, config);
-    const emotion = normalizeEmotion(segment.emotion);
-    const contextTexts = resolveContextTexts(segment.context, resourceId);
-
-    if (emotion) params.emotion = emotion;
-    if (contextTexts.length) params.contextTexts = contextTexts;
-
+    const resourceId = inferResourceIdBySpeaker(speaker, segment.resolvedResourceId);
     // 首段初始化状态
     if (isFirst) {
         updateState({
@@ -88,43 +90,48 @@ export async function speakSegmentAuth(messageId, segment, segmentIndex, batchId
 
     updateState({ currentSegment: segmentIndex + 1 });
 
-    // 尝试缓存
-    const cacheHit = await tryLoadLocalCache(params);
-    if (cacheHit?.entry?.blob) {
-        updateState({ 
-            cached: true, 
-            status: 'cached', 
-            audioBlob: cacheHit.entry.blob, 
-            cacheKey: cacheHit.key 
-        });
-        player.enqueue({
-            id: `msg-${messageId}-batch-${batchId}-seg-${segmentIndex}`,
-            messageId,
-            segmentIndex,
-            batchId,
-            audioBlob: cacheHit.entry.blob,
-            text: segment.text,
-        });
-        return;
-    }
-
-    const headers = buildV3Headers(resourceId, config);
-
     try {
+        const params = buildSynthesizeParams({ text: segment.text, speaker, resourceId }, config);
+        const emotion = normalizeEmotion(segment.emotion);
+        const contextTexts = resolveContextTexts(segment.context, resourceId);
+        if (emotion) params.emotion = emotion;
+        if (contextTexts.length) params.contextTexts = contextTexts;
+
+        const cacheHit = await tryLoadLocalCache(params);
+        if (signal?.aborted) return;
+        if (cacheHit?.entry?.blob) {
+            updateState({
+                cached: true,
+                status: 'cached',
+                audioBlob: cacheHit.entry.blob,
+                cacheKey: cacheHit.key,
+            });
+            player.enqueue({
+                id: `msg-${messageId}-batch-${batchId}-seg-${segmentIndex}`,
+                messageId,
+                segmentIndex,
+                batchId,
+                audioBlob: cacheHit.entry.blob,
+                text: segment.text,
+            });
+            return;
+        }
+
         if (supportsStreaming()) {
-            await playWithStreaming(messageId, segment, segmentIndex, batchId, params, headers, ctx);
+            await playWithStreaming(messageId, segment, segmentIndex, batchId, params, ctx);
         } else {
-            await playWithoutStreaming(messageId, segment, segmentIndex, batchId, params, headers, ctx);
+            await playWithoutStreaming(messageId, segment, segmentIndex, batchId, { ...params, signal }, ctx);
         }
     } catch (err) {
-        updateState({ status: 'error', error: err?.message || '请求失败' });
+        if (signal?.aborted) return;
+        updateState({ status: 'error', error: describeTtsError(err) });
     }
 }
 
 // ============ 流式播放 ============
 
-async function playWithStreaming(messageId, segment, segmentIndex, batchId, params, headers, ctx) {
-    const { player, storeLocalCache, buildCacheKey, updateState } = ctx;
+async function playWithStreaming(messageId, segment, segmentIndex, batchId, params, ctx) {
+    const { config, player, storeLocalCache, buildCacheKey, updateState } = ctx;
     const speaker = segment.resolvedSpeaker;
     const resourceId = params.resourceId;
     
@@ -144,7 +151,7 @@ async function playWithStreaming(messageId, segment, segmentIndex, batchId, para
                 abort: () => controller.abort(),
                 start: async (append, end, fail) => {
                     try {
-                        const result = await synthesizeV3Stream(params, headers, {
+                        const result = await synthesizeAuth(params, config, {
                             signal: controller.signal,
                             onChunk: (bytes) => {
                                 chunks.push(bytes);
@@ -194,7 +201,7 @@ async function playWithStreaming(messageId, segment, segmentIndex, batchId, para
         });
     }).catch((err) => {
         if (err?.name === 'AbortError' || /aborted/i.test(err?.message || '')) return;
-        updateState({ status: 'error', error: err?.message || '请求失败' });
+        updateState({ status: 'error', error: describeTtsError(err) });
     });
 
     updateState({ status: 'queued' });
@@ -202,12 +209,13 @@ async function playWithStreaming(messageId, segment, segmentIndex, batchId, para
 
 // ============ 非流式播放 ============
 
-async function playWithoutStreaming(messageId, segment, segmentIndex, batchId, params, headers, ctx) {
-    const { player, storeLocalCache, buildCacheKey, updateState } = ctx;
+async function playWithoutStreaming(messageId, segment, segmentIndex, batchId, params, ctx) {
+    const { config, player, storeLocalCache, buildCacheKey, updateState } = ctx;
     const speaker = segment.resolvedSpeaker;
     const resourceId = params.resourceId;
     
-    const result = await synthesizeV3(params, headers);
+    const result = await synthesizeAuth(params, config);
+    params.signal?.throwIfAborted();
     updateState({ audioBlob: result.audioBlob, usage: result.usage, status: 'queued' });
 
     const cacheKey = buildCacheKey(params);
@@ -221,6 +229,7 @@ async function playWithoutStreaming(messageId, segment, segmentIndex, batchId, p
         usage: result.usage || null,
     });
 
+    params.signal?.throwIfAborted();
     player.enqueue({
         id: `msg-${messageId}-batch-${batchId}-seg-${segmentIndex}`,
         messageId,
@@ -245,6 +254,7 @@ export async function speakMessageAuth(options) {
         buildCacheKey,
         updateState,
         isModuleEnabled,
+        signal,
     } = options;
 
     const ctx = { 
@@ -253,11 +263,12 @@ export async function speakMessageAuth(options) {
         tryLoadLocalCache, 
         storeLocalCache, 
         buildCacheKey, 
-        updateState 
+        updateState,
+        signal,
     };
 
     for (let i = 0; i < segments.length; i++) {
-        if (isModuleEnabled && !isModuleEnabled()) return;
+        if ((isModuleEnabled && !isModuleEnabled()) || signal?.aborted) return;
         await speakSegmentAuth(messageId, segments[i], i, batchId, { 
             isFirst: i === 0, 
             ...ctx 

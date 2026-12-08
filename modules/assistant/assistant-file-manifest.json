@@ -252,7 +252,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/media-api.md",
       "relativePath": "docs/user/media-api.md",
       "extension": ".md",
-      "sizeBytes": 28633
+      "sizeBytes": 29057
     },
     {
       "source": "littlewhitebox",
@@ -322,7 +322,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/tts.md",
       "relativePath": "docs/user/tts.md",
       "extension": ".md",
-      "sizeBytes": 11607
+      "sizeBytes": 11860
     },
     {
       "source": "littlewhitebox",
@@ -12072,6 +12072,20 @@
     },
     {
       "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/seed3-voice-catalog.js",
+      "relativePath": "modules/tts/seed3-voice-catalog.js",
+      "extension": ".js",
+      "sizeBytes": 49420
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/seed3.js",
+      "relativePath": "modules/tts/seed3.js",
+      "extension": ".js",
+      "sizeBytes": 7308
+    },
+    {
+      "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tests/config-save-queue.test.js",
       "relativePath": "modules/tts/tests/config-save-queue.test.js",
       "extension": ".js",
@@ -12082,7 +12096,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tests/public-synthesis.test.js",
       "relativePath": "modules/tts/tests/public-synthesis.test.js",
       "extension": ".js",
-      "sizeBytes": 7046
+      "sizeBytes": 8330
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tests/seed3.test.js",
+      "relativePath": "modules/tts/tests/seed3.test.js",
+      "extension": ".js",
+      "sizeBytes": 7728
     },
     {
       "source": "littlewhitebox",
@@ -12103,7 +12124,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-auth-provider.js",
       "relativePath": "modules/tts/tts-auth-provider.js",
       "extension": ".js",
-      "sizeBytes": 8362
+      "sizeBytes": 9114
     },
     {
       "source": "littlewhitebox",
@@ -12124,7 +12145,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-external.js",
       "relativePath": "modules/tts/tts-external.js",
       "extension": ".js",
-      "sizeBytes": 2909
+      "sizeBytes": 3089
     },
     {
       "source": "littlewhitebox",
@@ -12152,14 +12173,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-overlay.html",
       "relativePath": "modules/tts/tts-overlay.html",
       "extension": ".html",
-      "sizeBytes": 62449
+      "sizeBytes": 63717
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-panel.js",
       "relativePath": "modules/tts/tts-panel.js",
       "extension": ".js",
-      "sizeBytes": 45588
+      "sizeBytes": 46101
     },
     {
       "source": "littlewhitebox",
@@ -12194,14 +12215,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-request.js",
       "relativePath": "modules/tts/tts-request.js",
       "extension": ".js",
-      "sizeBytes": 5958
+      "sizeBytes": 9602
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-settings-page.js",
       "relativePath": "modules/tts/tts-settings-page.js",
       "extension": ".js",
-      "sizeBytes": 38538
+      "sizeBytes": 40600
     },
     {
       "source": "littlewhitebox",
@@ -12215,14 +12236,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-voices.js",
       "relativePath": "modules/tts/tts-voices.js",
       "extension": ".js",
-      "sizeBytes": 21340
+      "sizeBytes": 22603
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts.js",
       "relativePath": "modules/tts/tts.js",
       "extension": ".js",
-      "sizeBytes": 60907
+      "sizeBytes": 63409
     },
     {
       "source": "littlewhitebox",

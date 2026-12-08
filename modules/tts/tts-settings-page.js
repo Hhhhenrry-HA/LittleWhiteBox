@@ -1,5 +1,8 @@
 import { DOMPurify } from '../../../../../../lib.js';
-import { VOICE_DATA, inferResourceIdBySpeaker, isTts2Voice } from './tts-voices.js';
+import { VOICE_DATA, hasVoiceCredentials, inferResourceIdBySpeaker, isSeed3CloneVoice, isTts2Voice,
+    missingVoiceCredentials, SEED3_CLONE_FEE_NOTICE, voiceVersion } from './tts-voices.js';
+import { FREE_DEFAULT_VOICE } from './tts-api.js';
+import { SEED3_MODEL } from './seed3.js';
 import { mountMediaApiHint } from '../../shared/media-api-hint.js';
 document.querySelectorAll('[data-tts-api-hint]').forEach(root => mountMediaApiHint(root, 'tts'));
 // Page entry; the host TTS runtime remains in tts.js.
@@ -13,7 +16,7 @@ const PARENT_ORIGIN = (() => {
 })();
 const post = (type, payload) => parent.postMessage({ type, payload }, PARENT_ORIGIN);
 
-let config = {};
+let config = null;
 let mySpeakers = [];
 let selectedVoiceValue = '';
 let selectedTrialVoiceValue = '';
@@ -92,7 +95,15 @@ function handleSaveResult(success) {
     }
 }
 
-function requestSaveConfig(form, btn = null) {
+function requestSaveConfig(patch, btn = null) {
+    if (!config) return;
+    const volc = patch.volc;
+    const speaker = volc?.defaultSpeaker;
+    if (speaker && speaker !== config.volc?.defaultSpeaker) {
+        const voice = (volc.mySpeakers ?? mySpeakers).find(item => item.value === speaker);
+        if (isSeed3CloneVoice(speaker, inferResourceIdBySpeaker(speaker, voice?.resourceId))
+            && !confirm(`设为默认音色？\n\n${SEED3_CLONE_FEE_NOTICE}`)) return;
+    }
     const requestId = `tts_save_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
     if (pendingSaveRequest?.timer) clearTimeout(pendingSaveRequest.timer);
@@ -108,7 +119,7 @@ function requestSaveConfig(form, btn = null) {
         }, 3000),
     };
 
-    post('xb-tts:save-config', { requestId, patch: form });
+    post('xb-tts:save-config', { requestId, patch });
 }
 
 function setTestStatus(elId, status, text) {
@@ -124,8 +135,14 @@ function getVoiceSource(value) {
     return 'auth';
 }
 
-function isAuthConfigured() {
-    return !!(config?.volc?.appId && config?.volc?.accessKey);
+function voiceResourceId(speaker) {
+    const saved = mySpeakers.find(item => item.value === speaker);
+    return inferResourceIdBySpeaker(speaker, saved?.resourceId);
+}
+
+function voiceSourceBadge(source, speaker) {
+    return source === 'free' ? '<span class="source-badge trial">试用</span>'
+        : `<span class="source-badge auth">${voiceVersion(voiceResourceId(speaker))}</span>`;
 }
 
 function isInMyList(value) {
@@ -195,12 +212,11 @@ function detectGenderByValue(value) {
     return 'other';
 }
 
-function detectModel(value) { return isTts2Voice(value) ? 'tts2' : 'tts1'; }
-
 function detectTags(value, model) {
     const tags = [];
     if (model === 'tts2') tags.push('2.0');
     if (model === 'tts1') tags.push('1.0');
+    if (model === 'tts3') tags.push('3.0');
     if (String(value).includes('emo')) tags.push('多情感');
     return tags;
 }
@@ -209,15 +225,20 @@ function buildAuthVoiceList() {
     authVoiceList = AUTH_VOICE_DATA.map(item => {
         const value = item.value;
         const name = item.name || value;
-        const gender = detectGenderByValue(value);
+        const isSeed3 = item.resourceId === SEED3_MODEL;
+        const gender = isSeed3 ? ({ 女: 'female', 男: 'male' }[item.gender] || 'other') : detectGenderByValue(value);
         const genderLabel = gender === 'female' ? '女' : gender === 'male' ? '男' : '其他';
-        const model = detectModel(value);
+        const model = isSeed3 ? 'tts3' : (isTts2Voice(value) ? 'tts2' : 'tts1');
         const scene = String(item.scene || '').trim();
         const tags = detectTags(value, model);
         if (scene && !tags.includes(scene)) tags.push(scene);
         
         let language;
-        if (model === 'tts2') {
+        if (isSeed3) {
+            language = item.nativeLanguage === '中文' ? 'zh' : item.nativeLanguage === '英语' ? 'en' : 'other';
+            if (item.nativeLanguage) tags.push(item.nativeLanguage);
+            if (item.accent) tags.push(item.accent);
+        } else if (model === 'tts2') {
             language = 'multi';
         } else if (value.startsWith('en_')) {
             language = 'en';
@@ -231,35 +252,22 @@ function buildAuthVoiceList() {
     });
 }
 
-function formatTagLabel(tags) { return tags.length ? ` [${tags.join('/')}]` : ''; }
+function formatTagLabel(tags) { return tags.length ? ` [${escapeHtml(tags.join('/'))}]` : ''; }
 
 // ═══════════════════════════════════════════════════════════════════════════
 // UI 更新
 // ═══════════════════════════════════════════════════════════════════════════
 
 function updateApiStatus() {
-    const configured = isAuthConfigured();
-    const box = $('apiStatusBox');
-    const icon = box.querySelector('.api-status-icon i');
-    const title = box.querySelector('.api-status-title');
-    const desc = box.querySelector('.api-status-desc');
-    const badge = $('badge_auth');
-    
-    if (configured) {
-        box.className = 'api-status-box configured';
-        icon.className = 'fa-solid fa-link';
-        title.textContent = '已配置';
-        desc.textContent = '可使用预设音色库和复刻音色';
-        badge.className = 'header-badge active';
-        $('authVoiceNotice').style.display = 'none';
-    } else {
-        box.className = 'api-status-box not-configured';
-        icon.className = 'fa-solid fa-link-slash';
-        title.textContent = '未配置';
-        desc.textContent = '配置后可使用预设音色库和复刻音色';
-        badge.className = 'header-badge';
-        $('authVoiceNotice').style.display = 'flex';
+    const legacy = hasVoiceCredentials(config.volc);
+    const seed3 = hasVoiceCredentials(config.volc, SEED3_MODEL);
+    for (const [id, configured] of [['legacyCredentialStatus', legacy], ['seed3CredentialStatus', seed3]]) {
+        const status = $(id);
+        status.dataset.configured = String(configured);
+        status.textContent = configured ? '已配置' : '未配置';
     }
+    $('badge_auth').classList.toggle('active', legacy || seed3);
+    $('authVoiceNotice').style.display = legacy || seed3 ? 'none' : 'flex';
 }
 
 function updateCurrentVoiceDisplay() {
@@ -274,9 +282,7 @@ function updateCurrentVoiceDisplay() {
     
     const myVoice = mySpeakers.find(s => s.value === selectedVoiceValue);
     const source = myVoice?.source || getVoiceSource(selectedVoiceValue);
-    const sourceBadge = source === 'free' 
-        ? '<span class="source-badge trial">试用</span>' 
-        : '<span class="source-badge auth">鉴权</span>';
+    const sourceBadge = voiceSourceBadge(source, selectedVoiceValue);
     
     if (myVoice) {
         nameEl.innerHTML = DOMPurify.sanitize(`${escapeHtml(myVoice.name)} ${sourceBadge}`);
@@ -311,16 +317,12 @@ function renderMyVoiceList() {
     listEl.style.display = 'flex';
     emptyEl.style.display = 'none';
     
-    const authOk = isAuthConfigured();
-    
     listEl.innerHTML = DOMPurify.sanitize(mySpeakers.map(s => {
         const isSelected = s.value === selectedVoiceValue;
         const isEditing = s.value === editingVoiceValue;
         const source = s.source || getVoiceSource(s.value);
-        const canPlay = source === 'free' || authOk;
-        const sourceBadge = source === 'free' 
-            ? '<span class="source-badge trial">试用</span>' 
-            : '<span class="source-badge auth">鉴权</span>';
+        const canPlay = source === 'free' || hasVoiceCredentials(config.volc, voiceResourceId(s.value));
+        const sourceBadge = voiceSourceBadge(source, s.value);
         
         return `
         <div class="voice-item${isSelected ? ' selected' : ''}${isEditing ? ' editing' : ''}${!canPlay ? ' disabled' : ''}" 
@@ -354,7 +356,7 @@ function bindMyVoiceEvents(listEl) {
         item.addEventListener('click', e => {
             if (e.target.closest('button') || e.target.closest('input')) return;
             if (item.classList.contains('disabled')) {
-                post('xb-tts:toast', { type: 'error', message: '请先配置鉴权 API' });
+                post('xb-tts:toast', { type: 'error', message: missingVoiceCredentials(voiceResourceId(item.dataset.value)) });
                 return;
             }
             if (editingVoiceValue) return;
@@ -380,7 +382,7 @@ function bindMyVoiceEvents(listEl) {
             const input = btn.closest('.voice-item').querySelector('.voice-edit-input');
             if (item && input?.value?.trim()) {
                 item.name = input.value.trim();
-                requestSaveConfig(collectForm());
+                requestSaveConfig({ volc: { mySpeakers } });
             }
             editingVoiceValue = null;
             renderMyVoiceList();
@@ -403,14 +405,13 @@ function bindMyVoiceEvents(listEl) {
             const item = mySpeakers.find(s => s.value === value);
             if (confirm(`删除「${item?.name || value}」？`)) {
                 mySpeakers = mySpeakers.filter(s => s.value !== value);
-                if (selectedVoiceValue === value) {
-                    selectedVoiceValue = mySpeakers[0]?.value || '';
-                }
+                const deletingDefault = config.volc?.defaultSpeaker === value;
+                if (selectedVoiceValue === value) selectedVoiceValue = deletingDefault ? FREE_DEFAULT_VOICE : config.volc?.defaultSpeaker || '';
                 renderMyVoiceList();
                 renderTrialVoiceList();
                 renderAuthVoiceList();
                 updateCurrentVoiceDisplay();
-                requestSaveConfig(collectForm());
+                requestSaveConfig({ volc: { mySpeakers, ...(deletingDefault ? { defaultSpeaker: FREE_DEFAULT_VOICE } : {}) } });
             }
         });
     });
@@ -449,7 +450,7 @@ function renderAuthVoiceList() {
     const list = authVoiceList.filter(item => {
         if (gender !== 'all' && item.gender !== gender) return false;
         if (model !== 'all' && item.model !== model) return false;
-        if (language !== 'all' && item.language !== language) return false;
+        if (language !== 'all' && item.language !== language && !(language === 'multi' && item.model === 'tts3')) return false;
         if (scene !== 'all' && item.scene !== scene) return false;
         if (search && !item.name.toLowerCase().includes(search) && !item.value.toLowerCase().includes(search)) return false;
         return true;
@@ -509,12 +510,14 @@ function applyCacheStats(stats = {}) {
 }
 
 function fillForm(cfg) {
-    config = cfg || {};
+    config = cfg;
     mySpeakers = normalizeMySpeakers(cfg.volc?.mySpeakers);
     selectedVoiceValue = cfg.volc?.defaultSpeaker || '';
     
     $('appId').value = cfg.volc?.appId || '';
     $('accessKey').value = cfg.volc?.accessKey || '';
+    $('seed3ApiKey').value = cfg.volc?.seed3ApiKey || '';
+    $$('[data-tts-config-input]').forEach(control => { control.disabled = false; });
     $('autoSpeak').checked = cfg.autoSpeak !== false;
     
     const speechRate = Number.isFinite(cfg.volc?.speechRate) ? cfg.volc.speechRate : 1.0;
@@ -551,14 +554,11 @@ function fillForm(cfg) {
 
 function collectForm() {
     const speaker = selectedVoiceValue;
-    const source = getVoiceSource(speaker);
-    const speakerItem = mySpeakers.find(item => item.value === speaker);
-    
     return {
         volc: {
             appId: $('appId').value.trim(),
             accessKey: $('accessKey').value.trim(),
-            defaultResourceId: source === 'auth' ? inferResourceIdBySpeaker(speaker, speakerItem?.resourceId) : '',
+            seed3ApiKey: $('seed3ApiKey').value.trim(),
             defaultSpeaker: speaker,
             mySpeakers: mySpeakers,
             usageReturn: $('usageReturn').checked,
@@ -595,21 +595,21 @@ function doTestVoice(speaker, source, textElId, statusElId) {
         return;
     }
     
-    if (source === 'auth' && !isAuthConfigured()) {
-        setTestStatus(statusElId, 'error', '请先配置鉴权 API');
+    const resourceId = source === 'auth' ? voiceResourceId(speaker) : '';
+    if (source === 'auth' && !hasVoiceCredentials(config?.volc, resourceId)) {
+        setTestStatus(statusElId, 'error', missingVoiceCredentials(resourceId));
         return;
     }
+    if (source === 'auth' && isSeed3CloneVoice(speaker, resourceId)
+        && !confirm(`试听这个音色？\n\n${SEED3_CLONE_FEE_NOTICE}`)) return;
     
     setTestStatus(statusElId, 'playing', '正在合成...');
     
-    const speakerItem = mySpeakers.find(s => s.value === speaker);
-    const resolvedResourceId = speakerItem?.resourceId;
-
     post('xb-tts:test-speak', {
         text,
         speaker,
         source,
-        resourceId: source === 'auth' ? (resolvedResourceId || inferResourceIdBySpeaker(speaker)) : '',
+        resourceId,
     });
 }
 
@@ -695,21 +695,21 @@ function initializePage() {
         });
     });
 
-    $('toggleKey').addEventListener('click', () => {
-        const input = $('accessKey');
-        const icon = $('toggleKey').querySelector('i');
-        input.type = input.type === 'password' ? 'text' : 'password';
-        icon.className = input.type === 'password' ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash';
-    });
-
-    ['appId', 'accessKey'].forEach(id => {
-        $(id).addEventListener('input', () => {
-            config.volc = config.volc || {};
-            config.volc.appId = $('appId').value.trim();
-            config.volc.accessKey = $('accessKey').value.trim();
-            updateApiStatus();
-            renderMyVoiceList();
+    for (const [buttonId, inputId] of [['toggleKey', 'accessKey'], ['toggleSeed3Key', 'seed3ApiKey']]) {
+        const button = $(buttonId);
+        button.addEventListener('click', () => {
+            const input = $(inputId);
+            const visible = input.type === 'password';
+            input.type = visible ? 'text' : 'password';
+            button.querySelector('i').className = visible ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye';
+            button.setAttribute('aria-pressed', String(visible));
         });
+    }
+
+    $('seed3CloneOption').value = SEED3_MODEL;
+    $('seed3CloneFeeNotice').textContent = SEED3_CLONE_FEE_NOTICE;
+    $('newVoiceResourceId').addEventListener('change', event => {
+        $('seed3CloneFeeNotice').hidden = event.currentTarget.value !== SEED3_MODEL;
     });
 
     $('speechRate').addEventListener('input', e => {
@@ -743,6 +743,7 @@ function initializePage() {
     });
 
     $('saveToMyVoiceTrialBtn').addEventListener('click', () => {
+        if (!config) return;
         if (!selectedTrialVoiceValue) { post('xb-tts:toast', { type: 'error', message: '请先选择一个音色' }); return; }
         const tv = TRIAL_VOICES.find(v => v.key === selectedTrialVoiceValue);
         const name = $('saveAsNameTrial').value.trim() || tv?.name || selectedTrialVoiceValue;
@@ -767,6 +768,7 @@ function initializePage() {
     });
 
     $('saveToMyVoiceAuthBtn').addEventListener('click', () => {
+        if (!config) return;
         if (!selectedAuthVoiceValue) { post('xb-tts:toast', { type: 'error', message: '请先选择一个音色' }); return; }
         const av = authVoiceList.find(v => v.value === selectedAuthVoiceValue);
         const name = $('saveAsNameAuth').value.trim() || av?.name || selectedAuthVoiceValue;
@@ -791,22 +793,36 @@ function initializePage() {
     });
 
     $('addMySpeakerBtn').addEventListener('click', () => {
+        if (!config) return;
         const id = $('newVoiceId').value.trim();
         const name = $('newVoiceName').value.trim();
         const resourceId = $('newVoiceResourceId').value;
         if (!id) { post('xb-tts:toast', { type: 'error', message: '请输入音色ID' }); return; }
         
-        if (!isInMyList(id)) {
+        if (TRIAL_VOICE_KEYS.has(id) || AUTH_VOICE_DATA.some(voice => voice.value === id)) {
+            post('xb-tts:toast', { type: 'error', message: '这是预设音色，请填写复刻音色 ID。' });
+            return;
+        }
+        const existing = mySpeakers.find(voice => voice.value === id);
+        if (existing) {
+            const resource = voiceResourceId(id);
+            if (resource === resourceId) {
+                post('xb-tts:toast', { type: 'info', message: `「${existing.name}」已按 ${voiceVersion(resource)} 保存。` });
+                return;
+            }
+            const feeNotice = isSeed3CloneVoice(id, resourceId) && config.volc?.defaultSpeaker === id
+                ? `\n\n当前正在使用这个默认音色。${SEED3_CLONE_FEE_NOTICE}` : '';
+            if (!confirm(`将「${existing.name}」从 ${voiceVersion(resource)} 改为 ${voiceVersion(resourceId)}？${feeNotice}`)) return;
+            existing.resourceId = resourceId;
+        } else {
             mySpeakers.push({ name: name || id, value: id, source: 'auth', resourceId });
         }
-        selectedVoiceValue = id;
         $('newVoiceId').value = '';
         $('newVoiceName').value = '';
         
         renderMyVoiceList();
         updateCurrentVoiceDisplay();
-        requestSaveConfig(collectForm());
-        post('xb-tts:toast', { type: 'success', message: `已添加：${name || id}` });
+        requestSaveConfig({ volc: { mySpeakers } });
     });
 
     ['saveConfigBtn', 'saveVoiceBtn', 'saveAdvancedBtn', 'saveCacheBtn'].forEach(id => {

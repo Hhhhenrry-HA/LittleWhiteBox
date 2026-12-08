@@ -10,9 +10,11 @@ import { extractSpeakText, parseTtsSegments, DEFAULT_SKIP_TAGS, normalizeEmotion
 import { TtsPlayer } from "./tts-player.js";
 import { createTtsPlaybackOwnership } from './tts-playback-ownership.js';
 import { createTtsExternalSynthesis, readTtsVoices } from './tts-external.js';
-import { prepareTtsRequest } from './tts-request.js';
+import { describeTtsError, prepareTtsRequest } from './tts-request.js';
 import { buildTtsV3Body } from './tts-request-body.js';
+import { buildSeed3Body, SEED3_MODEL, splitSeed3Text } from './seed3.js';
 import { MediaApiError } from '../../shared/media-api.js';
+import { sha256 } from '../../libs/js-sha256.mjs';
 import { playTransientVoice } from "./tts-playback-runtime.js";
 import {
     cleanupMessageVoiceUi,
@@ -23,7 +25,7 @@ import {
     releaseMessageVoiceBubbles,
     stopMessageVoicePlayback,
 } from './tts-message-voice.js';
-import { synthesizeV3, FREE_DEFAULT_VOICE } from "./tts-api.js";
+import { FREE_DEFAULT_VOICE } from "./tts-api.js";
 import { 
     ensureTtsPanel, 
     mountTtsPanel,
@@ -42,11 +44,11 @@ import {
 } from "./tts-panel.js";
 import { getCacheEntry, setCacheEntry, getCacheStats, clearExpiredCache, clearAllCache, pruneCache } from './tts-cache.js';
 import { speakMessageFree, clearAllFreeQueues, clearFreeQueueForMessage } from './tts-free-provider.js';
-import { inferResourceIdBySpeaker } from './tts-voices.js';
+import { hasVoiceCredentials, inferResourceIdBySpeaker, missingVoiceCredentials } from './tts-voices.js';
 import { 
     speakMessageAuth, 
     speakSegmentAuth, 
-    buildV3Headers, 
+    synthesizeAuth,
     speedToV3SpeechRate 
 } from './tts-auth-provider.js';
 import { postToIframe, isTrustedIframeEvent } from "../../core/iframe-messaging.js";
@@ -180,6 +182,7 @@ let config = null;
 let configLoaded = false;
 let lifecycleEpoch = 0;
 const messageStateMap = new Map();
+const pendingSeed3Batches = new Map();
 const cacheCounters = { hits: 0, misses: 0 };
 let afterAiGateDispose = null;
 
@@ -290,10 +293,6 @@ function getVoiceSource(value) {
     return 'auth';
 }
 
-function isAuthConfigured() {
-    return !!(config?.volc?.appId && config?.volc?.accessKey);
-}
-
 function resolveSpeakerWithSource(speakerName, mySpeakers, defaultSpeaker) {
     const list = Array.isArray(mySpeakers) ? mySpeakers : [];
     
@@ -340,6 +339,9 @@ function resolveSpeakerWithSource(speakerName, mySpeakers, defaultSpeaker) {
     if (FREE_VOICE_KEYS.has(speakerName)) {
         return { value: speakerName, source: 'free', resourceId: null };
     }
+    if (inferResourceIdBySpeaker(speakerName) === SEED3_MODEL) {
+        return { value: speakerName, source: 'auth', resourceId: SEED3_MODEL };
+    }
     
     // ★ 回退到默认，这是问题发生的地方
     console.warn('[TTS Debug] 未找到匹配音色，回退到默认:', defaultSpeaker);
@@ -355,6 +357,10 @@ function resolveSpeakerWithSource(speakerName, mySpeakers, defaultSpeaker) {
 // ============ 缓存管理 ============
 
 function buildCacheKey(params) {
+    if (params.resourceId === SEED3_MODEL) {
+        const key = { resourceId: SEED3_MODEL, account: params.cacheAccount, speaker: params.speaker, body: buildSeed3Body(params) };
+        return `tts3:${sha256(JSON.stringify(key))}`;
+    }
     const payload = {
         providerMode: params.providerMode || 'auth',
         body: buildTtsV3Body(params),
@@ -457,6 +463,8 @@ function getSpeakTextFromMessage(message) {
 // ============ 队列管理 ============
 
 function clearMessageFromQueue(messageId) {
+    pendingSeed3Batches.get(messageId)?.abort();
+    pendingSeed3Batches.delete(messageId);
     clearFreeQueueForMessage(messageId);
     if (!player) return;
     const prefix = `msg-${messageId}-`;
@@ -467,6 +475,11 @@ function clearMessageFromQueue(messageId) {
         player.isPlaying = false;
         player._playNext();
     }
+}
+
+function abortSeed3Batches() {
+    for (const controller of pendingSeed3Batches.values()) controller.abort();
+    pendingSeed3Batches.clear();
 }
 
 // ============ 状态保护更新器 ============
@@ -523,7 +536,7 @@ function expandMixedSegments(resolvedSegments) {
     return expanded;
 }
 
-async function speakSingleFreeSegment(messageId, segment, segmentIndex, batchId) {
+async function speakSingleFreeSegment(messageId, segment, segmentIndex, batchId, signal) {
     const state = ensureMessageState(messageId);
     
     state.status = 'sending';
@@ -546,6 +559,7 @@ async function speakSingleFreeSegment(messageId, segment, segmentIndex, batchId)
     };
 
     const cacheHit = await tryLoadLocalCache(cacheParams);
+    if (signal?.aborted) return;
     if (cacheHit?.entry?.blob) {
         state.cached = true;
         state.status = 'cached';
@@ -568,7 +582,8 @@ async function speakSingleFreeSegment(messageId, segment, segmentIndex, batchId)
             voiceKey,
             speed: freeSpeed,
             emotion: emotion || null,
-        });
+        }, { signal });
+        if (signal?.aborted) return;
 
         const byteString = atob(audioBase64);
         const bytes = new Uint8Array(byteString.length);
@@ -597,6 +612,7 @@ async function speakSingleFreeSegment(messageId, segment, segmentIndex, batchId)
             text: segment.text,
         });
     } catch (err) {
+        if (signal?.aborted) return;
         state.status = 'error';
         state.error = err?.message || '合成失败';
         updateTtsPanel(messageId, state);
@@ -666,31 +682,40 @@ async function speakMessage(messageId, { mode = 'manual' } = {}) {
         return;
     }
 
-    const resolvedSegments = segments.map(seg => {
+    const resolvedSegments = segments.flatMap(seg => {
         const resolved = seg.speaker 
             ? resolveSpeakerWithSource(seg.speaker, mySpeakers, defaultSpeaker)
             : defaultResolved;
-        return { 
+        const resourceId = resolved.source === 'auth'
+            ? inferResourceIdBySpeaker(resolved.value, resolved.resourceId) : null;
+        const texts = resourceId === SEED3_MODEL ? splitSeed3Text(seg.text).filter(text => text.trim()) : [seg.text];
+        return texts.map(text => ({
             ...seg, 
+            text,
             resolvedSpeaker: resolved.value, 
             resolvedSource: resolved.source,
-            resolvedResourceId: resolved.resourceId
-        };
+            resolvedResourceId: resourceId,
+        }));
     });
 
-    const needsAuth = resolvedSegments.some(s => s.resolvedSource === 'auth');
-    if (needsAuth && !isAuthConfigured()) {
-        toastr?.warning?.('部分音色需要配置鉴权 API，将仅播放免费音色');
-        const freeOnly = resolvedSegments.filter(s => s.resolvedSource === 'free');
-        if (!freeOnly.length) {
+    const missing = new Set();
+    const playable = resolvedSegments.filter(segment => {
+        if (segment.resolvedSource === 'free' || hasVoiceCredentials(config.volc, segment.resolvedResourceId)) return true;
+        missing.add(missingVoiceCredentials(segment.resolvedResourceId));
+        return false;
+    });
+    if (missing.size) {
+        const reason = [...missing].join('；');
+        if (!playable.length) {
             const state = ensureMessageState(messageId);
             state.status = 'error';
-            state.error = '所有音色均需要鉴权';
+            state.error = reason;
             updateTtsPanel(messageId, state);
             return;
         }
+        toastr?.warning?.(`${reason}。将播放其余可用音色。`);
         resolvedSegments.length = 0;
-        resolvedSegments.push(...freeOnly);
+        resolvedSegments.push(...playable);
     }
 
     const batchId = generateBatchId();
@@ -700,6 +725,20 @@ async function speakMessage(messageId, { mode = 'manual' } = {}) {
         else player.activate();
     }
 
+    const usesSeed3 = resolvedSegments.some(segment => segment.resolvedResourceId === SEED3_MODEL);
+    const controller = usesSeed3 ? new AbortController() : null;
+    if (controller) {
+        pendingSeed3Batches.get(messageId)?.abort();
+        pendingSeed3Batches.set(messageId, controller);
+    }
+    try {
+        await enqueueMessageSpeech(messageId, resolvedSegments, batchId, { mode, defaultSpeaker, mySpeakers, signal: controller?.signal });
+    } finally {
+        if (controller && pendingSeed3Batches.get(messageId) === controller) pendingSeed3Batches.delete(messageId);
+    }
+}
+
+async function enqueueMessageSpeech(messageId, resolvedSegments, batchId, { mode, defaultSpeaker, mySpeakers, signal }) {
     const hasFree = resolvedSegments.some(s => s.resolvedSource === 'free');
     const hasAuth = resolvedSegments.some(s => s.resolvedSource === 'auth');
     const isMixed = hasFree && hasAuth;
@@ -720,6 +759,7 @@ async function speakMessage(messageId, { mode = 'manual' } = {}) {
             tryLoadLocalCache,
             storeLocalCache,
             buildCacheKey,
+            signal,
             updateState: (updates) => {
                 Object.assign(state, updates);
                 updateTtsPanel(messageId, state);
@@ -727,14 +767,14 @@ async function speakMessage(messageId, { mode = 'manual' } = {}) {
         };
         
         for (let i = 0; i < expandedSegments.length; i++) {
-            if (!isModuleEnabled()) return;
+            if (!isModuleEnabled() || signal?.aborted) return;
             
             const seg = expandedSegments[i];
             state.currentSegment = i + 1;
             updateTtsPanel(messageId, state);
             
             if (seg.resolvedSource === 'free') {
-                await speakSingleFreeSegment(messageId, seg, i, batchId);
+                await speakSingleFreeSegment(messageId, seg, i, batchId, signal);
             } else {
                 await speakSegmentAuth(messageId, seg, i, batchId, { 
                     isFirst: i === 0, 
@@ -784,6 +824,7 @@ async function speakMessage(messageId, { mode = 'manual' } = {}) {
                 updateTtsPanel(messageId, st);
             },
             isModuleEnabled,
+            signal,
         });
     }
 }
@@ -1005,6 +1046,7 @@ function onCharacterMessageRendered(data) {
 
 function onChatChanged() {
     const operationEpoch = lifecycleEpoch;
+    abortSeed3Batches();
     clearAllFreeQueues();
     if (player) player.clear();
     messageStateMap.clear();
@@ -1026,6 +1068,8 @@ async function loadConfig(epoch = lifecycleEpoch) {
         if (!isCurrentLifecycle(epoch)) return false;
         const nextConfig = structuredClone(storedConfig);
         nextConfig.volc = nextConfig.volc || {};
+        // Older settings saved a derived version beside the default voice ID. The voice owns its version.
+        delete nextConfig.volc.defaultResourceId;
 
         let legacyPurged = false;
         if (Array.isArray(nextConfig.volc.mySpeakers)) {
@@ -1317,24 +1361,26 @@ async function handleTestSpeak(payload, iframe, operationEpoch) {
             player.enqueue({ id: 'test-' + Date.now(), audioBlob });
             postToIframe(iframe, { type: 'xb-tts:test-done' });
         } else {
-            if (!isAuthConfigured()) {
+            const selectedSpeaker = speaker || config.volc.defaultSpeaker;
+            const rid = inferResourceIdBySpeaker(selectedSpeaker, resourceId);
+            if (!hasVoiceCredentials(config.volc, rid)) {
                 postToIframe(iframe, { 
                     type: 'xb-tts:test-error', 
-                    payload: '请先配置 AppID 和 Access Token' 
+                    payload: missingVoiceCredentials(rid),
                 });
                 return;
             }
             
-            const rid = resourceId || inferResourceIdBySpeaker(speaker);
-            const result = await synthesizeV3({
+            const params = rid === SEED3_MODEL ? prepareTtsRequest(config, testText, { speaker: selectedSpeaker, resourceId: rid }) : {
                 appId: config.volc.appId,
                 accessKey: config.volc.accessKey,
                 resourceId: rid,
-                speaker: speaker || config.volc.defaultSpeaker,
+                speaker: selectedSpeaker,
                 text: testText,
                 speechRate: speedToV3SpeechRate(config.volc.speechRate),
                 emotionScale: config.volc.emotionScale,
-            }, buildV3Headers(rid, config));
+            };
+            const result = await synthesizeAuth(params, config);
             if (!isCurrentLifecycle(operationEpoch)) return;
             
             player.enqueue({ id: 'test-' + Date.now(), audioBlob: result.audioBlob });
@@ -1344,7 +1390,7 @@ async function handleTestSpeak(payload, iframe, operationEpoch) {
         if (!isCurrentLifecycle(operationEpoch)) return;
         postToIframe(iframe, { 
             type: 'xb-tts:test-error', 
-            payload: err.message 
+            payload: describeTtsError(err),
         });
     }
 }
@@ -1537,9 +1583,7 @@ export async function initTts() {
             if (!isModuleEnabled()) return;
             
             const mySpeakers = config.volc?.mySpeakers || [];
-            const resolved = options.speaker 
-                ? resolveSpeakerWithSource(options.speaker, mySpeakers, config.volc.defaultSpeaker)
-                : { value: config.volc.defaultSpeaker, source: getVoiceSource(config.volc.defaultSpeaker) };
+            const resolved = resolveSpeakerWithSource(options.speaker, mySpeakers, config.volc.defaultSpeaker || FREE_DEFAULT_VOICE);
             
             if (resolved.source === 'free') {
                 const { synthesizeFreeV1 } = await import('./tts-api.js');
@@ -1557,13 +1601,14 @@ export async function initTts() {
                 
                 player.enqueue({ id: 'manual-' + Date.now(), audioBlob, text });
             } else {
-                if (!isAuthConfigured()) {
-                    toastr?.error?.('请先配置鉴权 API');
+                const resourceId = inferResourceIdBySpeaker(resolved.value, options.resourceId || resolved.resourceId);
+                if (!hasVoiceCredentials(config.volc, resourceId)) {
+                    toastr?.error?.(missingVoiceCredentials(resourceId));
                     return;
                 }
                 
-                const resourceId = options.resourceId || resolved.resourceId || inferResourceIdBySpeaker(resolved.value);
-                const result = await synthesizeV3({
+                const params = resourceId === SEED3_MODEL
+                    ? prepareTtsRequest(config, text, { ...options, speaker: resolved.value, resourceId }) : {
                     appId: config.volc.appId,
                     accessKey: config.volc.accessKey,
                     resourceId,
@@ -1571,7 +1616,8 @@ export async function initTts() {
                     text,
                     speechRate: speedToV3SpeechRate(config.volc.speechRate),
                     ...options,
-                }, buildV3Headers(resourceId, config));
+                };
+                const result = await synthesizeAuth(params, config);
                 
                 player.enqueue({ id: 'manual-' + Date.now(), audioBlob: result.audioBlob, text });
             }
@@ -1646,7 +1692,6 @@ async function synthesizeFreeBlob(text, voiceKey, emotion, signal, speed, onProg
 
 async function synthesizeAuthBlob(params, snapshot) {
     const { signal, resourceId, text, speaker } = params;
-    const headers = buildV3Headers(resourceId, snapshot);
     const cacheHit = await tryLoadLocalCache(params);
     signal?.throwIfAborted();
     if (cacheHit?.entry?.blob) {
@@ -1654,7 +1699,7 @@ async function synthesizeAuthBlob(params, snapshot) {
         return cacheHit.entry.blob;
     }
 
-    const result = await synthesizeV3(params, headers);
+    const result = await synthesizeAuth(params, snapshot);
     signal?.throwIfAborted();
 
     const cacheKey = buildCacheKey(params);
@@ -1665,6 +1710,7 @@ async function synthesizeAuthBlob(params, snapshot) {
 
 export function cleanupTts() {
     lifecycleEpoch++;
+    abortSeed3Batches();
     moduleInitialized = false;
     externalSpeech?.dispose();
     externalSpeech = null;

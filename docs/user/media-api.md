@@ -423,7 +423,9 @@ context.saveMetadataDebounced();
 
 ### 语音参数
 
-试用音色只支持 `speaker`、`emotion`、`speed`、`signal`、`onProgress`。鉴权音色支持下面全部选项；能不能用某个情绪、语言或格式，还取决于选用的音色和模型。
+试用音色只支持 `speaker`、`emotion`、`speed`、`signal`、`onProgress`。豆包 1.0 / 2.0 支持下表的选项；具体情绪、语种和格式取决于音色和模型。
+
+豆包 3.0 另外支持 `resourceId`（手动选择 3.0 时用 `doubao-seed-tts-3.0`）、`model`、`format`、`sampleRate`、`speechRate`、`contextTexts`、`language` / `explicitLanguage`、`disableMarkdownFilter` 和 `postProcessPitch`。音频格式为 `mp3`、`pcm` 或 `ogg_opus`（固定 48000 Hz）；单次最多 10,000 字符。3.0 的 `contextTexts` 用来描述本次朗读的语气，旧版专属选项会返回 `unsupported_field`。
 
 | options 字段 | 类型与含义 |
 | --- | --- |

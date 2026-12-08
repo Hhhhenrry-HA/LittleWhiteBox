@@ -1,20 +1,22 @@
 import { FREE_DEFAULT_VOICE, FREE_VOICES } from './tts-api.js';
 import { mediaFailure, MediaApiError, requireFields } from '../../shared/media-api.js';
 import { TTS_OPTION_FIELDS } from './tts-request.js';
+import { hasVoiceCredentials, inferResourceIdBySpeaker } from './tts-voices.js';
 
 /** Public speech configuration contains only selectable voices, never provider credentials. */
 export function readTtsVoices(config) {
     const voices = FREE_VOICES.map(voice => ({
         id: voice.key, name: `${voice.name} · ${voice.tag}`, source: 'free', available: true,
     }));
-    const configured = Boolean(config?.volc?.appId && config?.volc?.accessKey);
-    for (const voice of config?.volc?.mySpeakers ?? []) {
+    const volc = config?.volc;
+    const available = (speaker, resourceId) => hasVoiceCredentials(volc, inferResourceIdBySpeaker(speaker, resourceId));
+    for (const voice of volc?.mySpeakers ?? []) {
         if (!voice.value || voices.some(item => item.id === voice.value)) continue;
-        voices.push({ id: voice.value, name: voice.name || voice.value, source: 'auth', available: configured });
+        voices.push({ id: voice.value, name: voice.name || voice.value, source: 'auth', available: available(voice.value, voice.resourceId) });
     }
-    const defaultVoice = config?.volc?.defaultSpeaker || FREE_DEFAULT_VOICE;
+    const defaultVoice = volc?.defaultSpeaker || FREE_DEFAULT_VOICE;
     if (!voices.some(voice => voice.id === defaultVoice)) {
-        voices.push({ id: defaultVoice, name: defaultVoice, source: 'auth', available: configured });
+        voices.push({ id: defaultVoice, name: defaultVoice, source: 'auth', available: available(defaultVoice) });
     }
     return { voices, defaultVoice };
 }

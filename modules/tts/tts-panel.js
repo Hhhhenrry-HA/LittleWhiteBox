@@ -4,6 +4,7 @@
  */
 
 import { registerToToolbar, removeFromToolbar } from '../../widgets/message-toolbar.js';
+import { inferResourceIdBySpeaker, isSeed3CloneVoice, SEED3_CLONE_FEE_NOTICE } from './tts-voices.js';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 常量
@@ -804,8 +805,15 @@ function bindCommonEvents($cache, parentEl = null) {
     $cache.voiceSelect?.addEventListener('change', async (e) => {
         const config = getConfigFn?.();
         if (config?.volc) {
+            const speaker = e.target.value;
+            const voice = config.volc.mySpeakers?.find(item => item.value === speaker);
+            if (speaker !== config.volc.defaultSpeaker && isSeed3CloneVoice(speaker, inferResourceIdBySpeaker(speaker, voice?.resourceId))
+                && !confirm(SEED3_CLONE_FEE_NOTICE)) {
+                fillVoiceSelect($cache.voiceSelect);
+                return;
+            }
             const saveConfig = saveConfigFn;
-            await saveConfig?.({ volc: { defaultSpeaker: e.target.value } });
+            await saveConfig?.({ volc: { defaultSpeaker: speaker } });
             if (saveConfig !== saveConfigFn) return;
             updateVoiceAll();
         }

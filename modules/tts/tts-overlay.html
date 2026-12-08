@@ -323,6 +323,19 @@ body {
 
 .form-group { margin-bottom: 16px; }
 .form-group:last-child { margin-bottom: 0; }
+.credential-group + .credential-group {
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+}
+.credential-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+.credential-heading [data-configured="true"] { color: var(--success); }
 
 .form-label { 
     display: block; 
@@ -908,53 +921,6 @@ select.input { cursor: pointer; }
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   API Status Box
-   ═══════════════════════════════════════════════════════════════ */
-
-.api-status-box {
-    display: flex; 
-    align-items: center; 
-    gap: 12px;
-    padding: 14px; 
-    background: var(--bg-tertiary);
-    border: 1px solid var(--border); 
-    border-radius: 10px;
-    margin-bottom: 16px;
-}
-
-.api-status-icon {
-    width: 36px; 
-    height: 36px; 
-    border-radius: 50%;
-    display: flex; 
-    align-items: center; 
-    justify-content: center;
-    font-size: 14px;
-    background: var(--bg-elevated);
-    border: 1px solid var(--border);
-}
-
-.api-status-box.configured .api-status-icon { 
-    color: var(--accent); 
-    border-color: rgba(140, 200, 255, 0.2);
-}
-.api-status-box.not-configured .api-status-icon { 
-    color: var(--text-dim); 
-}
-
-.api-status-info { flex: 1; }
-.api-status-title { 
-    font-size: 13px; 
-    font-weight: 500;
-    color: var(--text-primary);
-}
-.api-status-desc { 
-    font-size: 11px; 
-    color: var(--text-muted); 
-    margin-top: 2px; 
-}
-
-/* ═══════════════════════════════════════════════════════════════
    Stats Card
    ═══════════════════════════════════════════════════════════════ */
 
@@ -1276,32 +1242,44 @@ select.input { cursor: pointer; }
                     <i class="fa-solid fa-info-circle"></i>
                     <div>
                         <strong>试用音色</strong> — 无需配置，使用插件服务器（21个音色）<br>
-                        <strong>鉴权音色</strong> — 需配置火山引擎 API（200+ 音色 + 复刻）
+                        <strong>鉴权音色</strong> — 需配置对应版本的火山引擎凭据
                         <div data-tts-api-hint></div>
                     </div>
                 </div>
 
                 <div class="card">
                     <div class="card-title">鉴权配置（可选）</div>
-                    <div id="apiStatusBox" class="api-status-box not-configured">
-                        <div class="api-status-icon"><i class="fa-solid fa-link-slash"></i></div>
-                        <div class="api-status-info">
-                            <div class="api-status-title">未配置</div>
-                            <div class="api-status-desc">配置后可使用预设音色库和复刻音色</div>
+                    <section class="credential-group" aria-labelledby="legacyCredentialTitle">
+                        <div class="credential-heading">
+                            <strong id="legacyCredentialTitle">豆包语音 1.0 / 2.0</strong>
+                            <span id="legacyCredentialStatus" class="form-hint">未配置</span>
                         </div>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">AppID</label>
-                        <input type="text" id="appId" class="input" placeholder="火山引擎 AppID">
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Access Token</label>
-                        <div class="input-row">
-                            <input type="password" id="accessKey" class="input" placeholder="火山引擎 Access Token">
-                            <button id="toggleKey" class="btn btn-icon"><i class="fa-solid fa-eye"></i></button>
+                        <div class="form-group">
+                            <label for="appId" class="form-label">AppID</label>
+                            <input type="text" id="appId" class="input" placeholder="火山引擎 AppID" data-tts-config-input disabled>
                         </div>
-                        <p class="form-hint">获取方式见「使用说明」页</p>
-                    </div>
+                        <div class="form-group">
+                            <label for="accessKey" class="form-label">Access Token</label>
+                            <div class="input-row">
+                                <input type="password" id="accessKey" class="input" placeholder="火山引擎 Access Token" data-tts-config-input disabled>
+                                <button id="toggleKey" class="btn btn-icon" type="button" aria-label="显示 Access Token" aria-pressed="false"><i class="fa-solid fa-eye"></i></button>
+                            </div>
+                        </div>
+                    </section>
+                    <section class="credential-group" aria-labelledby="seed3CredentialTitle">
+                        <div class="credential-heading">
+                            <strong id="seed3CredentialTitle">豆包语音 3.0</strong>
+                            <span id="seed3CredentialStatus" class="form-hint">未配置</span>
+                        </div>
+                        <div class="form-group">
+                            <label for="seed3ApiKey" class="form-label">API Key</label>
+                            <div class="input-row">
+                                <input type="password" id="seed3ApiKey" class="input" autocomplete="off" placeholder="火山引擎语音 API Key" data-tts-config-input disabled>
+                                <button id="toggleSeed3Key" class="btn btn-icon" type="button" aria-label="显示 API Key" aria-pressed="false"><i class="fa-solid fa-eye"></i></button>
+                            </div>
+                            <p class="form-hint"><a href="https://console.volcengine.com/speech/new/setting/apikeys?projectName=default" target="_blank" rel="noopener noreferrer">获取 3.0 API Key</a></p>
+                        </div>
+                    </section>
                 </div>
 
                 <div class="card">
@@ -1348,7 +1326,7 @@ select.input { cursor: pointer; }
                     </div>
                 </div>
 
-                <button id="saveConfigBtn" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> 保存配置</button>
+                <button id="saveConfigBtn" class="btn btn-primary" data-tts-config-input disabled><i class="fa-solid fa-floppy-disk"></i> 保存配置</button>
             </div>
 
             <!-- 音色管理 -->
@@ -1416,12 +1394,14 @@ select.input { cursor: pointer; }
                                 <div class="form-group">
                                     <label class="form-label">复刻版本</label>
                                     <select id="newVoiceResourceId" class="input">
-                                        <option value="seed-icl-2.0">复刻 2.0</option>
+                                        <option id="seed3CloneOption" value="">复刻 3.0</option>
+                                        <option value="seed-icl-2.0" selected>复刻 2.0</option>
                                         <option value="seed-icl-1.0">复刻 1.0</option>
                                     </select>
                                 </div>
-                                <button class="btn btn-primary" id="addMySpeakerBtn" style="margin-top: 18px;"><i class="fa-solid fa-plus"></i></button>
+                                <button class="btn btn-primary" id="addMySpeakerBtn" aria-label="添加复刻音色" title="添加复刻音色" style="margin-top: 18px;" data-tts-config-input disabled><i class="fa-solid fa-plus"></i></button>
                             </div>
+                            <p class="form-hint" id="seed3CloneFeeNotice" hidden></p>
                         </div>
                     </div>
                 </div>
@@ -1441,7 +1421,7 @@ select.input { cursor: pointer; }
                         
                         <div class="preset-save-row">
                             <input type="text" id="saveAsNameTrial" class="input" placeholder="保存名称（可选）">
-                            <button class="btn btn-primary" id="saveToMyVoiceTrialBtn"><i class="fa-solid fa-plus"></i> 添加到我的音色</button>
+                            <button class="btn btn-primary" id="saveToMyVoiceTrialBtn" data-tts-config-input disabled><i class="fa-solid fa-plus"></i> 添加到我的音色</button>
                         </div>
                     </div>
                 </div>
@@ -1474,6 +1454,7 @@ select.input { cursor: pointer; }
                             </select>
                             <select id="voiceModelFilter">
                                 <option value="all">全部模型</option>
+                                <option value="tts3">3.0</option>
                                 <option value="tts2">2.0</option>
                                 <option value="tts1">1.0</option>
                             </select>
@@ -1481,7 +1462,7 @@ select.input { cursor: pointer; }
                                 <option value="all">全部语种</option>
                                 <option value="zh">中文</option>
                                 <option value="en">英文</option>
-                                <option value="other">日语、西班牙</option>
+                                <option value="other">其他语种</option>
                                 <option value="multi">多语</option>
                             </select>
                             <select id="voiceSceneFilter">
@@ -1493,12 +1474,12 @@ select.input { cursor: pointer; }
                         
                         <div class="preset-save-row">
                             <input type="text" id="saveAsNameAuth" class="input" placeholder="保存名称（可选）">
-                            <button class="btn btn-primary" id="saveToMyVoiceAuthBtn"><i class="fa-solid fa-plus"></i> 添加到我的音色</button>
+                            <button class="btn btn-primary" id="saveToMyVoiceAuthBtn" data-tts-config-input disabled><i class="fa-solid fa-plus"></i> 添加到我的音色</button>
                         </div>
                     </div>
                 </div>
 
-                <button class="btn btn-primary" id="saveVoiceBtn" style="margin-top: 8px;"><i class="fa-solid fa-floppy-disk"></i> 保存音色设置</button>
+                <button class="btn btn-primary" id="saveVoiceBtn" style="margin-top: 8px;" data-tts-config-input disabled><i class="fa-solid fa-floppy-disk"></i> 保存音色设置</button>
             </div>
 
             <!-- 高级设置 -->
@@ -1554,7 +1535,7 @@ select.input { cursor: pointer; }
                     </div>
                 </div>
 
-                <button class="btn btn-primary" id="saveAdvancedBtn"><i class="fa-solid fa-floppy-disk"></i> 保存高级设置</button>
+                <button class="btn btn-primary" id="saveAdvancedBtn" data-tts-config-input disabled><i class="fa-solid fa-floppy-disk"></i> 保存高级设置</button>
             </div>
 
             <!-- 缓存管理 -->
@@ -1606,7 +1587,7 @@ select.input { cursor: pointer; }
                 </div>
 
                 <div class="btn-group">
-                    <button class="btn btn-primary" id="saveCacheBtn"><i class="fa-solid fa-floppy-disk"></i> 保存</button>
+                    <button class="btn btn-primary" id="saveCacheBtn" data-tts-config-input disabled><i class="fa-solid fa-floppy-disk"></i> 保存</button>
                     <button class="btn" id="cacheRefreshBtn"><i class="fa-solid fa-arrows-rotate"></i> 刷新</button>
                     <button class="btn" id="cacheClearExpiredBtn"><i class="fa-solid fa-broom"></i> 清理过期</button>
                     <button class="btn btn-danger" id="cacheClearAllBtn"><i class="fa-solid fa-trash"></i> 清空全部</button>
@@ -1635,7 +1616,7 @@ select.input { cursor: pointer; }
 
 英文：happy, sad, angry, surprised, fear, hate, excited, coldness, neutral, depressed, lovey-dovey, shy, comfort, tension, tender, storytelling, radio, magnetic, advertising, vocal-fry, asmr, news, entertainment, dialect, chat, warm, affectionate, authoritative</pre>
                     
-                    <p style="margin-top: 12px;"><strong>语气提示（context）</strong>仅对 seed-tts-2.0 生效：</p>
+                    <p style="margin-top: 12px;"><strong>语气提示（context）</strong>适用于豆包语音 2.0 / 3.0：</p>
                     <p>例如："用更委屈的语气"、"放慢一点，压低音量"</p>
                 </div>
 
@@ -1671,11 +1652,18 @@ select.input { cursor: pointer; }
                 </div>
 
                 <div class="guide-box">
-                    <h3><i class="fa-solid fa-key"></i> 获取 Access Token / AppID</h3>
+                    <h3><i class="fa-solid fa-key"></i> 豆包语音 1.0 / 2.0：获取 AppID 和 Access Token</h3>
                     <div class="guide-link">
                         <a href="https://console.volcengine.com/speech/service/8" target="_blank">https://console.volcengine.com/speech/service/8</a>
                     </div>
                     <img class="guide-image" src="获取ID和KEY.png" alt="获取ID和KEY">
+                </div>
+
+                <div class="guide-box">
+                    <h3><i class="fa-solid fa-key"></i> 豆包语音 3.0：获取 API Key</h3>
+                    <div class="guide-link">
+                        <a href="https://console.volcengine.com/speech/new/setting/apikeys?projectName=default" target="_blank" rel="noopener noreferrer">打开火山引擎 API Key 管理</a>
+                    </div>
                 </div>
 
                 <div class="guide-box">

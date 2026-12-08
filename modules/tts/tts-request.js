@@ -1,6 +1,8 @@
 import { FREE_DEFAULT_VOICE, FREE_VOICES } from './tts-api.js';
-import { inferResourceIdBySpeaker } from './tts-voices.js';
+import { hasVoiceCredentials, inferResourceIdBySpeaker } from './tts-voices.js';
+import { SEED3_FORMATS, SEED3_MAX_TEXT, SEED3_MODEL, seed3Language } from './seed3.js';
 import { copyRequest, MediaApiError, requireFields } from '../../shared/media-api.js';
+import { sha256 } from '../../libs/js-sha256.mjs';
 
 import { TTS_AUDIO_MIMES } from './tts-audio-format.js';
 export const TTS_OPTION_FIELDS = Object.freeze([
@@ -16,7 +18,22 @@ export function speedToSpeechRate(speed) {
 }
 
 /** The configured authentication synthesis defaults used by both playback and public calls. */
-export function buildSynthesizeParams({ text, speaker, resourceId }, config) {
+export function buildSynthesizeParams({ text, speaker, resourceId, language, explicitLanguage }, config) {
+    if (resourceId === SEED3_MODEL) {
+        const languageCode = seed3Language(language ?? explicitLanguage ?? config.volc.explicitLanguage);
+        if (!languageCode) {
+            throw new MediaApiError('invalid_request', { field: language !== undefined ? 'language' : 'explicitLanguage' });
+        }
+        return {
+            providerMode: 'auth', resourceId, speaker, text, format: 'mp3',
+            cacheAccount: sha256(config.volc.seed3ApiKey || ''),
+            speed: 1 + speedToSpeechRate(config.volc.speechRate) / 100,
+            explicitLanguage: languageCode,
+            postProcessPitch: Number.isInteger(config.volc.postProcessPitch) && Math.abs(config.volc.postProcessPitch) <= 12
+                ? config.volc.postProcessPitch : undefined,
+            enableMarkdownFilter: config.volc.disableMarkdownFilter !== false,
+        };
+    }
     const params = {
         providerMode: 'auth', appId: config.volc.appId, accessKey: config.volc.accessKey,
         resourceId, speaker, text, format: 'mp3', sampleRate: 24000,
@@ -29,6 +46,45 @@ export function buildSynthesizeParams({ text, speaker, resourceId }, config) {
     };
     if (resourceId === 'seed-tts-1.0' && config.volc.useTts11 !== false) params.model = 'seed-tts-1.1';
     if (config.volc.serverCacheEnabled) params.cacheConfig = { text_type: 1, use_cache: true };
+    return params;
+}
+
+const SEED3_OPTION_FIELDS = ['speaker', 'resourceId', 'model', 'format', 'sampleRate', 'speed', 'speechRate',
+    'emotion', 'contextTexts', 'language', 'explicitLanguage', 'disableMarkdownFilter', 'postProcessPitch'];
+const SEED3_SAMPLE_RATES = [8000, 16000, 22050, 24000, 32000, 44100, 48000];
+
+export function describeTtsError(error) {
+    if (error?.code === 'not_configured' && error.field === 'enableCorsProxy') {
+        return '请在酒馆 config.yaml 开启 enableCorsProxy，然后重启酒馆。';
+    }
+    if (error?.code === 'invalid_request' && error.field === 'explicitLanguage') {
+        return '请检查「高级设置 → 指定语种」的语种代码，留空可自动识别。';
+    }
+    return error?.message || '合成失败';
+}
+
+function prepareSeed3Params(params, options) {
+    requireFields(options, SEED3_OPTION_FIELDS);
+    if (params.text.length > SEED3_MAX_TEXT) throw new MediaApiError('invalid_request', { field: 'text' });
+    const { format, sampleRate, model, speed, speechRate, postProcessPitch, disableMarkdownFilter,
+        emotion, contextTexts } = options;
+    if (format !== undefined && !SEED3_FORMATS.includes(format)) throw new MediaApiError('unsupported_field', { field: 'format' });
+    if (sampleRate !== undefined && !(format === 'ogg_opus' ? sampleRate === 48000 : SEED3_SAMPLE_RATES.includes(sampleRate))) {
+        throw new MediaApiError('invalid_request', { field: 'sampleRate' });
+    }
+    if (speechRate !== undefined && (speechRate < -50 || speechRate > 100)) throw new MediaApiError('invalid_request', { field: 'speechRate' });
+    if (postProcessPitch !== undefined && (!Number.isInteger(postProcessPitch) || Math.abs(postProcessPitch) > 12)) {
+        throw new MediaApiError('invalid_request', { field: 'postProcessPitch' });
+    }
+    if (format !== undefined) params.format = format;
+    if (sampleRate !== undefined) params.sampleRate = sampleRate;
+    if (model !== undefined) params.model = model;
+    if (speed !== undefined) params.speed = speed;
+    if (speechRate !== undefined) params.speed = 1 + speechRate / 100;
+    if (emotion !== undefined) params.emotion = emotion;
+    if (contextTexts !== undefined) params.contextTexts = contextTexts;
+    if (postProcessPitch !== undefined) params.postProcessPitch = postProcessPitch;
+    if (disableMarkdownFilter !== undefined) params.enableMarkdownFilter = !disableMarkdownFilter;
     return params;
 }
 
@@ -68,9 +124,12 @@ export function prepareTtsRequest(config, text, input = {}) {
         }
         return { providerMode: 'free', text: text.trim(), speaker, emotion: options.emotion ?? '', speed: options.speed ?? config.volc.speechRate };
     }
-    if (!config.volc.appId || !config.volc.accessKey) throw new MediaApiError('not_configured');
     const resourceId = inferResourceIdBySpeaker(speaker, options.resourceId ?? configured?.resourceId);
-    const params = buildSynthesizeParams({ text: text.trim(), speaker, resourceId }, config);
+    if (!hasVoiceCredentials(config.volc, resourceId)) throw new MediaApiError('not_configured');
+    const params = buildSynthesizeParams({
+        text: text.trim(), speaker, resourceId, language: options.language, explicitLanguage: options.explicitLanguage,
+    }, config);
+    if (resourceId === SEED3_MODEL) return prepareSeed3Params(params, options);
     for (const [key, value] of Object.entries(options)) {
         if (!['speaker', 'speed', 'language'].includes(key)) params[key] = value;
     }

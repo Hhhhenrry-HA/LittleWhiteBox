@@ -5,7 +5,9 @@ import { runInNewContext } from 'node:vm';
 import { prepareTtsRequest } from '../tts-request.js';
 import { buildTtsV3Body } from '../tts-request-body.js';
 import { synthesizeV3 } from '../tts-api.js';
+import { buildSeed3Body, SEED3_MODEL, synthesizeSeed3 } from '../seed3.js';
 import { createTtsExternalSynthesis } from '../tts-external.js';
+import { sha256 } from '../../../libs/js-sha256.mjs';
 
 // Contracts: all explicit options reach the wire without changing defaults (wrong paid synthesis);
 // MIME matches selected format (unplayable audio); unknown fields never submit; disable cancels (unwanted charge).
@@ -39,7 +41,7 @@ test('every effective synthesis field participates in the local cache identity',
     const source = readFileSync(new URL('../tts.js', import.meta.url), 'utf8');
     const start = source.indexOf('function buildCacheKey(');
     const end = source.indexOf('\nasync function getCacheStatsSafe', start);
-    const key = runInNewContext(`(${source.slice(start, end)})`, { buildTtsV3Body, hashString: value => value });
+    const key = runInNewContext(`(${source.slice(start, end)})`, { buildTtsV3Body, buildSeed3Body, SEED3_MODEL, sha256, hashString: value => value });
     const params = prepareTtsRequest(config(), 'text', { emotion: 'happy' });
     const changes = { text: 'other', speaker: 'other', resourceId: 'seed-tts-2.0', uid: 'other', model: 'other',
         format: 'wav', sampleRate: 16000, speechRate: 0, loudnessRate: 1, emotion: '', emotionScale: 0,
@@ -47,6 +49,11 @@ test('every effective synthesis field participates in the local cache identity',
         enableLanguageDetector: false, maxLengthToFilterParenthesis: 0, postProcessPitch: 0,
         cacheConfig: { use_cache: false }, appId: 'other' };
     for (const [field, value] of Object.entries(changes)) assert.notEqual(key({ ...params, [field]: value }), key(params), field);
+    const seed3 = { resourceId: SEED3_MODEL, speaker: 'seed3-voice', text: 'text' };
+    assert.notEqual(key(seed3), key({ ...seed3, resourceId: 'seed-tts-2.0' }));
+    for (const [field, value] of Object.entries({ speaker: 'other', cacheAccount: 'other-account', speed: 1.1, contextTexts: ['轻声'], explicitLanguage: 'ja' })) {
+        assert.notEqual(key({ ...seed3, [field]: value }), key(seed3), field);
+    }
 });
 test('downloaded audio has its requested MIME and provider errors cannot be reported as success', async t => {
     const original = globalThis.fetch;
@@ -68,7 +75,8 @@ test('only completed audio is returned and cached, including completion without 
     let calls = 0;
     let complete = false;
     const synthesize = runInNewContext(`(${source.slice(start, end)})`, {
-        synthesizeV3, buildV3Headers: () => ({}), tryLoadLocalCache: async () => null,
+        synthesizeAuth: params => params.resourceId === SEED3_MODEL ? synthesizeSeed3(params, {}) : synthesizeV3(params, {}),
+        tryLoadLocalCache: async () => null,
         buildCacheKey: () => 'fixture', reportCacheWriteFailure: assert.fail,
         storeLocalCache: async () => { writes++; },
     });
@@ -91,6 +99,17 @@ test('only completed audio is returned and cached, including completion without 
     assert.equal(writes, 1);
     assert.equal(states.at(-1), 'complete');
     assert.equal(calls, 2);
+
+    const seed3 = { ...params, resourceId: SEED3_MODEL };
+    globalThis.fetch = async () => new Response(JSON.stringify({ event: 'audio', audio: btoa('partial') }));
+    await assert.rejects(synthesize(seed3, config()), { code: 'invalid_result' });
+    assert.equal(writes, 1);
+    globalThis.fetch = async () => new Response([
+        { event: 'audio', audio: btoa('complete') },
+        { event: 'final', reason: 'TTS_STREAM_FINAL_REASON_CLOSED' },
+    ].map(event => JSON.stringify(event)).join('\n'));
+    assert.equal(await (await synthesize(seed3, config())).text(), 'complete');
+    assert.equal(writes, 2);
 });
 
 test('disposal cancels only owned synthesis and never starts another request', async () => {
