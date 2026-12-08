@@ -12,10 +12,14 @@
             <label class="key">API Key
                 <input id="key" type="password" autocomplete="off" spellcheck="false" disabled>
             </label>
-            <label class="model">合成模型
-                <input id="model" list="models" required spellcheck="false" autocomplete="off" disabled>
+            <div class="model-picker">
+                <label for="model">合成模型</label>
+                <input id="model" list="models" required spellcheck="false" autocomplete="off" placeholder="填写模型 ID" disabled>
                 <datalist id="models"></datalist>
-            </label>
+                <button id="pull-models" type="button" disabled>拉取模型</button>
+                <select id="pulled-models" aria-label="选择拉取到的语音模型" hidden></select>
+                <span id="model-status" role="status" hidden></span>
+            </div>
             <button id="save-connection" type="submit" disabled>保存连接</button>
         </form>
 </template>

@@ -8,7 +8,7 @@ export const EVENT_STREAM = 'text/event-stream';
 export const GEMINI_ERRORS = Object.freeze({
     invalidRequest: 'gemini_invalid_request', invalidAddress: 'gemini_invalid_address',
     network: 'gemini_network', upstream: 'gemini_upstream',
-    invalidAudio: 'gemini_invalid_audio', invalidCatalog: 'gemini_invalid_catalog',
+    invalidAudio: 'gemini_invalid_audio', invalidCatalog: 'gemini_invalid_catalog', invalidModels: 'gemini_invalid_models',
 });
 
 export function resolveApiBase(value = '', viaServer = false) {
@@ -17,6 +17,22 @@ export function resolveApiBase(value = '', viaServer = false) {
 }
 
 const auth = key => key ? { 'x-goog-api-key': key } : {};
+
+export function modelsRequest(base, apiKey, pageToken) {
+    const params = new URLSearchParams({ pageSize: '100' });
+    if (pageToken) params.set('pageToken', pageToken);
+    return { url: base + '/models?' + params, method: 'GET', headers: auth(apiKey) };
+}
+
+export function parseModels({ models = [], nextPageToken: next = '' }) {
+    if (!Array.isArray(models) || typeof next !== 'string') throw new TypeError('Invalid Gemini model list');
+    // ListModels has no audio-output filter. Suggest IDs marked TTS; other aliases can be entered by hand.
+    const ids = models.flatMap(model => {
+        const name = typeof model?.name === 'string' ? model.name.replace(/^models\//, '') : '';
+        return /(?:^|[-_./])tts(?:$|[-_./])/i.test(name) ? [name] : [];
+    });
+    return { models: ids, next };
+}
 
 export function catalogRequest(base, apiKey, { query, language, gender, pageToken }) {
     const params = new URLSearchParams({ type: 'prebuilt', page_size: '50' });

@@ -1,6 +1,5 @@
 import { errorResult, onlyKeys, readTtsCatalog, requestPublicTts, streamTtsResult } from '../../tts-relay-server.js';
-import { MODELS } from './config.js';
-import { catalogRequest, FISH_ERRORS, FISH_OPERATIONS, isSpeechContent, parseCatalog, resolveApiBase, speechRequest } from './protocol.js';
+import { catalogRequest, FISH_ERRORS, FISH_OPERATIONS, isSpeechContent, parseCatalog, resolveApiBase, speechRequest, validModel } from './protocol.js';
 
 function validFilters(filters) {
     const keys = ['query', 'language', 'gender', 'sort'];
@@ -8,8 +7,8 @@ function validFilters(filters) {
 }
 
 function validSpeech(input) {
-    const { apiKey, model, body } = input;
-    return typeof apiKey === 'string' && /^[\x21-\x7e]+$/.test(apiKey) && MODELS.includes(model) &&
+    const { apiKey, body } = input;
+    return typeof apiKey === 'string' && /^[\x21-\x7e]+$/.test(apiKey) &&
         onlyKeys(body, ['text', 'format', 'reference_id', 'language', 'prosody']) &&
         typeof body.text === 'string' && Boolean(body.text.trim()) && ['mp3', 'wav'].includes(body.format) &&
         ['reference_id', 'language'].every(key => !Object.hasOwn(body, key) || typeof body[key] === 'string') &&
@@ -27,6 +26,7 @@ export async function runFishService(operation, input, { signal }) {
     let base;
     try { base = resolveApiBase(input.baseUrl, true); }
     catch { return errorResult(400, FISH_ERRORS.invalidAddress); }
+    if (!search && !validModel(base, input.model)) return errorResult(400, FISH_ERRORS.invalidRequest);
     const request = search ? { url: catalogRequest(base, input.filters) } : speechRequest(base, input);
     let upstream;
     try {

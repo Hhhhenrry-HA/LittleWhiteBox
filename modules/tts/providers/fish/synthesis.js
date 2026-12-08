@@ -1,9 +1,9 @@
 import { MediaApiError, requireFields } from '../../../../shared/media-api.js';
 import { sha256 } from '../../../../libs/js-sha256.mjs';
-import { CONNECTIONS, DEFAULT_MODEL, MODELS, playbackPreferences, resolveSpeaker, SETTINGS_KEY } from './config.js';
+import { CONNECTIONS, DEFAULT_MODEL, playbackPreferences, resolveSpeaker, SETTINGS_KEY } from './config.js';
 import { FISH_COPY, requestSpeech } from './api.js';
 import { verifyAudio } from './audio.js';
-import { OFFICIAL_URL, resolveApiBase } from './protocol.js';
+import { OFFICIAL_URL, resolveApiBase, validModel } from './protocol.js';
 
 const fields = ['speaker', 'model', 'format', 'speed', 'language', 'emotion', 'contextTexts', 'signal', 'onProgress'];
 export const normalizeEmotion = value => typeof value === 'string' ? value.replace(/[[\]\s]+/g, ' ').trim() : '';
@@ -23,7 +23,6 @@ function prepareRequest(text, options, config, purpose) {
     const { apiKey, baseUrl = '', connection = CONNECTIONS.direct, model: savedModel = DEFAULT_MODEL } = config?.[SETTINGS_KEY] ?? {};
     const { model = savedModel, format = 'mp3', speed = prefs.speed, speaker, language, emotion, contextTexts = [] } = options;
     if (typeof text !== 'string' || !text.trim()) throw new MediaApiError('invalid_request', { field: 'text' });
-    if (!MODELS.includes(model)) throw new MediaApiError('invalid_request', { field: 'model' });
     if (!['mp3', 'wav'].includes(format)) throw new MediaApiError('invalid_request', { field: 'format' });
     if (!Number.isFinite(speed) || speed < 0.5 || speed > 2) throw new MediaApiError('invalid_request', { field: 'speed' });
     for (const field of ['speaker', 'language', 'emotion']) {
@@ -46,6 +45,7 @@ function prepareRequest(text, options, config, purpose) {
     let base;
     try { base = resolveApiBase(baseUrl, connection === CONNECTIONS.server); }
     catch { throw new Error(FISH_COPY.invalidAddress); }
+    if (!validModel(base, model)) throw new MediaApiError('invalid_request', { field: 'model' });
     return { apiKey, model, body, baseUrl: base, connection };
 }
 

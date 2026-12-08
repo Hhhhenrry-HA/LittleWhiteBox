@@ -10,7 +10,10 @@
             <label class="key">API Key
                 <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴 Fish Audio API Key" disabled>
             </label>
-            <label class="model">合成模型 <select id="model" disabled></select></label>
+            <label class="model">合成模型
+                <input id="model" list="models" required spellcheck="false" autocomplete="off" disabled>
+                <datalist id="models"></datalist>
+            </label>
             <button id="save-connection" type="submit" disabled>保存连接</button>
         </form>
 </template>

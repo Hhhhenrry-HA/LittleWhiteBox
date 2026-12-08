@@ -1,7 +1,7 @@
 import { FISH_COPY, searchVoices } from './api.js';
 import { createDirectorySearch, recommendedVoices } from './catalog.js';
-import { CONNECTIONS, favoritePatch, MODELS, removeFavoritePatch } from './config.js';
-import { resolveApiBase } from './protocol.js';
+import { CONNECTIONS, favoritePatch, removeFavoritePatch } from './config.js';
+import { MODELS, resolveApiBase, validModel } from './protocol.js';
 import markup from './settings-content.html?raw';
 
 export { markup };
@@ -13,6 +13,7 @@ const COPY = {
     searching: '正在搜索在线音色…',
     online: count => count ? `在线音色 · ${count}` : '没有找到匹配的音色，试试别的关键词。',
     dirty: '请先保存上方的连接设置。',
+    invalidModel: '请输入有效的模型 ID。使用 Fish 官方地址时，请从建议列表中选择。',
     favorited: name => `已收藏「${name}」`,
     alreadySaved: name => `「${name}」已在我的音色里`,
     defaultVoice: name => `已用「${name}」朗读`,
@@ -122,7 +123,7 @@ export function mount({ showView, report, preview, pending, save }) {
     }
 
     function connectionDraft() {
-        return { baseUrl: $('address').value.trim(), connection: $('delivery').value, apiKey: $('key').value.trim(), model: $('model').value };
+        return { baseUrl: $('address').value.trim(), connection: $('delivery').value, apiKey: $('key').value.trim(), model: $('model').value.trim() };
     }
 
     function connectionChanged() {
@@ -196,11 +197,11 @@ export function mount({ showView, report, preview, pending, save }) {
         renderLibrary();
     }
 
-    for (const model of MODELS) $('model').append(new Option(model, model));
+    for (const model of MODELS) $('models').append(new Option(model, model));
     $('delivery').append(new Option('浏览器直连', CONNECTIONS.direct), new Option('由酒馆发送', CONNECTIONS.server));
     window.addEventListener('pagehide', directory.cancel);
     $('key').addEventListener('input', () => renderControls());
-    $('model').addEventListener('change', () => renderControls());
+    $('model').addEventListener('input', () => renderControls());
     $('delivery').addEventListener('change', () => renderControls());
     $('address').addEventListener('input', () => {
         const saved = settings;
@@ -211,10 +212,16 @@ export function mount({ showView, report, preview, pending, save }) {
         event.preventDefault();
         if (!connectionChanged()) return;
         const draft = connectionDraft();
-        try { resolveApiBase(draft.baseUrl, draft.connection === CONNECTIONS.server); }
+        let base;
+        try { base = resolveApiBase(draft.baseUrl, draft.connection === CONNECTIONS.server); }
         catch {
             report(FISH_COPY.invalidAddress, true);
             $('address').focus();
+            return;
+        }
+        if (!validModel(base, draft.model)) {
+            report(COPY.invalidModel, true);
+            $('model').focus();
             return;
         }
         const saved = settings;

@@ -1,6 +1,6 @@
 import { TTS_OPERATIONS } from '../../tts-relay-contract.js';
 import { errorResult, onlyKeys, readTtsCatalog, requestPublicTts, streamTtsResult } from '../../tts-relay-server.js';
-import { catalogRequest, EVENT_STREAM, GEMINI_ERRORS, isEventStream, parseCatalog, resolveApiBase, speechRequest } from './protocol.js';
+import { catalogRequest, EVENT_STREAM, GEMINI_ERRORS, isEventStream, modelsRequest, parseCatalog, parseModels, resolveApiBase, speechRequest } from './protocol.js';
 
 function validFilters(filters) {
     const keys = ['query', 'language', 'gender', 'pageToken'];
@@ -15,21 +15,22 @@ function validSpeech(speech) {
 
 export async function runGeminiService(operation, input, { signal }) {
     const search = operation === TTS_OPERATIONS.search;
-    if (!search && operation !== TTS_OPERATIONS.speak) return errorResult(404, 'service_operation_unavailable');
-    if (!onlyKeys(input, ['baseUrl', 'apiKey', search ? 'filters' : 'speech']) ||
+    const list = operation === TTS_OPERATIONS.models;
+    if (!search && !list && operation !== TTS_OPERATIONS.speak) return errorResult(404, 'service_operation_unavailable');
+    if (!onlyKeys(input, ['baseUrl', 'apiKey', list ? 'pageToken' : search ? 'filters' : 'speech']) ||
         typeof input.baseUrl !== 'string' || typeof input.apiKey !== 'string' || !/^[\x21-\x7e]*$/.test(input.apiKey) ||
-        !(search ? validFilters(input.filters) : validSpeech(input.speech))) {
+        !(list ? typeof input.pageToken === 'string' : search ? validFilters(input.filters) : validSpeech(input.speech))) {
         return errorResult(400, GEMINI_ERRORS.invalidRequest);
     }
     let base;
     try { base = resolveApiBase(input.baseUrl, true); }
     catch { return errorResult(400, GEMINI_ERRORS.invalidAddress); }
-    const { apiKey, filters, speech } = input;
-    const request = search ? catalogRequest(base, apiKey, filters) : speechRequest(base, apiKey, speech);
-    const invalidPayload = search ? GEMINI_ERRORS.invalidCatalog : GEMINI_ERRORS.invalidAudio;
+    const { apiKey, filters, pageToken, speech } = input;
+    const request = list ? modelsRequest(base, apiKey, pageToken) : search ? catalogRequest(base, apiKey, filters) : speechRequest(base, apiKey, speech);
+    const invalidPayload = list ? GEMINI_ERRORS.invalidModels : search ? GEMINI_ERRORS.invalidCatalog : GEMINI_ERRORS.invalidAudio;
     let upstream;
     try {
-        upstream = await requestPublicTts(request, signal, search ? 30_000 : 300_000);
+        upstream = await requestPublicTts(request, signal, search || list ? 30_000 : 300_000);
     } catch (error) {
         signal.throwIfAborted();
         if (error.code === 'destination_not_public') return errorResult(400, GEMINI_ERRORS.invalidAddress);
@@ -37,8 +38,8 @@ export async function runGeminiService(operation, input, { signal }) {
         if (error.code === 'invalid_payload') return errorResult(502, invalidPayload);
         return errorResult(502, GEMINI_ERRORS.network);
     }
-    if (search) {
-        try { return { json: parseCatalog(await readTtsCatalog(upstream)) }; }
+    if (search || list) {
+        try { return { json: (list ? parseModels : parseCatalog)(await readTtsCatalog(upstream)) }; }
         catch {
             signal.throwIfAborted();
             return errorResult(502, invalidPayload);

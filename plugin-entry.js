@@ -852,6 +852,7 @@ async function setupSettings() {
         });
 
         const drawer = settingsContainer.querySelector('.littlewhitebox.inline-drawer');
+        const drawerIcon = drawer.querySelector('.inline-drawer-icon');
         const collapseGroups = () => drawer.querySelectorAll('details[open]').forEach(group => { group.open = false; });
         const hostPanel = settingsContainer.closest('.drawer-content');
         if (hostPanel) new MutationObserver(() => {
@@ -859,7 +860,7 @@ async function setupSettings() {
         }).observe(hostPanel, { attributes: true, attributeFilter: ['class'] });
         $(drawer).on('inline-drawer-toggle', () => {
             collapseGroups();
-            drawer.querySelector('.lwb-title').setAttribute('aria-expanded', String(drawer.querySelector('.inline-drawer-icon').classList.contains('up')));
+            drawerIcon.setAttribute('aria-expanded', String(drawerIcon.classList.contains('up')));
         });
         $('#xiaobaix-debug-btn').on('click', observeAsyncCallback(async () => {
             const { toggleDebugPanel } = await import('./modules/debug-panel/debug-panel.js');

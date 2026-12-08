@@ -1,4 +1,4 @@
-import { COPY as SERVICE, searchVoices } from './api.js';
+import { COPY as SERVICE, listSpeechModels, searchVoices } from './api.js';
 import { recommendedVoices } from './catalog.js';
 import { isConfigured, MODELS, OFFICIAL_URL, resolveApiBase } from './config.js';
 import { CONNECTIONS } from '../../tts-relay-contract.js';
@@ -15,12 +15,18 @@ const COPY = {
     searching: '正在搜索…',
     online: count => `在线音色 · ${count}`,
     preview: '试听', favorite: '收藏', favorited: '已收藏', use: '设为默认', default: '默认朗读', remove: '移除',
+    pullingModels: '正在拉取模型…',
+    chooseModel: '选择拉取到的语音模型',
+    noModels: '列表里没有标为 TTS 的模型，可以手填模型 ID。',
+    pullTimeout: '拉取模型超时，可以重试或手填模型 ID。',
+    modelKeyRequired: '请先填写 Gemini API Key。',
 };
 export function mount({ showView, report, preview, pending, save }) {
     let settings;
     let directory;
     let online;
     let searchError = '';
+    let modelRequest;
 
     function status(id, message = '', error = false) {
         $(id).textContent = message;
@@ -31,6 +37,58 @@ export function mount({ showView, report, preview, pending, save }) {
         baseUrl: $('address').value.trim(), connection: $('delivery').value, apiKey: $('key').value.trim(), model: $('model').value.trim(),
     });
     const connectionChanged = () => settings && Object.entries(draft()).some(([key, value]) => value !== settings[key]);
+
+    function modelStatus(message, error) {
+        status('model-status', message, error);
+        $('model-status').hidden = !message;
+    }
+
+    function clearModels() {
+        modelRequest?.abort();
+        modelRequest = undefined;
+        $('pulled-models').replaceChildren();
+        $('pulled-models').hidden = true;
+        modelStatus();
+    }
+
+    function validateAddress({ baseUrl, connection }) {
+        try { return resolveApiBase(baseUrl, connection === CONNECTIONS.server); }
+        catch {
+            $('address').setCustomValidity(RELAY_COPY.invalidAddress);
+            $('address').reportValidity();
+        }
+    }
+
+    async function pullModels() {
+        const next = draft();
+        const base = validateAddress(next);
+        if (!base) return;
+        if (!next.apiKey && new URL(base).origin === OFFICIAL_URL) {
+            modelStatus(COPY.modelKeyRequired, true);
+            $('key').focus();
+            return;
+        }
+        clearModels();
+        const controller = new AbortController();
+        const deadline = AbortSignal.timeout(30_000);
+        modelRequest = controller;
+        modelStatus(COPY.pullingModels);
+        renderControls();
+        try {
+            const models = await listSpeechModels(next, AbortSignal.any([controller.signal, deadline]));
+            if (modelRequest !== controller) return;
+            $('pulled-models').replaceChildren(new Option(COPY.chooseModel, ''), ...models.map(id => new Option(id, id)));
+            $('pulled-models').hidden = !models.length;
+            modelStatus(models.length ? '' : COPY.noModels);
+        } catch (error) {
+            if (modelRequest === controller) modelStatus(deadline.aborted ? COPY.pullTimeout : error.message, true);
+        } finally {
+            if (modelRequest === controller) {
+                modelRequest = undefined;
+                renderControls();
+            }
+        }
+    }
 
     function renderVoices(list, voices, saved) {
         const active = list.contains(document.activeElement) ? document.activeElement : null;
@@ -104,6 +162,10 @@ export function mount({ showView, report, preview, pending, save }) {
             $('key').value = settings.apiKey;
         }
         for (const id of ['address', 'delivery', 'key', 'model', 'reset-address']) $(id).disabled = !settings || pending() === 'connection';
+        $('pull-models').disabled = $('address').disabled || Boolean(modelRequest);
+        $('pulled-models').disabled = $('model').disabled;
+        const model = $('model').value.trim();
+        $('pulled-models').value = [...$('pulled-models').options].some(option => option.value === model) ? model : '';
         $('save-connection').disabled = Boolean(pending()) || !connectionChanged();
     }
 
@@ -170,10 +232,14 @@ export function mount({ showView, report, preview, pending, save }) {
     $('address').placeholder = OFFICIAL_URL;
     $('delivery').append(new Option('浏览器直连', CONNECTIONS.direct), new Option('由酒馆发送', CONNECTIONS.server));
     for (const model of MODELS) $('models').append(new Option(model, model));
-    window.addEventListener('pagehide', () => directory?.abort());
+    window.addEventListener('pagehide', () => {
+        directory?.abort();
+        modelRequest?.abort();
+    });
     function editAddress() {
         $('key').value = '';
         $('address').setCustomValidity('');
+        clearModels();
         renderControls();
     }
     $('address').addEventListener('input', editAddress);
@@ -183,21 +249,25 @@ export function mount({ showView, report, preview, pending, save }) {
         editAddress();
         $('address').focus();
     });
-    for (const id of ['key', 'model']) $(id).addEventListener('input', () => renderControls());
+    $('key').addEventListener('input', () => { clearModels(); renderControls(); });
+    $('model').addEventListener('input', () => renderControls());
+    $('pull-models').addEventListener('click', () => {
+        pullModels().catch(error => console.error('[Gemini TTS]', error));
+    });
+    $('pulled-models').addEventListener('change', () => {
+        if ($('pulled-models').value) $('model').value = $('pulled-models').value;
+        renderControls();
+    });
     $('delivery').addEventListener('change', () => {
         $('address').setCustomValidity('');
+        clearModels();
         renderControls();
     });
     $('connection').addEventListener('submit', event => {
         event.preventDefault();
         if (!connectionChanged()) return;
         const next = draft();
-        try { resolveApiBase(next.baseUrl, next.connection === CONNECTIONS.server); }
-        catch {
-            $('address').setCustomValidity(RELAY_COPY.invalidAddress);
-            $('address').reportValidity();
-            return;
-        }
+        if (!validateAddress(next)) return;
         save(next, { section: 'connection', afterSave() {
             preview.stop();
             resetDirectory();

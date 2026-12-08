@@ -101,6 +101,38 @@ test('Fish relay rejects a declared WAV for an MP3 request without relabeling th
     assert.deepEqual(await result.json(), { code: 'fish_invalid_audio' });
 });
 
+test('Fish relay passes third-party model IDs without falling back to a billable official model', async t => {
+    const model = 'private-voice-engine';
+    const host = await fixture(t, (req, res) => {
+        assert.equal(req.headers.model, model);
+        req.resume();
+        res.writeHead(200, { 'Content-Type': 'audio/mpeg' }).end('audio');
+    });
+    assert.equal((await host.post('speak', { ...synth, model, baseUrl: '' })).status, 400);
+    assert.equal(host.requests.length, 0);
+    assert.equal(await (await host.post('speak', { ...synth, model })).text(), 'audio');
+    assert.equal(host.requests.length, 1);
+});
+
+test('Gemini relay lists speech models with the current service key, using only the list endpoint', async t => {
+    const host = await fixture(t, (req, res) => {
+        const url = new URL(req.url, baseUrl);
+        assert.equal(req.method, 'GET');
+        assert.equal(url.pathname, '/fixture/v1beta/models');
+        assert.equal(url.searchParams.get('pageToken'), 'next');
+        assert.equal(req.headers['x-goog-api-key'], 'gemini-fixture-key');
+        assert.equal(req.headers.cookie, undefined);
+        res.end(JSON.stringify({ models: [{ name: 'models/custom-tts' }, { name: 'models/text-only' }], nextPageToken: 'last' }));
+    }, 'gemini');
+    const input = { baseUrl, apiKey: 'gemini-fixture-key', pageToken: 'next' };
+    assert.equal((await host.post('models', input, { authenticated: false })).status, 403);
+    assert.equal((await host.post('models', { ...input, baseUrl: 'https://127.0.0.1' })).status, 400);
+    assert.equal(host.requests.length, 0);
+    const result = await host.post('models', input);
+    assert.deepEqual(await result.json(), { models: ['custom-tts'], next: 'last' });
+    assert.equal(host.requests.length, 1);
+});
+
 test('long Fish synthesis forwards the first bytes and stops the upstream connection on browser cancellation', { timeout: 5000 }, async t => {
     let closeUpstream;
     const closed = new Promise(resolve => { closeUpstream = resolve; });

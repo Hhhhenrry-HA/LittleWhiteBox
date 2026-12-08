@@ -8,11 +8,8 @@ pre:has(+ .xiaobaix-iframe) {
 .littlewhitebox [hidden] { display: none !important; }
 .littlewhitebox :is(button, summary, select, label:has(input[type="checkbox"])) { cursor: pointer; }
 .littlewhitebox button { font: inherit; color: inherit; }
-.littlewhitebox :is(.lwb-title,.lwb-link,.lwb-scopes button) { background: transparent; border: 0; }
-.littlewhitebox .lwb-head { gap: 12px; justify-content: flex-start; }
-.lwb-title, .lwb-link, .lwb-check, .lwb-row, .lwb-actions, .lwb-foot, .littlewhitebox-setting-row { display: flex; align-items: center; }
-.lwb-title { gap: 8px; padding: 0 4px; min-height: 32px; }
-.lwb-head .inline-drawer-icon { font-size: .82em; }
+.littlewhitebox :is(.lwb-link,.lwb-scopes button) { background: transparent; border: 0; }
+.lwb-link, .lwb-check, .lwb-row, .lwb-actions, .lwb-foot, .littlewhitebox-setting-row { display: flex; align-items: center; }
 .littlewhitebox input[role="switch"] { appearance: none; width: 30px; height: 18px; border: 1px solid currentColor; border-radius: 12px; background: transparent; position: relative; }
 .littlewhitebox input[role="switch"]::after { content: ""; position: absolute; inset: 3px auto auto 3px; width: 10px; height: 10px; background: currentColor; border-radius: 50%; }
 .littlewhitebox input[role="switch"]:checked::after { left: 15px; }
@@ -22,13 +19,14 @@ pre:has(+ .xiaobaix-iframe) {
 .littlewhitebox :is(button,summary,select,input):focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 .lwb-check { gap: 6px; min-height: 38px; margin: 0; white-space: nowrap; }
 .littlewhitebox input[type="checkbox"] { margin: 0; flex: none; }
-.lwb-head .lwb-link, .lwb-end, #xiaobaix_xposition_btn { margin-inline-start: auto; }
+.lwb-end, #xiaobaix_xposition_btn { margin-inline-start: auto; }
 .littlewhitebox .lwb-link, .lwb-foot a { padding: 3px 4px; min-height: 36px; font-size: .88em; text-decoration: none; gap: 5px; white-space: nowrap; }
 .littlewhitebox :is(.lwb-link,.lwb-foot a):hover { text-decoration: underline; }
 .lwb-apps { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; padding: 8px 0 3px; }
 .littlewhitebox .menu_button { width: auto; margin: 0; }
 .lwb-apps .menu_button { min-height: 40px; padding: 3px; white-space: nowrap; }
-.lwb-foot { padding: 2px var(--lwb-inset); font-size: .9em; }
+.lwb-master-row, .lwb-foot { padding: 2px var(--lwb-inset); }
+.lwb-foot { font-size: .9em; }
 .lwb-group, .lwb-foot { border-top: 1px solid var(--lwb-line); }
 .lwb-group > summary { display: flex; align-items: center; justify-content: space-between; min-height: 45px; padding: 5px var(--lwb-inset); font-weight: 600; list-style: none; }
 .lwb-group > summary::-webkit-details-marker { display: none; }

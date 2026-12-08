@@ -150,6 +150,19 @@ test('Fish reuses each canonical API address separately, including nested third-
     assert.equal(fetch.mock.callCount(), 3);
 });
 
+test('Fish sends a custom model to its third-party service but blocks unknown IDs on the billed official API', async t => {
+    mockDecoder(t);
+    const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(mp3(), { headers: { 'Content-Type': 'audio/mpeg' } }));
+    const cfg = config();
+    const cache = makeCache();
+    const model = 'private-voice-engine';
+    await assert.rejects(fish.synthesize('文本', { model }, cfg, cache), { code: 'invalid_request' });
+    assert.equal(fetch.mock.callCount(), 0);
+    await fish.synthesize('文本', {}, { ...cfg, fish: { ...cfg.fish, baseUrl: 'https://third.example/fish', model } }, cache);
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.equal(fetch.mock.calls[0].arguments[1].headers.model, model);
+});
+
 function prepareFloor(t, segments, { supported = true, cache = makeCache() } = {}) {
     const original = globalThis.MediaSource;
     globalThis.MediaSource = { isTypeSupported: format => supported && format === 'audio/mpeg' };

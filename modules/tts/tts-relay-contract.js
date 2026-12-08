@@ -1,5 +1,5 @@
 export const CONNECTIONS = Object.freeze({ direct: 'direct', server: 'server' });
-export const TTS_OPERATIONS = Object.freeze({ search: 'search', speak: 'speak' });
+export const TTS_OPERATIONS = Object.freeze({ search: 'search', speak: 'speak', models: 'models' });
 
 export function resolveTtsBase(value, officialUrl, viaServer) {
     const url = new URL(value.trim() || officialUrl);

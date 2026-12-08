@@ -3,6 +3,10 @@ import { resolveTtsBase, TTS_OPERATIONS } from '../../tts-relay-contract.js';
 export const OFFICIAL_URL = 'https://api.fish.audio';
 export const FISH_SERVICE = 'tts/fish';
 export const FISH_OPERATIONS = TTS_OPERATIONS;
+// Fish's public API bills unknown IDs as s3-pro. Only custom endpoints may use other IDs.
+export const MODELS = Object.freeze(['s3-pro-free', 's3-pro', 'drama-3', 's2.1-pro', 's2.1-pro-free', 's2-pro', 's1']);
+export const validModel = (baseUrl, model) => typeof model === 'string' && /^[\x21-\x7e]+$/.test(model) &&
+    (new URL(baseUrl).hostname.replace(/\.$/, '') !== new URL(OFFICIAL_URL).hostname || MODELS.includes(model));
 export const FISH_ERRORS = Object.freeze({
     invalidRequest: 'fish_invalid_request',
     invalidAddress: 'fish_invalid_address',

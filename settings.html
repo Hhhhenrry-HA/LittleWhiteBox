@@ -1,10 +1,13 @@
 <div class="inline-drawer littlewhitebox">
-  <div class="inline-drawer-header standoutHeader lwb-head">
-    <button type="button" class="inline-drawer-toggle lwb-title" aria-expanded="false" aria-controls="lwb-settings-body"><b>小白X</b><span class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></span></button>
-    <label class="lwb-check"><input id="xiaobaix_enabled" type="checkbox" role="switch" aria-label="启用小白X">启用</label>
-    <button id="xiaobaix-debug-btn" class="lwb-link" type="button"><span class="dbg-light"></span>监控</button>
+  <div class="inline-drawer-toggle inline-drawer-header">
+    <b id="lwb-settings-title">小白X</b>
+    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down" aria-labelledby="lwb-settings-title" aria-controls="lwb-settings-body" aria-expanded="false"></div>
   </div>
   <div class="inline-drawer-content" id="lwb-settings-body">
+    <div class="lwb-actions lwb-master-row">
+      <label class="lwb-check"><input id="xiaobaix_enabled" type="checkbox" role="switch">启用小白X</label>
+      <button id="xiaobaix-debug-btn" class="lwb-link lwb-end" type="button"><span class="dbg-light"></span>监控</button>
+    </div>
     <details class="lwb-group" name="littlewhitebox-settings">
       <summary>渲染与模板</summary>
       <div class="lwb-body">

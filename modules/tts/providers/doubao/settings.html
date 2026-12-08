@@ -281,6 +281,7 @@ body {
     margin-bottom: 12px;
 }
 .credential-heading [data-configured="true"] { color: var(--success); }
+.seed3-key-link { color: #fff; text-decoration: underline; }
 
 .form-label { 
     display: block; 
@@ -841,7 +842,7 @@ select.input { cursor: pointer; }
     line-height: 1.6; 
 }
 
-.guide-box a { color: var(--accent); }
+.guide-box a:not(.seed3-key-link) { color: var(--accent); }
 
 .guide-box code {
     background: var(--bg-input); 
@@ -1085,7 +1086,7 @@ select.input { cursor: pointer; }
                                 <input type="password" id="seed3ApiKey" class="input" autocomplete="off" placeholder="火山引擎语音 API Key" data-tts-config-input disabled>
                                 <button id="toggleSeed3Key" class="btn btn-icon" type="button" aria-label="显示 API Key" aria-pressed="false"><i class="fa-solid fa-eye"></i></button>
                             </div>
-                            <p class="form-hint"><a href="https://console.volcengine.com/speech/new/setting/apikeys?projectName=default" target="_blank" rel="noopener noreferrer">获取 3.0 API Key</a></p>
+                            <p class="form-hint"><a class="seed3-key-link" href="https://console.volcengine.com/speech/new/setting/apikeys?projectName=default" target="_blank" rel="noopener noreferrer">获取 3.0 API Key</a></p>
                         </div>
                     </section>
                 </div>
@@ -1368,7 +1369,7 @@ select.input { cursor: pointer; }
                 <div class="guide-box">
                     <h3><i class="fa-solid fa-key"></i> 豆包语音 3.0：获取 API Key</h3>
                     <div class="guide-link">
-                        <a href="https://console.volcengine.com/speech/new/setting/apikeys?projectName=default" target="_blank" rel="noopener noreferrer">打开火山引擎 API Key 管理</a>
+                        <a class="seed3-key-link" href="https://console.volcengine.com/speech/new/setting/apikeys?projectName=default" target="_blank" rel="noopener noreferrer">打开火山引擎 API Key 管理</a>
                     </div>
                 </div>
 

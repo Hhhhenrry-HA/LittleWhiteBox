@@ -1,7 +1,7 @@
 import { MediaApiError } from '../../../../shared/media-api.js';
 import { CONNECTIONS, TTS_OPERATIONS } from '../../tts-relay-contract.js';
 import { RELAY_COPY, relayHostMessage, requestTtsRelay } from '../../tts-relay-client.js';
-import { catalogRequest, GEMINI_ERRORS, GEMINI_SERVICE, isEventStream, parseCatalog, PCM_MIME, PCM_RATE, resolveApiBase, speechRequest } from './protocol.js';
+import { catalogRequest, GEMINI_ERRORS, GEMINI_SERVICE, isEventStream, modelsRequest, parseCatalog, parseModels, PCM_MIME, PCM_RATE, resolveApiBase, speechRequest } from './protocol.js';
 
 export { PCM_RATE } from './protocol.js';
 export const COPY = {
@@ -11,6 +11,8 @@ export const COPY = {
     interrupted: 'Gemini 朗读提前结束。请检查服务的单次输出上限。',
     network: '连不上当前 Gemini 地址，请检查地址和网络。',
     unavailable: '当前服务没有提供 Gemini 音色库。仍可使用精选音色或按 ID 收藏。',
+    modelsUnavailable: '当前服务未提供模型列表，可以手填模型 ID。',
+    invalidModels: '当前服务返回的模型列表无法读取，可以手填模型 ID。',
     rejected: '当前 Gemini 地址拒绝了请求，请检查 API Key。',
     quota: 'Gemini 请求达到额度上限，请检查当前服务的额度。',
     failed: status => `Gemini 请求失败（${status}）。`,
@@ -18,13 +20,14 @@ export const COPY = {
 
 async function send(operation, base, connection, apiKey, payload, signal) {
     const search = operation === TTS_OPERATIONS.search;
+    const list = operation === TTS_OPERATIONS.models;
     const viaServer = connection === CONNECTIONS.server;
     let response;
     try {
         if (viaServer) response = await requestTtsRelay(GEMINI_SERVICE, operation,
-            { baseUrl: base, apiKey, [search ? 'filters' : 'speech']: payload }, signal);
+            { baseUrl: base, apiKey, [list ? 'pageToken' : search ? 'filters' : 'speech']: payload }, signal);
         else {
-            const { url, ...request } = (search ? catalogRequest : speechRequest)(base, apiKey, payload);
+            const { url, ...request } = (list ? modelsRequest : search ? catalogRequest : speechRequest)(base, apiKey, payload);
             response = await fetch(url, { ...request, credentials: 'omit', redirect: 'error', cache: 'no-store', signal });
         }
     } catch (cause) {
@@ -36,14 +39,39 @@ async function send(operation, base, connection, apiKey, payload, signal) {
         const code = viaServer ? (await response.json().catch(() => null))?.code : GEMINI_ERRORS.upstream;
         if (!viaServer) await response.body?.cancel();
         const upstream = status === 401 || status === 403 ? COPY.rejected : status === 429 ? COPY.quota : COPY.failed(status);
-        const message = code === GEMINI_ERRORS.upstream ? (search && [404, 405, 501].includes(status) ? COPY.unavailable : upstream) :
+        const missingCatalog = [404, 405, 501].includes(status);
+        const message = code === GEMINI_ERRORS.upstream ? (missingCatalog && list ? COPY.modelsUnavailable : missingCatalog && search ? COPY.unavailable : upstream) :
             code === GEMINI_ERRORS.network ? RELAY_COPY.network :
             code === GEMINI_ERRORS.invalidAddress ? RELAY_COPY.invalidAddress :
             code === GEMINI_ERRORS.invalidCatalog ? COPY.unavailable :
+            code === GEMINI_ERRORS.invalidModels ? COPY.invalidModels :
             code === GEMINI_ERRORS.invalidAudio ? COPY.invalidAudio : relayHostMessage(status, code, COPY.failed(status));
         throw Object.assign(new Error(message), { status });
     }
     return response;
+}
+
+export async function listSpeechModels(settings, signal) {
+    const { connection, apiKey = '' } = settings;
+    const base = resolveApiBase(settings.baseUrl, connection === CONNECTIONS.server);
+    const models = new Set();
+    const cursors = new Set();
+    let next = '';
+    do {
+        const response = await send(TTS_OPERATIONS.models, base, connection, apiKey, next, signal);
+        try {
+            const data = await response.json();
+            const page = connection === CONNECTIONS.server ? data : parseModels(data);
+            for (const model of page.models) models.add(model);
+            next = page.next;
+            if (next && cursors.has(next)) throw new Error('Repeated Gemini model cursor');
+            cursors.add(next);
+        } catch (error) {
+            signal?.throwIfAborted();
+            throw new Error(COPY.invalidModels, { cause: error });
+        }
+    } while (next);
+    return [...models];
 }
 
 export async function searchVoices(settings, { query, language, gender, pageToken }, signal) {

@@ -1,9 +1,9 @@
 import { Buffer } from 'node:buffer';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { searchVoices } from '../providers/gemini/api.js';
+import { listSpeechModels, searchVoices } from '../providers/gemini/api.js';
 import { buildCacheKey, synthesize } from '../providers/gemini/synthesis.js';
-import { resolveApiBase } from '../providers/gemini/config.js';
+import { normalizeSettings, resolveApiBase } from '../providers/gemini/config.js';
 
 const audio = { event_type: 'step.delta', delta: { type: 'audio', data: 'AAABAA==' } };
 const terminal = status => ({ event_type: 'interaction.completed', interaction: { status } });
@@ -18,6 +18,29 @@ const createCache = () => {
     };
 };
 const settings = { baseUrl: 'https://proxy.test/speech', apiKey: 'proxy-fixture', model: 'proxy-model' };
+
+test('Gemini model discovery follows pages on the chosen endpoint without changing the saved model', async t => {
+    const newSettings = {};
+    normalizeSettings(newSettings);
+    assert.equal(newSettings.model, 'gemini-3.8-flash-tts');
+    const saved = { ...settings, model: 'gemini-3.8-flash-lite-tts' };
+    normalizeSettings(saved);
+    const fetch = t.mock.method(globalThis, 'fetch', async (url, init) => {
+        const endpoint = new URL(url);
+        assert.equal(endpoint.origin + endpoint.pathname, 'https://proxy.test/speech/v1beta/models');
+        assert.equal(init.method, 'GET');
+        assert.equal(init.headers['x-goog-api-key'], saved.apiKey);
+        assert.equal(init.redirect, 'error');
+        assert.equal(endpoint.searchParams.has('key'), false);
+        return endpoint.searchParams.has('pageToken')
+            ? Response.json({ models: [{ name: 'models/studio-tts' }, { name: 'models/studio-tts-v2' }] })
+            : Response.json({ models: [{ name: 'models/gemini-text' }, { name: 'models/studio-tts' }], nextPageToken: 'next' });
+    });
+    assert.deepEqual(await listSpeechModels(saved), ['studio-tts', 'studio-tts-v2']);
+    assert.equal(fetch.mock.callCount(), 2);
+    assert.equal(new URL(fetch.mock.calls[1].arguments[0]).searchParams.get('pageToken'), 'next');
+    assert.equal(saved.model, 'gemini-3.8-flash-lite-tts');
+});
 
 test('Gemini keeps custom paths and credentials scoped to the selected endpoint, including directory search', async t => {
     const calls = t.mock.method(globalThis, 'fetch', async () => Response.json({ voices: [

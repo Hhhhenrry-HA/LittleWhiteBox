@@ -58,6 +58,9 @@ input::placeholder { color: var(--muted); }
 .connection-with-address { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 .connection-with-address .address { grid-column: span 2; }
 .connection-with-address .model { min-width: 0; }
+.model-picker { grid-column: span 2; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .6rem; }
+.model-picker label, .model-picker select, .model-picker [role="status"] { grid-column: 1 / -1; }
+.model-picker [role="status"] { font-size: .86rem; }
 .address-with-reset { display: grid; grid-template-columns: 1fr auto; gap: .2rem .45rem; align-items: center; min-width: 0; }
 .address-with-reset input { grid-column: 1 / -1; }
 .address-with-reset .plain { min-height: auto; padding: 0 .1rem; font-size: .8rem; }
@@ -121,6 +124,7 @@ dialog label { display: grid; gap: .35rem; margin-bottom: .75rem; }
     .connection { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
     .key { grid-column: span 2; }
     .connection-with-address .address { grid-column: 1 / -1; }
+    .model-picker { grid-column: 1 / -1; }
     .voice-row { grid-template-columns: 1fr; gap: .25rem; }
     .voice-row:has([data-action="favorite"]) { grid-template-columns: minmax(0, 1fr) auto; }
     .voice-actions button { padding-inline: .52rem; }

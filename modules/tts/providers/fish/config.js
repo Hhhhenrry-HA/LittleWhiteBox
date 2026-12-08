@@ -1,8 +1,8 @@
 import { CONNECTIONS } from '../../tts-relay-contract.js';
+import { MODELS } from './protocol.js';
 export { CONNECTIONS };
 
 export const SETTINGS_KEY = 'fish';
-export const MODELS = Object.freeze(['s3-pro-free', 's3-pro', 'drama-3', 's2.1-pro']);
 export const DEFAULT_MODEL = MODELS[0];
 
 export function normalizeSettings(settings) {

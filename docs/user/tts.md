@@ -9,7 +9,7 @@
 ## Fish Audio
 
 1. 打开 **扩展设置 → 小白X → 画图与语音**，选 `Fish Audio`，点 `语音设置`。
-2. 打开「连接设置」。**API 地址**留空使用 Fish 官网，也可以填兼容 Fish 的第三方接口根地址（如 `https://example.com/fish`）。填该地址对应的 API Key，选模型并保存。默认模型是 [`s3-pro-free`](https://docs.fish.audio/developer-guide/models-pricing/models/s3-pro#free-tier-s3-pro-free)；换模型保留收藏。
+2. 打开「连接设置」。**API 地址**留空使用 Fish 官网，也可以填兼容 Fish 的第三方接口根地址（如 `https://example.com/fish`）。填该地址对应的 API Key。官网可从建议中选模型，默认是 [`s3-pro-free`](https://docs.fish.audio/developer-guide/models-pricing/models/s3-pro#free-tier-s3-pro-free)；第三方可手填服务给你的模型 ID。保存连接后生效，换模型保留收藏。
 3. 在「音色库」里试听、收藏。打开时先看推荐；输入关键词会先筛推荐，点「在线搜索」、按回车或切换语言、排序会查询 Fish 的在线音色库。「我的音色」也支持按音色 ID 收藏。
 4. 在「我的音色」或聊天的播放器里选默认朗读声。楼层和悬浮菜单只显示收藏。没有设置默认音色时，使用 Fish 的服务默认声线。
 
@@ -19,9 +19,11 @@
 
 ## Gemini
 
-在「语音后端」选 Gemini，再点「语音设置 → 连接设置」。**API 地址**留空使用 Google 官方地址；也可以填第三方的接口根地址（如 `https://example.com/gemini`）。地址里的路径前缀会保留。第三方需要兼容 [Gemini Interactions 的音频流](https://ai.google.dev/gemini-api/docs/speech-generation#streaming)。API Key 用该服务自己的密钥；第三方无需密钥时可留空。可选官方模型，也可以输入第三方提供的模型名称。
+在「语音后端」选 Gemini，再点「语音设置 → 连接设置」。**API 地址**留空使用 Google 官方地址；也可以填第三方的接口根地址（如 `https://example.com/gemini`）。地址里的路径前缀会保留。第三方需要兼容 [Gemini Interactions 的音频流](https://ai.google.dev/gemini-api/docs/speech-generation#streaming)。API Key 用该服务自己的密钥；第三方无需密钥时可留空。
 
-默认**浏览器直连**。浏览器连不上时，在「请求方式」选**由酒馆发送**，在线搜索、试听和朗读都会走[小白X 后端](server.md)。酒馆所在机器需要能访问当前接口的公开 HTTPS 地址。
+新配置默认用 `gemini-3.8-flash-tts`。「拉取模型」查询当前填写的地址，列出名称带 TTS 标记的模型；列表没有的模型可以直接手填。选好后点「保存连接」生效。
+
+默认**浏览器直连**。浏览器连不上时，在「请求方式」选**由酒馆发送**，拉取模型、在线搜索、试听和朗读都会走[小白X 后端](server.md)。酒馆所在机器需要能访问当前接口的公开 HTTPS 地址。
 
 「音色库」先显示官方精选音色；「在线搜索」只查当前地址的扩展音色库。服务未提供音色库时，仍可试精选音色或按 ID 收藏。「我的音色」里设为默认后，楼层、悬浮和自动朗读会使用它。长文边接收边播，只按已有配音指令分段；停止时取消当前请求。服务中途结束的语音不会写入缓存。
 
