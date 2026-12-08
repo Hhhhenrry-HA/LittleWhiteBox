@@ -216,6 +216,20 @@ for (const disabled of ['feature/chat', 'maintenance']) {
     });
 }
 
+// Turning off the master switch without a chat must release maintenance so
+// Story Summary can finish unregistering its listeners and interceptor.
+test('maintenance stops cleanly when the master switch is turned off without a chat', () => {
+    host.context = { chat: [] };
+    host.enabled = false;
+    try {
+        host.maintenance.stop();
+        assert.equal(host.requests.length, 0);
+        assert.equal(host.writes, 0);
+    } finally {
+        loadChatFile(host.currentFile);
+    }
+});
+
 test('disabling an accepted task before it drains prevents a model call', async () => {
     let enabled = true, requests = 0;
     const observed = [];

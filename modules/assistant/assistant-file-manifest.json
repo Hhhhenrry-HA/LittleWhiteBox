@@ -7861,7 +7861,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/generate/recall-reuse.js",
       "relativePath": "modules/story-summary/generate/recall-reuse.js",
       "extension": ".js",
-      "sizeBytes": 4711
+      "sizeBytes": 5148
     },
     {
       "source": "littlewhitebox",
@@ -8162,7 +8162,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/maintenance/scheduler.js",
       "relativePath": "modules/story-summary/maintenance/scheduler.js",
       "extension": ".js",
-      "sizeBytes": 5146
+      "sizeBytes": 5155
     },
     {
       "source": "littlewhitebox",
@@ -8302,7 +8302,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/story-summary.js",
       "relativePath": "modules/story-summary/story-summary.js",
       "extension": ".js",
-      "sizeBytes": 239606
+      "sizeBytes": 239648
     },
     {
       "source": "littlewhitebox",
@@ -8631,7 +8631,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/tests/maintenance-scheduler.test.js",
       "relativePath": "modules/story-summary/tests/maintenance-scheduler.test.js",
       "extension": ".js",
-      "sizeBytes": 57189
+      "sizeBytes": 57686
     },
     {
       "source": "littlewhitebox",
@@ -8771,7 +8771,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/tests/recall-reuse.test.js",
       "relativePath": "modules/story-summary/tests/recall-reuse.test.js",
       "extension": ".js",
-      "sizeBytes": 9187
+      "sizeBytes": 10240
     },
     {
       "source": "littlewhitebox",
@@ -12257,7 +12257,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/fish/protocol.js",
       "relativePath": "modules/tts/providers/fish/protocol.js",
       "extension": ".js",
-      "sizeBytes": 2046
+      "sizeBytes": 2045
     },
     {
       "source": "littlewhitebox",

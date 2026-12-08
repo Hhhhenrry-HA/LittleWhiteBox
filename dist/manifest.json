@@ -1,5 +1,5 @@
 {
-  "buildId": "d4670f829c6fcf881119",
+  "buildId": "bb2403ff1702ee0f7ce7",
   "entries": {
     "apps/assistant": {
       "file": "apps/assistant-Wu8EvEeG.js",
@@ -355,7 +355,7 @@
         "shared/abort-utils-C76zWFGO.js",
         "shared/server-storage-CNNrD8wg.js",
         "shared/host-BZSm11WF.js",
-        "shared/story-summary-DxggMWOS.js",
+        "shared/story-summary-CyyGKhX8.js",
         "shared/generate-interceptor-DSGIbheE.js",
         "shared/gallery-cache-DUB4BCr5.js",
         "shared/scene-source-Bl-xq7fv.js",
@@ -427,7 +427,7 @@
       ],
       "dynamicImports": [
         "shared/gateway-CU4NdjWP.js",
-        "shared/story-summary-DxggMWOS.js",
+        "shared/story-summary-CyyGKhX8.js",
         "shared/assistant-DCDhN4BI.js",
         "shared/tavern-BbIe9x4B.js",
         "runtime/agent-core-D7AnDuSu.js",
@@ -2910,14 +2910,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/story-summary-ClJaiye2.js": {
-      "imports": [
-        "shared/story-summary-DxggMWOS.js"
-      ],
-      "dynamicImports": [],
-      "css": []
-    },
-    "shared/story-summary-DxggMWOS.js": {
+    "shared/story-summary-CyyGKhX8.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/constants-RJ4jNr01.js",
@@ -2957,6 +2950,13 @@
         "shared/streaming-generation-BnFBtVZv.js",
         "runtime/agent-core-D7AnDuSu.js"
       ],
+      "css": []
+    },
+    "shared/story-summary-Lr_ewbAI.js": {
+      "imports": [
+        "shared/story-summary-CyyGKhX8.js"
+      ],
+      "dynamicImports": [],
       "css": []
     },
     "shared/streaming-generation-BnFBtVZv.js": {
