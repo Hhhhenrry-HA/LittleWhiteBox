@@ -53,8 +53,8 @@ export function createDirectorySearch(update, search = searchVoices) {
             try {
                 const voices = await search(filters, controller.signal);
                 if (current === controller) update('results', voices);
-            } catch {
-                if (current === controller) update('failed');
+            } catch (error) {
+                if (current === controller) update('failed', undefined, error);
             } finally {
                 if (current === controller) current = null;
             }

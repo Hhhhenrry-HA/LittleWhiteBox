@@ -27,8 +27,8 @@ import {
     prepareXiaobaiOsSettings,
     setXiaobaiOsEnabled,
 } from "./modules/xiaobai-os/index.js";
-import { initButtonCollapse } from "./widgets/button-collapse.js";
-import { initVariablesPanel, cleanupVariablesPanel } from "./modules/variables/variables-panel.js";
+import { getXBtnPosition, initButtonCollapse, setXBtnPosition } from "./widgets/button-collapse.js";
+import { createDefaultVariablesPanelSettings, initVariablesPanel, cleanupVariablesPanel } from "./modules/variables/variables-panel.js";
 import { initStreamingGeneration } from "./modules/streaming-generation.js";
 import { initVariablesCore as initLegacyVariablesCore, cleanupVariablesCore as cleanupLegacyVariablesCore } from "./modules/variables/variables-core.js";
 import { initState3, cleanupState3, openState3, syncState3Mode } from './modules/variables/state3/index.js';
@@ -106,7 +106,7 @@ extension_settings[EXT_ID] = extension_settings[EXT_ID] || {
     immersive: { enabled: false },
     xiaobaiOs: createDefaultXiaobaiOsSettings(),
     audio: { enabled: true },
-    variablesPanel: { enabled: false },
+    variablesPanel: createDefaultVariablesPanelSettings(),
     variablesCore: { enabled: true },
     variablesMode: '3.0',
     storySummary: { enabled: true },
@@ -123,6 +123,9 @@ extension_settings[EXT_ID] = extension_settings[EXT_ID] || {
 };
 
 const settings = extension_settings[EXT_ID];
+settings.variablesPanel ??= createDefaultVariablesPanelSettings();
+settings.variablesPanel.enabled ??= createDefaultVariablesPanelSettings().enabled;
+settings.templateEditor ??= createDefaultTemplateSettings();
 let replyProgressSettingsView = null;
 const replyProgressRuntime = createReplyProgressHostRuntime();
 let xiaobaiOsSettingsError = null;
@@ -678,7 +681,7 @@ function toggleSettingsControls(enabled) {
         'xiaobaix_draw_provider', 'xiaobaix_draw_open_settings',
         'xiaobaix_tts_provider', 'xiaobaix_tts_open_settings',
         'xiaobaix_ena_planner_enabled', 'xiaobaix_ena_planner_open_settings',
-        'xiaobaix_tavern_open_settings'
+        'xiaobaix_tavern_open_settings', 'xiaobaix_variables_open_settings', 'xiaobaix_reset_btn', 'xiaobaix_xposition_btn'
     ];
     controls.forEach(id => {
         $(`#${id}`).prop('disabled', !enabled).toggleClass('disabled-control', !enabled);
@@ -719,6 +722,8 @@ function syncFeatureActionButtons() {
         drawButton.disabled = !isXiaobaixEnabled;
         drawButton.classList.toggle('disabled-action', !isXiaobaixEnabled);
     }
+    const tasksEnabled = isXiaobaixEnabled && settings.tasks?.enabled === true;
+    $('.littlewhitebox .lwb-task-work, #toggle_task_bar').prop('disabled', !tasksEnabled);
     lockTauriTavernChatSurfaceSettings();
 }
 
@@ -846,7 +851,20 @@ async function setupSettings() {
             runtime: replyProgressRuntime,
         });
 
-        setupDebugButtonInSettings();
+        const drawer = settingsContainer.querySelector('.littlewhitebox.inline-drawer');
+        const collapseGroups = () => drawer.querySelectorAll('details[open]').forEach(group => { group.open = false; });
+        const hostPanel = settingsContainer.closest('.drawer-content');
+        if (hostPanel) new MutationObserver(() => {
+            if (hostPanel.classList.contains('closedDrawer')) collapseGroups();
+        }).observe(hostPanel, { attributes: true, attributeFilter: ['class'] });
+        $(drawer).on('inline-drawer-toggle', () => {
+            collapseGroups();
+            drawer.querySelector('.lwb-title').setAttribute('aria-expanded', String(drawer.querySelector('.inline-drawer-icon').classList.contains('up')));
+        });
+        $('#xiaobaix-debug-btn').on('click', observeAsyncCallback(async () => {
+            const { toggleDebugPanel } = await import('./modules/debug-panel/debug-panel.js');
+            await toggleDebugPanel();
+        }, { source: import.meta.url, operation: 'toggleDebugPanel' }));
 
         $("#xiaobaix_enabled").prop("checked", settings.enabled).on("change", observeAsyncCallback(async function () {
             const wasEnabled = settings.enabled;
@@ -919,8 +937,9 @@ async function setupSettings() {
             }, { source: import.meta.url, operation: "callback" }));
         });
 
-        $('#xiaobaix_xposition_btn').on('click', () => {
-            if (CHAT_SURFACE_MANAGED) queueMicrotask(syncTauriTavernMessageDecorators);
+        $('#xiaobaix_xposition_btn').val(getXBtnPosition()).on('change', function () {
+            setXBtnPosition(this.value);
+            if (CHAT_SURFACE_MANAGED) syncTauriTavernMessageDecorators();
         });
 
         const ttsSelect = document.getElementById('xiaobaix_tts_provider');
@@ -1097,11 +1116,11 @@ async function setupSettings() {
                 enaPlanner: 'xiaobaix_ena_planner_enabled'
             };
             const ON = ['tasks', 'variablesCore', 'storySummary', 'recorded'];
-            const OFF = ['preview', 'immersive', 'variablesPanel', 'storyOutline', 'enaPlanner'];
+            const OFF = ['preview', 'immersive', 'storyOutline', 'enaPlanner'];
             function setChecked(id, val) {
                 if (isTauriTavernControlLocked(id)) return;
                 const el = document.getElementById(id);
-                if (el) {
+                if (el && el.checked !== !!val) {
                     el.checked = !!val;
                     try { $(el).trigger('change'); } catch (caughtError) { console.warn({ source: import.meta.url, operation: "setChecked" }, caughtError); }
                 }
@@ -1109,6 +1128,8 @@ async function setupSettings() {
             ON.forEach(k => setChecked(MAP[k], true));
             OFF.forEach(k => setChecked(MAP[k], false));
             setChecked(MAP.templateEditor, createDefaultTemplateSettings().enabled);
+            setChecked(MAP.variablesPanel, createDefaultVariablesPanelSettings().enabled);
+            collapseGroups();
             replyProgressSettingsView?.resetDefaults();
             const osToggle = document.getElementById('xiaobaix_os_enabled');
             if (osToggle) osToggle.disabled = true;
@@ -1144,55 +1165,6 @@ async function setupSettings() {
     } catch (err) { console.warn({ source: import.meta.url, operation: "setupSettings" }, err); }
 }
 
-function setupDebugButtonInSettings() {
-    try {
-        if (document.getElementById('xiaobaix-debug-btn')) return;
-        const enableCheckbox = document.getElementById('xiaobaix_enabled');
-        if (!enableCheckbox) {
-            setTimeout(setupDebugButtonInSettings, 800);
-            return;
-        }
-        const row = enableCheckbox.closest('.flex-container') || enableCheckbox.parentElement;
-        if (!row) return;
-        const actionGroup = row;
-
-        const btn = document.createElement('div');
-        btn.id = 'xiaobaix-debug-btn';
-        btn.className = 'menu_button menu_button_icon littlewhitebox-inline-action-button';
-        btn.title = '切换调试监控';
-        btn.tabIndex = 0;
-        btn.innerHTML = '<span class="dbg-light"></span><span>监控</span>';
-
-        const onActivate = async () => {
-            try {
-                const mod = await import('./modules/debug-panel/debug-panel.js');
-                if (mod?.toggleDebugPanel) await mod.toggleDebugPanel();
-            } catch (e) { console.warn({ source: import.meta.url, operation: "onActivate" }, e); }
-        };
-        btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); observeBackgroundTask(onActivate(), { source: import.meta.url, operation: "callback" }); });
-        btn.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); observeBackgroundTask(onActivate(), { source: import.meta.url, operation: "callback" }); }
-        });
-
-        actionGroup.appendChild(btn);
-    } catch (e) { console.warn({ source: import.meta.url, operation: "setupDebugButtonInSettings" }, e); }
-}
-
-function setupMenuTabs() {
-    $(document).off('click.xiaobaixMenuTabs', '.menu-tab').on('click.xiaobaixMenuTabs', '.menu-tab', function () {
-        const targetId = $(this).attr('data-target');
-        $('.menu-tab').removeClass('active');
-        $('.settings-section').hide();
-        $(this).addClass('active');
-        $('.' + targetId).show();
-    });
-    setTimeout(() => {
-        $('.js-memory').show();
-        $('.task, .instructions').hide();
-        $('.menu-tab[data-target="js-memory"]').addClass('active');
-        $('.menu-tab[data-target="task"], .menu-tab[data-target="instructions"]').removeClass('active');
-    }, 300);
-}
 
 if (!CHAT_SURFACE_MANAGED) {
     window.processExistingMessages = processExistingMessages;
@@ -1223,7 +1195,6 @@ jQuery(observeAsyncCallback(async () => {
         observeBackgroundTask(watchCardLifecycle(window.SillyTavern.getContext(), (from, to) => syncAssistantWorkspaceDirectory(cardWorkspaceRoot(from), to ? cardWorkspaceRoot(to) : null)),
             { source: import.meta.url, operation: 'restoreCardWorkspace' });
         initPluginUpdate();
-        setupMenuTabs();
 
         try { initControlAudio(); } catch (e) { console.warn({ source: import.meta.url, operation: "module" }, e); }
 
@@ -1274,7 +1245,6 @@ jQuery(observeAsyncCallback(async () => {
             }
         }
 
-        setTimeout(setupMenuTabs, 500);
 
         setTimeout(() => {
             if (window.messagePreviewCleanup) {

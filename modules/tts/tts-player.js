@@ -2,6 +2,8 @@
  * TTS 队列播放器
  */
 
+import { createPcmStreamAudio } from './pcm-stream-audio.js';
+
 export class TtsPlayer {
     constructor({ ownership = null } = {}) {
         this.queue = [];
@@ -229,6 +231,11 @@ export class TtsPlayer {
     }
 
     _playStreamItem(item) {
+        const stream = item.streamFactory();
+        if (stream.pcmSampleRate) {
+            this._playPcmItem(item, stream);
+            return;
+        }
         let objectUrl = '';
         let mediaSource = null;
         let sourceBuffer = null;
@@ -236,7 +243,6 @@ export class TtsPlayer {
         let hasError = false;
         const queue = [];
 
-        const stream = item.streamFactory();
         this.currentStream = stream;
 
         const audio = new Audio();
@@ -258,7 +264,7 @@ export class TtsPlayer {
                 if (streamEnded && sourceBuffer && !sourceBuffer.updating && queue.length === 0) {
                     try {
                         if (mediaSource?.readyState === 'open') mediaSource.endOfStream();
-                    } catch (caughtError) { console.warn({ source: import.meta.url, operation: "pump" }, caughtError); }
+                    } catch (error) { handleStreamError(error); }
                 }
                 return;
             }
@@ -299,6 +305,7 @@ export class TtsPlayer {
                 sourceBuffer = mediaSource.addSourceBuffer(mimeType);
                 sourceBuffer.mode = 'sequence';
                 sourceBuffer.addEventListener('updateend', pump);
+                sourceBuffer.addEventListener('error', event => handleStreamError(audio.error || event));
             } catch (err) {
                 handleStreamError(err);
                 return;
@@ -332,7 +339,7 @@ export class TtsPlayer {
             this._notifyState('progress', item, { currentTime: audio.currentTime || 0, duration: audio.duration || 0 });
         };
 
-        audio.onplay = () => {
+        audio.onplaying = () => {
             if (this.currentAudio !== audio) return;
             if (this._suspended) { audio.pause(); return; }
             this.isPlaying = true;
@@ -361,6 +368,45 @@ export class TtsPlayer {
         this._playAudio(audio, item);
     }
 
+    _playPcmItem(item, stream) {
+        this.currentStream = stream;
+        const fail = error => {
+            console.error('[TTS Player] 流式播放失败:', error);
+            this._stopCurrent(true);
+            this.currentItem = null;
+            stream.onError?.(error);
+            this._notifyState('error', item);
+            this._playNext();
+        };
+        let audio;
+        try { audio = createPcmStreamAudio(stream.pcmSampleRate); }
+        catch (error) { fail(error); return; }
+        this.currentAudio = audio;
+        this.currentCleanup = () => audio.dispose();
+        audio.playbackRate = this.playbackRate;
+        audio.onloadedmetadata = () => this._notifyState('metadata', item, { duration: audio.duration });
+        audio.ontimeupdate = () => this._notifyState('progress', item, { currentTime: audio.currentTime, duration: audio.duration });
+        audio.onplay = () => {
+            this.isPlaying = true;
+            this._notifyState('playing', item);
+        };
+        audio.onpause = () => {
+            this.isPlaying = false;
+            this._notifyState('paused', item);
+        };
+        audio.onended = () => {
+            this._stopCurrent();
+            this.currentItem = null;
+            this._notifyState('ended', item);
+            this._playNext();
+        };
+        this._playAudio(audio, item);
+        stream.start(
+            bytes => { if (this.currentAudio === audio) audio.append(bytes); },
+            () => { if (this.currentAudio === audio) audio.finish(); },
+        ).catch(error => { if (this.currentAudio === audio) fail(error); });
+    }
+
     _playAudio(audio, item) {
         audio.play().catch(err => {
             if (this.currentAudio !== audio || this._suspended) return;
@@ -377,7 +423,8 @@ export class TtsPlayer {
             try { this.currentStream?.abort?.(); } catch (caughtError) { console.warn({ source: import.meta.url, operation: "_stopCurrent" }, caughtError); }
         }
         if (audio) {
-            audio.onloadedmetadata = audio.ontimeupdate = audio.onplay = audio.onpause = audio.onended = audio.onerror = null;
+            audio.onloadedmetadata = audio.ontimeupdate = audio.onplay = audio.onplaying =
+                audio.onpause = audio.onended = audio.onerror = null;
             audio.pause();
         }
         this.currentCleanup?.();

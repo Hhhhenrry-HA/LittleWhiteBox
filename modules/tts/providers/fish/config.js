@@ -1,9 +1,12 @@
+import { CONNECTIONS } from '../../tts-relay-contract.js';
+export { CONNECTIONS };
+
 export const SETTINGS_KEY = 'fish';
 export const MODELS = Object.freeze(['s3-pro-free', 's3-pro', 'drama-3', 's2.1-pro']);
 export const DEFAULT_MODEL = MODELS[0];
 
 export function normalizeSettings(settings) {
-    const defaults = { apiKey: '', model: DEFAULT_MODEL, favorites: [], defaultVoice: '', speed: 1 };
+    const defaults = { baseUrl: '', connection: CONNECTIONS.direct, apiKey: '', model: DEFAULT_MODEL, favorites: [], defaultVoice: '', speed: 1 };
     let changed = false;
     for (const [key, value] of Object.entries(defaults)) {
         if (settings[key] !== undefined) continue;

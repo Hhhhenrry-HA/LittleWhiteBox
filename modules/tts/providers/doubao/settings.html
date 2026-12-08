@@ -121,65 +121,6 @@ body {
     gap: 8px; 
 }
 
-.header-toggles {
-    display: flex;
-    gap: 6px;
-}
-
-.header-toggle {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 4px 8px;
-    background: var(--bg-input);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    font-size: 11px;
-    color: var(--text-secondary);
-    cursor: pointer;
-    transition: all 0.15s;
-    white-space: nowrap;
-}
-
-.header-toggle:hover {
-    border-color: var(--border-light);
-    color: var(--text-primary);
-}
-
-.header-toggle input[type="checkbox"] {
-    width: 14px;
-    height: 14px;
-    accent-color: var(--accent);
-    cursor: pointer;
-    margin: 0;
-}
-
-.header-badge {
-    display: flex; 
-    align-items: center; 
-    gap: 5px; 
-    padding: 4px 10px;
-    background: var(--bg-input); 
-    border: 1px solid var(--border);
-    border-radius: 12px; 
-    font-size: 10px; 
-    color: var(--text-muted);
-    transition: all 0.2s;
-}
-.header-badge i { 
-    font-size: 5px; 
-    opacity: 0.5;
-}
-.header-badge.active { 
-    color: var(--text-secondary); 
-    border-color: var(--border-light);
-}
-.header-badge.active i { 
-    color: var(--accent);
-    opacity: 1;
-}
-
-.header-spacer { flex: 1; min-width: 10px; }
 
 .header-close {
     width: 36px; height: 36px; min-width: 36px;
@@ -238,6 +179,10 @@ body {
    ═══════════════════════════════════════════════════════════════ */
 
 .nav-item {
+    background: transparent;
+    border: none;
+    font-family: inherit;
+    text-align: left;
     display: flex; 
     align-items: center; 
     gap: 10px; 
@@ -452,61 +397,10 @@ select.input { cursor: pointer; }
 .btn-sm { padding: 6px 10px; min-height: 32px; font-size: 12px; }
 .btn-xs { padding: 4px 8px; min-height: 28px; font-size: 11px; }
 
-.btn.saving { pointer-events: none; opacity: 0.7; }
-.btn.save-success { 
-    background: var(--success-soft) !important; 
-    border-color: rgba(144, 212, 160, 0.3) !important; 
-    color: var(--success) !important; 
-    pointer-events: none; 
-}
-
 /* ═══════════════════════════════════════════════════════════════
-   Slider
+   Empty states
    ═══════════════════════════════════════════════════════════════ */
 
-.slider-row { display: flex; align-items: center; gap: 12px; }
-.slider-row input[type="range"] { 
-    flex: 1; 
-    height: 4px; 
-    accent-color: var(--accent); 
-    cursor: pointer;
-    opacity: 0.8;
-}
-.slider-row input[type="range"]:hover { opacity: 1; }
-.slider-row .slider-val { 
-    min-width: 50px; 
-    text-align: right; 
-    font-size: 13px; 
-    color: var(--text-secondary);
-    font-variant-numeric: tabular-nums;
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   Rules Editor
-   ═══════════════════════════════════════════════════════════════ */
-
-.rules-editor { 
-    border: 1px solid var(--border); 
-    border-radius: 8px; 
-    overflow: hidden; 
-}
-
-.rules-header {
-    display: flex; 
-    align-items: center; 
-    justify-content: space-between;
-    padding: 10px 12px; 
-    background: var(--bg-tertiary); 
-    border-bottom: 1px solid var(--border);
-}
-.rules-header-title { 
-    font-size: 11px; 
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-}
-
-.rules-list { max-height: 200px; overflow-y: auto; }
 
 .rules-empty { 
     padding: 20px; 
@@ -515,55 +409,6 @@ select.input { cursor: pointer; }
     font-size: 12px; 
 }
 
-.rule-item {
-    display: flex; 
-    align-items: center; 
-    gap: 8px;
-    padding: 8px 12px; 
-    border-bottom: 1px solid var(--border);
-}
-.rule-item:last-child { border-bottom: none; }
-.rule-item:hover { background: rgba(255,255,255,0.02); }
-
-.rule-input {
-    flex: 1; 
-    padding: 6px 10px; 
-    min-width: 0;
-    background: var(--bg-input); 
-    border: 1px solid var(--border);
-    border-radius: 6px; 
-    color: var(--text-primary); 
-    font-size: 12px;
-}
-.rule-input:focus { 
-    outline: none; 
-    border-color: var(--border-focus); 
-}
-.rule-input::placeholder { color: var(--text-dim); }
-
-.rule-arrow { 
-    color: var(--text-dim); 
-    font-size: 11px; 
-    flex-shrink: 0; 
-}
-
-.rule-delete {
-    width: 28px; 
-    height: 28px; 
-    border: none; 
-    background: transparent;
-    color: var(--text-dim); 
-    cursor: pointer; 
-    border-radius: 4px;
-    display: flex; 
-    align-items: center; 
-    justify-content: center;
-    transition: all 0.15s;
-}
-.rule-delete:hover { 
-    background: var(--error-soft); 
-    color: var(--error); 
-}
 
 /* ═══════════════════════════════════════════════════════════════
    Current Voice Card - 极简版
@@ -924,35 +769,6 @@ select.input { cursor: pointer; }
    Stats Card
    ═══════════════════════════════════════════════════════════════ */
 
-.stats-card { 
-    display: flex; 
-    align-items: center; 
-    justify-content: space-between; 
-    flex-wrap: wrap; 
-    gap: 16px; 
-}
-
-.stats-group { 
-    display: flex; 
-    gap: 32px; 
-}
-
-.stats-item { text-align: center; }
-
-.stats-value { 
-    font-size: 28px; 
-    font-weight: 700; 
-    color: var(--text-primary);
-    font-variant-numeric: tabular-nums;
-}
-
-.stats-label { 
-    font-size: 11px; 
-    color: var(--text-muted); 
-    margin-top: 2px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-}
 
 /* ═══════════════════════════════════════════════════════════════
    Tip Box - 极简版
@@ -1101,6 +917,9 @@ select.input { cursor: pointer; }
 .mobile-nav-inner::-webkit-scrollbar { display: none; }
 
 .mobile-nav-item {
+    background: transparent;
+    border: none;
+    font-family: inherit;
     flex: 1; 
     min-width: 60px; 
     display: flex; 
@@ -1153,8 +972,6 @@ select.input { cursor: pointer; }
     .card { padding: 16px; }
     .form-row { grid-template-columns: 1fr; }
     .voice-filters select { min-width: calc(50% - 4px); }
-    .stats-card { flex-direction: column; align-items: stretch; }
-    .stats-group { justify-content: space-around; }
     .voice-add-row { flex-wrap: wrap; }
     .voice-add-row .form-group { min-width: calc(50% - 4px); }
     .preset-save-row { flex-wrap: wrap; }
@@ -1193,6 +1010,7 @@ select.input { cursor: pointer; }
 
 .hidden { display: none !important; }
 </style>
+<link rel="stylesheet" href="../../settings/common-settings.css">
 </head>
 
 <body>
@@ -1205,28 +1023,19 @@ select.input { cursor: pointer; }
             <div id="badge_auth" class="header-badge"><i class="fa-solid fa-circle"></i><span>鉴权</span></div>
         </div>
         <div class="header-spacer"></div>
-        <div class="header-toggles">
-            <label class="header-toggle" title="消息楼层内显示播放器">
-                <input type="checkbox" id="showFloorButton" checked>
-                <span>楼层</span>
-            </label>
-            <label class="header-toggle" title="屏幕固定位置显示播放器">
-                <input type="checkbox" id="showFloatingButton">
-                <span>悬浮</span>
-            </label>
-        </div>
         <button id="tts_close" class="header-close">✕</button>
     </header>
 
     <div class="app-body">
         <nav class="app-sidebar">
-            <div class="nav-item active" data-view="config"><i class="fa-solid fa-sliders"></i>基础配置</div>
-            <div class="nav-item" data-view="voice"><i class="fa-solid fa-user-astronaut"></i>音色管理</div>
+            <button type="button" class="nav-item active" data-view="config" aria-current="true"><i class="fa-solid fa-sliders"></i>基础配置</button>
+            <button type="button" class="nav-item" data-view="voice"><i class="fa-solid fa-user-astronaut"></i>音色管理</button>
             <div class="nav-divider"></div>
-            <div class="nav-item" data-view="advanced"><i class="fa-solid fa-gear"></i>高级设置</div>
-            <div class="nav-item" data-view="cache"><i class="fa-solid fa-database"></i>缓存管理</div>
+            <button type="button" class="nav-item" data-view="advanced"><i class="fa-solid fa-gear"></i>高级设置</button>
+            <button type="button" class="nav-item" data-view="reading"><i class="fa-solid fa-book-open"></i>朗读设置</button>
+            <button type="button" class="nav-item" data-view="cache"><i class="fa-solid fa-database"></i>本机缓存</button>
             <div class="nav-divider"></div>
-            <div class="nav-item" data-view="guide"><i class="fa-solid fa-circle-question"></i>使用说明</div>
+            <button type="button" class="nav-item" data-view="guide"><i class="fa-solid fa-circle-question"></i>使用说明</button>
         </nav>
 
         <main class="app-main">
@@ -1235,7 +1044,6 @@ select.input { cursor: pointer; }
             <div id="view-config" class="view active">
                 <div class="view-header">
                     <h2 class="view-title">基础配置</h2>
-                    <p class="view-desc">TTS 服务连接与朗读设置</p>
                 </div>
 
                 <div class="tip-box" style="margin-bottom: 16px;">
@@ -1282,49 +1090,6 @@ select.input { cursor: pointer; }
                     </section>
                 </div>
 
-                <div class="card">
-                    <div class="card-title">朗读设置</div>
-                    <div class="checkbox-row">
-                        <input type="checkbox" id="autoSpeak" checked>
-                        <label for="autoSpeak">AI 回复后自动朗读</label>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">语速</label>
-                        <div class="slider-row">
-                            <input type="range" id="speechRate" min="0.5" max="2.0" step="0.1" value="1.0">
-                            <span class="slider-val" id="speechRateValue">1.0x</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="card">
-                    <div class="card-title">文本过滤</div>
-                    <div class="form-group">
-                        <label class="form-label">跳过区间</label>
-                        <p class="form-hint" style="margin-bottom: 8px;">遇到「起始」后跳过，直到「结束」。起始或结束可单独留空。</p>
-                        <div class="rules-editor">
-                            <div class="rules-header">
-                                <span class="rules-header-title">当前规则</span>
-                                <button class="btn btn-sm" id="addSkipRule"><i class="fa-solid fa-plus"></i> 添加</button>
-                            </div>
-                            <div class="rules-list" id="skipRulesList"></div>
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <div class="checkbox-row" style="margin-bottom: 8px;">
-                            <input type="checkbox" id="readRangesEnabled">
-                            <label for="readRangesEnabled">启用只读区间（仅朗读匹配内容）</label>
-                        </div>
-                        <p class="form-hint" style="margin-bottom: 8px;">起始或结束可单独留空。</p>
-                        <div class="rules-editor">
-                            <div class="rules-header">
-                                <span class="rules-header-title">只读规则</span>
-                                <button class="btn btn-sm" id="addReadRule"><i class="fa-solid fa-plus"></i> 添加</button>
-                            </div>
-                            <div class="rules-list" id="readRulesList"></div>
-                        </div>
-                    </div>
-                </div>
 
                 <button id="saveConfigBtn" class="btn btn-primary" data-tts-config-input disabled><i class="fa-solid fa-floppy-disk"></i> 保存配置</button>
             </div>
@@ -1479,7 +1244,7 @@ select.input { cursor: pointer; }
                     </div>
                 </div>
 
-                <button class="btn btn-primary" id="saveVoiceBtn" style="margin-top: 8px;" data-tts-config-input disabled><i class="fa-solid fa-floppy-disk"></i> 保存音色设置</button>
+                <button class="btn btn-primary" id="saveVoiceBtn" style="margin-top: 8px;" data-tts-config-input disabled><i class="fa-solid fa-floppy-disk"></i> 保存默认音色</button>
             </div>
 
             <!-- 高级设置 -->
@@ -1538,61 +1303,8 @@ select.input { cursor: pointer; }
                 <button class="btn btn-primary" id="saveAdvancedBtn" data-tts-config-input disabled><i class="fa-solid fa-floppy-disk"></i> 保存高级设置</button>
             </div>
 
-            <!-- 缓存管理 -->
-            <div id="view-cache" class="view">
-                <div class="view-header">
-                    <h2 class="view-title">缓存管理</h2>
-                    <p class="view-desc">本地音频缓存统计与清理</p>
-                </div>
-
-                <div class="card">
-                    <div class="stats-card">
-                        <div class="stats-group">
-                            <div class="stats-item">
-                                <div class="stats-value" id="cacheCount">0</div>
-                                <div class="stats-label">缓存条数</div>
-                            </div>
-                            <div class="stats-item">
-                                <div class="stats-value" id="cacheSize">0 MB</div>
-                                <div class="stats-label">占用空间</div>
-                            </div>
-                            <div class="stats-item">
-                                <div class="stats-value" id="cacheHits">0</div>
-                                <div class="stats-label">命中</div>
-                            </div>
-                            <div class="stats-item">
-                                <div class="stats-value" id="cacheMisses">0</div>
-                                <div class="stats-label">未命中</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="card">
-                    <div class="card-title">缓存配置</div>
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label class="form-label">缓存天数</label>
-                            <input type="number" id="cacheDays" class="input" min="1" max="30">
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">最大条数</label>
-                            <input type="number" id="cacheMaxEntries" class="input" min="10" max="5000">
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">最大容量 (MB)</label>
-                            <input type="number" id="cacheMaxMB" class="input" min="10" max="5000">
-                        </div>
-                    </div>
-                </div>
-
-                <div class="btn-group">
-                    <button class="btn btn-primary" id="saveCacheBtn" data-tts-config-input disabled><i class="fa-solid fa-floppy-disk"></i> 保存</button>
-                    <button class="btn" id="cacheRefreshBtn"><i class="fa-solid fa-arrows-rotate"></i> 刷新</button>
-                    <button class="btn" id="cacheClearExpiredBtn"><i class="fa-solid fa-broom"></i> 清理过期</button>
-                    <button class="btn btn-danger" id="cacheClearAllBtn"><i class="fa-solid fa-trash"></i> 清空全部</button>
-                </div>
-            </div>
+            <div id="view-reading" class="view"></div>
+            <div id="view-cache" class="view"></div>
 
             <!-- 使用说明 -->
             <div id="view-guide" class="view">
@@ -1601,15 +1313,9 @@ select.input { cursor: pointer; }
                     <p class="view-desc">配音指令与开通流程</p>
                 </div>
 
+                <div id="common-tts-guide"></div>
                 <div class="guide-box">
-                    <h3><i class="fa-solid fa-terminal"></i> 配音指令</h3>
-                    <p>格式：<code>[tts:speaker=音色名;emotion=情绪;context=语气提示]</code> 放在正文前一行</p>
-                    <p>speaker、emotion、context 三个参数可任意组合、任意顺序，用分号分隔</p>
-                    <p>每遇到一个新 <code>[tts:...]</code> 块会分段朗读，按顺序播放</p>
-                    <p>未写 <code>speaker=</code> 的块使用当前选中的默认音色</p>
-                    
-                    <p style="margin-top: 12px;"><strong>音色（speaker）</strong></p>
-                    <p>只能指定"我的音色"中保存的名称。例如保存了名为"小白"的音色，则可用 <code>speaker=小白</code>。</p>
+                    <h3>豆包的情感和语气</h3>
                     
                     <p style="margin-top: 12px;"><strong>情感（emotion）可用值：</strong></p>
                     <pre>中文：开心、悲伤、生气、惊讶、恐惧、厌恶、激动、冷漠、中性、沮丧、撒娇、害羞、安慰、鼓励、咆哮、焦急、温柔、讲故事、自然讲述、情感电台、磁性、广告营销、气泡音、低语、新闻播报、娱乐八卦、方言、对话、闲聊、温暖、深情、权威
@@ -1680,11 +1386,12 @@ select.input { cursor: pointer; }
 
     <nav class="mobile-nav">
         <div class="mobile-nav-inner">
-            <div class="mobile-nav-item active" data-view="config"><i class="fa-solid fa-sliders"></i><span>配置</span></div>
-            <div class="mobile-nav-item" data-view="voice"><i class="fa-solid fa-user-astronaut"></i><span>音色</span></div>
-            <div class="mobile-nav-item" data-view="advanced"><i class="fa-solid fa-gear"></i><span>高级</span></div>
-            <div class="mobile-nav-item" data-view="cache"><i class="fa-solid fa-database"></i><span>缓存</span></div>
-            <div class="mobile-nav-item" data-view="guide"><i class="fa-solid fa-circle-question"></i><span>说明</span></div>
+            <button type="button" class="mobile-nav-item active" data-view="config" aria-current="true"><i class="fa-solid fa-sliders"></i><span>配置</span></button>
+            <button type="button" class="mobile-nav-item" data-view="voice"><i class="fa-solid fa-user-astronaut"></i><span>音色</span></button>
+            <button type="button" class="mobile-nav-item" data-view="advanced"><i class="fa-solid fa-gear"></i><span>高级</span></button>
+            <button type="button" class="mobile-nav-item" data-view="reading"><i class="fa-solid fa-book-open"></i><span>朗读</span></button>
+            <button type="button" class="mobile-nav-item" data-view="cache"><i class="fa-solid fa-database"></i><span>缓存</span></button>
+            <button type="button" class="mobile-nav-item" data-view="guide"><i class="fa-solid fa-circle-question"></i><span>说明</span></button>
         </div>
     </nav>
 

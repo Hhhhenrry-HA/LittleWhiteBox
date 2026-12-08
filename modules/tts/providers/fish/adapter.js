@@ -6,7 +6,6 @@ import { replaceMessageVoiceMarkers } from '../../tts-message-markup.js';
 export { normalizeSettings, playbackPreferences } from './config.js';
 export { buildCacheKey, describeError, normalizeEmotion, synthesize } from './synthesis.js';
 
-export const settingsPath = 'modules/tts/providers/fish/settings.html';
 export const settingsKey = SETTINGS_KEY;
 export const voicePatch = defaultVoice => ({ [settingsKey]: { defaultVoice } });
 export const speedPatch = speed => ({ [settingsKey]: { speed } });

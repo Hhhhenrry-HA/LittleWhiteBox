@@ -421,6 +421,8 @@ context.saveMetadataDebounced();
 
 Fish Audio 返回已收藏的音色；`defaultVoice` 为空时使用 Fish 的服务默认音色。Fish 支持 `speaker`（音色 ID）、`model`、`format`（`mp3` 或 `wav`）、`speed`（0.5–2）、`language`、`emotion` 和 `contextTexts`。火山引擎专属字段只适用于豆包。
 
+Gemini 返回已收藏的音色。合成用当前设置的 API 地址，支持 `speaker`（音色 ID，省略时用默认音色）、`model`、`format: 'wav'`（默认）、`speed`（0.5–2，作为演绎要求）、`language`、`emotion` 和 `contextTexts`。
+
 两份示例都用 `URL.createObjectURL(blob)` 生成可供 img／audio 使用的临时地址，在替换结果或离开页面时用 `URL.revokeObjectURL(url)` 释放。离开页面后，晚到的结果不会再显示。不要刚显示就释放，否则图片或音频可能还没加载完。
 
 ### 语音参数

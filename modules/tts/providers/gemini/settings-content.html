@@ -1,0 +1,64 @@
+<template id="connection">
+        <h2>连接设置</h2>
+        <form id="connection" class="connection connection-with-address">
+            <div class="address address-with-reset">
+                <label for="address">API 地址</label>
+                <button id="reset-address" class="plain" type="button" disabled>恢复官方地址</button>
+                <input id="address" type="url" spellcheck="false" autocomplete="off" disabled>
+            </div>
+            <label>请求方式
+                <select id="delivery" disabled></select>
+            </label>
+            <label class="key">API Key
+                <input id="key" type="password" autocomplete="off" spellcheck="false" disabled>
+            </label>
+            <label class="model">合成模型
+                <input id="model" list="models" required spellcheck="false" autocomplete="off" disabled>
+                <datalist id="models"></datalist>
+            </label>
+            <button id="save-connection" type="submit" disabled>保存连接</button>
+        </form>
+</template>
+
+<template id="library">
+            <form id="search" class="filters" role="search">
+                <div class="find">
+                    <input id="query" type="search" aria-label="搜索音色" placeholder="音色名或特点，如 柔和" autocomplete="off">
+                    <button type="submit" class="accent">在线搜索</button>
+                </div>
+                <div class="refine">
+                    <select id="language" aria-label="在线音色语言">
+                        <option value="">不限语言</option>
+                        <option value="cmn-CN">普通话</option>
+                        <option value="en-US">美式英语</option>
+                        <option value="en-GB">英式英语</option>
+                        <option value="ja-JP">日语</option>
+                    </select>
+                    <select id="gender" aria-label="在线音色性别">
+                        <option value="">不限性别</option>
+                        <option value="female">女声</option>
+                        <option value="male">男声</option>
+                        <option value="neutral">中性声</option>
+                    </select>
+                </div>
+            </form>
+            <div class="list-heading">
+                <span id="search-status" role="status"></span>
+                <button type="button" id="featured" class="plain" hidden>回到精选</button>
+            </div>
+            <ul class="voice-list" id="results"></ul>
+            <button type="button" id="more" hidden>加载更多</button>
+</template>
+
+<template id="favorites">
+            <form id="add-voice" class="add-voice">
+                <input id="voice-id" aria-label="音色 ID" placeholder="音色 ID" required spellcheck="false">
+                <input id="voice-name" aria-label="音色名称" placeholder="名称（选填）">
+                <button type="submit">按 ID 收藏</button>
+            </form>
+            <div class="empty" id="no-favorites">
+                <p>还没有收藏的音色</p>
+                <button type="button" id="browse-voices">去选音色</button>
+            </div>
+            <ul class="voice-list" id="saved-voices"></ul>
+</template>

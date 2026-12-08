@@ -10,7 +10,7 @@ import { extractSpeakText, parseTtsSegments } from "./tts-text.js";
 import { TtsPlayer } from "./tts-player.js";
 import { createTtsPlaybackOwnership } from './tts-playback-ownership.js';
 import { createTtsExternalSynthesis } from './tts-external.js';
-import { getTtsProvider, unconfiguredTtsVoices } from './providers/registry.js';
+import { getTtsProvider, ttsSettingsPath, unconfiguredTtsVoices } from './providers/registry.js';
 import { readTtsConfig, mergeTtsConfig, settingsView } from './tts-config.js';
 import { MediaApiError } from '../../shared/media-api.js';
 import { playTransientVoice } from "./tts-playback-runtime.js";
@@ -39,7 +39,7 @@ import {
     resetFloatingState,
     updateButtonVisibility,
 } from "./tts-panel.js";
-import { getCacheEntry, setCacheEntry, getCacheStats, clearExpiredCache, clearAllCache, pruneCache } from './tts-cache.js';
+import { getCacheEntry, setCacheEntry, updateCacheEntry, getCacheStats, clearExpiredCache, clearAllCache, pruneCache } from './tts-cache.js';
 import { postToIframe, isTrustedIframeEvent } from "../../core/iframe-messaging.js";
 import { createConfigSaveQueue } from "./config-save-queue.js";
 import { createTtsDirectiveRegex } from './tts-message-markup.js';
@@ -248,13 +248,9 @@ function escapeHtml(str) {
 
 // ============ 缓存管理 ============
 
-async function getCacheStatsSafe() {
-    try {
-        const stats = await getCacheStats();
-        return { ...stats, hits: cacheCounters.hits, misses: cacheCounters.misses };
-    } catch {
-        return { count: 0, sizeMB: '0', totalBytes: 0, hits: cacheCounters.hits, misses: cacheCounters.misses };
-    }
+async function getSettingsCacheStats() {
+    const stats = await getCacheStats();
+    return { ...stats, hits: cacheCounters.hits, misses: cacheCounters.misses };
 }
 
 async function tryLoadLocalCache(params, buildKey, { days }) {
@@ -289,8 +285,12 @@ function cacheForCurrentRun() {
     return {
         tryLoadLocalCache: params => tryLoadLocalCache(params, buildCacheKey, policy),
         storeLocalCache: (key, blob, meta) => storeLocalCache(key, blob, meta, policy),
+        updateLocalCacheEntry: updateCacheEntry,
     };
 }
+
+// A settings preview can include a sentence drafted for this window; never save it as a recording.
+const previewCache = Object.freeze({ tryLoadLocalCache: () => null, storeLocalCache: () => {} });
 
 async function storeLocalCache(key, blob, meta, { maxEntries, maxMB }) {
     try {
@@ -846,7 +846,11 @@ async function handleIframeMessage(ev) {
 
     switch (type) {
         case 'xb-tts:ready': {
-            const cacheStats = await getCacheStatsSafe();
+            await configSaveQueue.whenIdle();
+            const cacheStats = await getSettingsCacheStats().catch(error => {
+                console.warn('[TTS] 读取缓存统计失败:', error);
+                return null;
+            });
             if (!isCurrentLifecycle(messageEpoch)) return;
             postToIframe(iframe, { type: 'xb-tts:config', payload: { ...settingsView(config, backend.settingsKey), cacheStats } });
             break;
@@ -855,14 +859,11 @@ async function handleIframeMessage(ev) {
             closeSettings();
             break;
         case 'xb-tts:save-config': {
-            const requestId = payload?.requestId || '';
-            const patch = (payload && typeof payload.patch === 'object') ? payload.patch : payload;
+            const { requestId, patch } = payload;
             const ok = await saveConfig(settingsView(patch, backend.settingsKey));
             if (!isCurrentLifecycle(messageEpoch)) return;
             if (ok) {
-                const cacheStats = await getCacheStatsSafe();
-                if (!isCurrentLifecycle(messageEpoch)) return;
-                postToIframe(iframe, { type: 'xb-tts:config-saved', payload: { ...settingsView(config, backend.settingsKey), cacheStats, requestId } });
+                postToIframe(iframe, { type: 'xb-tts:config-saved', payload: { ...settingsView(config, backend.settingsKey), requestId } });
                 updateAutoSpeakAll();
                 updateSpeedAll();
                 updateVoiceAll();
@@ -871,35 +872,7 @@ async function handleIframeMessage(ev) {
                     if (config.showFloorButton) renderExistingMessageUIs();
                 }
             } else {
-                postToIframe(iframe, { type: 'xb-tts:config-save-error', payload: { message: '保存失败', requestId, config: settingsView(config, backend.settingsKey) } });
-            }
-            break;
-        }
-        case 'xb-tts:save-button-mode': {
-            const { showFloorButton, showFloatingButton } = payload;
-            const ok = await saveConfig({ showFloorButton, showFloatingButton });
-            if (!isCurrentLifecycle(messageEpoch)) return;
-            if (ok) {
-                updateButtonVisibility(showFloorButton, showFloatingButton);
-                if (showFloorButton) {
-                    renderExistingMessageUIs();
-                }
-                postToIframe(iframe, {
-                    type: 'xb-tts:button-mode-saved',
-                    payload: {
-                        showFloorButton: config.showFloorButton,
-                        showFloatingButton: config.showFloatingButton,
-                    },
-                });
-            } else {
-                postToIframe(iframe, {
-                    type: 'xb-tts:button-mode-save-error',
-                    payload: {
-                        message: '显示设置保存失败',
-                        showFloorButton: config.showFloorButton,
-                        showFloatingButton: config.showFloatingButton,
-                    },
-                });
+                postToIframe(iframe, { type: 'xb-tts:config-save-error', payload: { message: '保存失败', requestId } });
             }
             break;
         }
@@ -917,28 +890,20 @@ async function handleIframeMessage(ev) {
         case 'xb-tts:clear-queue':
             player.clear();
             break;
-        case 'xb-tts:cache-refresh': {
-            const stats = await getCacheStatsSafe();
-            if (!isCurrentLifecycle(messageEpoch)) return;
-            postToIframe(iframe, { type: 'xb-tts:cache-stats', payload: stats });
-            break;
-        }
-        case 'xb-tts:cache-clear-expired': {
-            const removed = await clearExpiredCache(config.cache.days);
-            if (!isCurrentLifecycle(messageEpoch)) return;
-            const stats = await getCacheStatsSafe();
-            if (!isCurrentLifecycle(messageEpoch)) return;
-            postToIframe(iframe, { type: 'xb-tts:cache-stats', payload: stats });
-            postToIframe(iframe, { type: 'xb-tts:toast', payload: { type: 'success', message: `已清理 ${removed} 条` } });
-            break;
-        }
-        case 'xb-tts:cache-clear-all': {
-            await clearAllCache();
-            if (!isCurrentLifecycle(messageEpoch)) return;
-            const stats = await getCacheStatsSafe();
-            if (!isCurrentLifecycle(messageEpoch)) return;
-            postToIframe(iframe, { type: 'xb-tts:cache-stats', payload: stats });
-            postToIframe(iframe, { type: 'xb-tts:toast', payload: { type: 'success', message: '已清空全部' } });
+        case 'xb-tts:cache-action': {
+            const action = payload?.action;
+            if (!['refresh', 'clear-expired', 'clear-all'].includes(action)) return;
+            const result = { action };
+            try {
+                if (action === 'clear-expired') result.removed = await clearExpiredCache(config.cache.days);
+                if (action === 'clear-all') await clearAllCache();
+            } catch (error) {
+                console.error('[TTS] 清理缓存失败:', error);
+                result.failed = true;
+            }
+            try { result.stats = await getSettingsCacheStats(); }
+            catch (error) { console.warn('[TTS] 读取缓存统计失败:', error); }
+            if (isCurrentLifecycle(messageEpoch)) postToIframe(iframe, { type: 'xb-tts:cache-result', payload: result });
             break;
         }
     }
@@ -997,7 +962,7 @@ export function initTts() {
 async function initializeTts(selected, initEpoch) {
     const implementation = await selected.load();
     if (!isCurrentLifecycle(initEpoch)) return false;
-    backend = implementation;
+    backend = { ...implementation, settingsPath: ttsSettingsPath(selected) };
 
     try {
         await configSaveQueue.whenIdle();
@@ -1011,7 +976,11 @@ async function initializeTts(selected, initEpoch) {
     const ownership = createTtsPlaybackOwnership();
     playbackOwnership = ownership;
     player = new TtsPlayer({ ownership });
-    externalSpeech = createTtsExternalSynthesis({ isEnabled: isModuleEnabled, synthesize: (text, options, purpose) => implementation.synthesize(text, options, config, cacheForCurrentRun(), purpose) });
+    externalSpeech = createTtsExternalSynthesis({
+        isEnabled: isModuleEnabled,
+        synthesize: (text, options, purpose) => implementation.synthesize(text, options, config,
+            purpose === 'preview' ? previewCache : cacheForCurrentRun(), purpose),
+    });
     initTtsPanelStyles();
     moduleInitialized = true;
     initMessageVoiceUi({ isEnabled: isModuleEnabled });

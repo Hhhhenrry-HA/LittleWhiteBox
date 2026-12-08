@@ -1750,8 +1750,7 @@ function createTaskItemSimple(task, scope = 'global') {
     const taskElement = $('#task_item_template').children().first().clone();
     taskElement.attr({ id: task.id, 'data-task-id': task.id, 'data-type': taskType });
     taskElement.find('.task_name').attr('title', task.name).text(displayName);
-    taskElement.find('.disable_task').attr('id', `task_disable_${task.id}`).prop('checked', task.disabled);
-    taskElement.find('label.checkbox').attr('for', `task_disable_${task.id}`);
+    taskElement.find('.task-enabled').prop('checked', !task.disabled).attr('aria-label', `启用任务：${task.name}`);
     return taskElement;
 }
 
@@ -1767,15 +1766,16 @@ function initSortable($list, onUpdate) {
 }
 
 function updateTaskCounts(globalCount, characterCount, presetCount) {
-    const globalEl = document.getElementById('global_task_count');
-    const characterEl = document.getElementById('character_task_count');
-    const presetEl = document.getElementById('preset_task_count');
-    if (globalEl) globalEl.textContent = globalCount > 0 ? `(${globalCount})` : '';
-    if (characterEl) characterEl.textContent = characterCount > 0 ? `(${characterCount})` : '';
-    if (presetEl) presetEl.textContent = presetCount > 0 ? `(${presetCount})` : '';
+    for (const [scope, count] of Object.entries({ global: globalCount, character: characterCount, preset: presetCount })) {
+        const el = document.getElementById(`${scope}_task_count`);
+        if (el) el.textContent = String(count);
+    }
 }
 
 function refreshTaskLists() {
+    const hint = document.getElementById('character_tasks_hint');
+    const character = characters[this_chid];
+    if (hint) hint.textContent = character && !getContext().groupId ? `当前角色：${character.name}` : TASK_SAVE_COPY.characterRequired;
     updatePresetTaskHint();
     const currentHash = getTasksHash();
     if (currentHash === state.lastTasksHash) {
@@ -1848,15 +1848,7 @@ function updatePresetTaskHint() {
     if (!hint) return;
     const presetName = PresetTasksStore.currentName();
     state.lastPresetName = presetName || '';
-    if (!presetName) {
-        hint.textContent = '未选择';
-        hint.classList.add('no-preset');
-        hint.title = '请在OpenAI设置中选择预设';
-    } else {
-        hint.textContent = `${presetName}`;
-        hint.classList.remove('no-preset');
-        hint.title = `当前OpenAI预设：${presetName}`;
-    }
+    hint.textContent = presetName ? `当前预设：${presetName}` : TASK_SAVE_COPY.presetRequired;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1930,17 +1922,11 @@ function createTaskBar() {
 
 const updateTaskBar = debounce(createTaskBar, 100);
 
-function toggleTaskBarVisibility() {
-    state.taskBarVisible = !state.taskBarVisible;
+function toggleTaskBarVisibility(event) {
+    state.taskBarVisible = event.currentTarget.checked;
     getBar();
     applyTaskBarVisibility();
     createTaskBar();
-    const btn = document.getElementById('toggle_task_bar');
-    const txt = btn?.querySelector('small');
-    if (txt) {
-        txt.style.cssText = state.taskBarVisible ? 'opacity:1;text-decoration:none' : 'opacity:.5;text-decoration:line-through';
-        btn.title = state.taskBarVisible ? '隐藏任务栏' : '显示任务栏';
-    }
 }
 
 function handleTaskBarClick(e) {
@@ -2490,7 +2476,7 @@ function cleanup() {
     document.removeEventListener('click', handleTaskBarClick);
     $(window).off('.xbTasks');
 
-    $('#scheduled_tasks_enabled, #add_global_task, #add_character_task, #add_preset_task, #toggle_task_bar, #import_global_tasks, #cloud_tasks_button, #import_tasks_file').off('.xbTasks');
+    $('#scheduled_tasks_enabled, #add_scoped_task, .lwb-task-work, #toggle_task_bar, #import_global_tasks, #cloud_tasks_button, #import_tasks_file').off('.xbTasks');
     $('#global_tasks_list, #character_tasks_list, #preset_tasks_list').off('.xbTasks');
 
     try {
@@ -2862,7 +2848,7 @@ function taskListToggleHandler(scope) {
         if (!task) return;
         checkbox.prop('disabled', true);
         try {
-            await setTaskProps(resolveTask, { disabled: checkbox.prop('checked') }, task.name);
+            await setTaskProps(resolveTask, { disabled: !checkbox.prop('checked') }, task.name);
         } catch (error) {
             toastr.error(TASK_SAVE_COPY.failed);
             throw error;
@@ -2910,10 +2896,27 @@ async function initTasks() {
         try { createTaskBar(); } catch (caughtError) { console.warn({ source: import.meta.url, operation: "initTasks" }, caughtError); }
     });
 
-    $('#add_global_task').off('.xbTasks').on('click.xbTasks', observeAsyncCallback(() => showTaskEditor(null, false, 'global'), { source: import.meta.url, operation: "callback" }));
-    $('#add_character_task').off('.xbTasks').on('click.xbTasks', observeAsyncCallback(() => showTaskEditor(null, false, 'character'), { source: import.meta.url, operation: "callback" }));
-    $('#add_preset_task').off('.xbTasks').on('click.xbTasks', observeAsyncCallback(() => showTaskEditor(null, false, 'preset'), { source: import.meta.url, operation: "callback" }));
-    $('#toggle_task_bar').off('.xbTasks').on('click.xbTasks', toggleTaskBarVisibility);
+    const workspace = $('.littlewhitebox .lwb-task-work');
+    workspace.off('.xbTasks').on('click.xbTasks', '[data-scope]', function () {
+        const scope = this.dataset.scope;
+        workspace.find('[data-scope]').attr('aria-pressed', function () { return String(this.dataset.scope === scope); });
+        workspace.find('.task-panel').prop('hidden', function () { return this.id !== `${scope}_tasks_block`; });
+    }).on('click.xbTasks', '.move_task_up, .move_task_down', observeAsyncCallback(async function () {
+        const item = this.closest('.task-item');
+        const scope = item.dataset.type;
+        const target = captureTaskSaveTarget(scope);
+        const list = [...getTaskListByScope(scope, target)];
+        const from = list.findIndex(task => task.id === item.dataset.taskId);
+        const to = from + (this.classList.contains('move_task_up') ? -1 : 1);
+        if (from < 0 || to < 0 || to >= list.length) return;
+        [list[from], list[to]] = [list[to], list[from]];
+        try { await persistTaskListByScope(scope, list, { target }); }
+        catch (error) { toastr.error(TASK_SAVE_COPY.failed); throw error; }
+        refreshTaskLists();
+    }, { source: import.meta.url, operation: 'moveTask' }));
+    $('#add_scoped_task').off('.xbTasks').on('click.xbTasks', observeAsyncCallback(() =>
+        showTaskEditor(null, false, workspace.find('[aria-pressed="true"]').attr('data-scope')), { source: import.meta.url, operation: 'newTask' }));
+    $('#toggle_task_bar').prop('checked', state.taskBarVisible).off('.xbTasks').on('change.xbTasks', toggleTaskBarVisibility);
     $('#import_global_tasks').off('.xbTasks').on('click.xbTasks', () => $('#import_tasks_file').trigger('click'));
     $('#cloud_tasks_button').off('.xbTasks').on('click.xbTasks', observeAsyncCallback(() => showCloudTasksModal(), { source: import.meta.url, operation: "callback" }));
     $('#import_tasks_file').off('.xbTasks').on('change.xbTasks', function (e) {
@@ -2922,7 +2925,7 @@ async function initTasks() {
     });
 
     $('#global_tasks_list').off('.xbTasks')
-        .on('input.xbTasks', '.disable_task', taskListToggleHandler('global'))
+        .on('input.xbTasks', '.task-enabled', taskListToggleHandler('global'))
         .on('click.xbTasks', '.edit_task', function () {
             const id = $(this).closest('.task-item').attr('data-task-id');
             const list = getSettings().globalTasks;
@@ -2943,7 +2946,7 @@ async function initTasks() {
         });
 
     $('#character_tasks_list').off('.xbTasks')
-        .on('input.xbTasks', '.disable_task', taskListToggleHandler('character'))
+        .on('input.xbTasks', '.task-enabled', taskListToggleHandler('character'))
         .on('click.xbTasks', '.edit_task', function () {
             const id = $(this).closest('.task-item').attr('data-task-id');
             const list = getCharacterTasks();
@@ -2964,7 +2967,7 @@ async function initTasks() {
         });
 
     $('#preset_tasks_list').off('.xbTasks')
-        .on('input.xbTasks', '.disable_task', taskListToggleHandler('preset'))
+        .on('input.xbTasks', '.task-enabled', taskListToggleHandler('preset'))
         .on('click.xbTasks', '.edit_task', function () {
             const id = $(this).closest('.task-item').attr('data-task-id');
             const list = getPresetTasks();

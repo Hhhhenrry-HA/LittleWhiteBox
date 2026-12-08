@@ -1,35 +1,61 @@
 import { MediaApiError } from '../../../../shared/media-api.js';
+import { RELAY_COPY, relayHostMessage, requestTtsRelay } from '../../tts-relay-client.js';
+import { CONNECTIONS } from './config.js';
+import { verifyAudio } from './audio.js';
+import { audioMime, catalogRequest, FISH_ERRORS, FISH_OPERATIONS, FISH_SERVICE, isSpeechContent, parseCatalog, resolveApiBase, speechRequest } from './protocol.js';
 
-const ORIGIN = 'https://api.fish.audio';
-export const MP3_MIME = 'audio/mpeg';
+export { MP3_MIME } from './protocol.js';
 
 export const FISH_COPY = Object.freeze({
     keyRequired: '请先保存 Fish Audio 的 API Key。',
     streamingUnavailable: '当前浏览器无法播放 Fish Audio 流式语音。',
     network: '连不上 Fish Audio，请检查网络后再试。',
     invalidAudio: 'Fish Audio 没有返回可播放的音频。',
+    damagedRecording: '录音损坏，点重试可重新合成。',
     invalidCatalog: '音色库返回了无法读取的结果。',
     catalogUnavailable: '暂时连不上在线音色库，请重试。',
     authorization: 'Fish Audio 拒绝了请求，请检查 API Key 和音色权限。',
     balance: 'Fish Audio 余额不足，请检查账号。',
     limit: 'Fish Audio 请求达到上限，请稍后再试。',
+    invalidAddress: RELAY_COPY.invalidAddress,
     failed: status => `Fish Audio 合成失败（${status}）。`,
 });
 
-export async function searchVoices({ query, language, gender, sort }, signal) {
-    const params = new URLSearchParams({ page_size: '50', page_number: '1', sort_by: sort });
-    if (query.trim()) params.set('title', query.trim());
-    if (language) params.set('language', language);
-    if (gender) params.set('tag', gender);
-    const response = await fetch(`${ORIGIN}/model?${params}`, { signal, credentials: 'omit' });
-    if (!response.ok) throw new Error(FISH_COPY.catalogUnavailable);
-    const { items } = await response.json();
-    if (!Array.isArray(items)) throw new Error(FISH_COPY.invalidCatalog);
-    return items.filter(voice => typeof voice?._id === 'string' && voice._id).map(voice => ({
-        value: voice._id,
-        name: typeof voice.title === 'string' && voice.title.trim() ? voice.title : voice._id,
-        tags: Array.isArray(voice.tags) ? voice.tags.filter(tag => typeof tag === 'string') : [],
-    }));
+async function backendError(response, fallback) {
+    const { status } = response;
+    const code = (await response.json().catch(() => null))?.code;
+    const message = code === FISH_ERRORS.invalidAddress ? FISH_COPY.invalidAddress :
+        code === FISH_ERRORS.network ? RELAY_COPY.network :
+        code === FISH_ERRORS.invalidCatalog ? FISH_COPY.invalidCatalog :
+        code === FISH_ERRORS.invalidAudio ? FISH_COPY.invalidAudio :
+        code === FISH_ERRORS.upstream ? fallback :
+        relayHostMessage(status, code, fallback);
+    return Object.assign(new Error(message), { status });
+}
+
+export async function searchVoices(filters, signal, settings = {}) {
+    const { baseUrl = '', connection } = settings;
+    if (connection === CONNECTIONS.server) {
+        const response = await requestTtsRelay(FISH_SERVICE, FISH_OPERATIONS.search, { baseUrl, filters }, signal).catch(error => {
+            signal?.throwIfAborted();
+            throw new Error(FISH_COPY.catalogUnavailable, { cause: error });
+        });
+        if (!response.ok) throw await backendError(response, FISH_COPY.catalogUnavailable);
+        const { voices } = await response.json().catch(() => ({}));
+        if (!Array.isArray(voices)) throw new Error(FISH_COPY.invalidCatalog);
+        return voices;
+    }
+    const response = await fetch(catalogRequest(resolveApiBase(baseUrl), filters), { signal, credentials: 'omit', redirect: 'error', cache: 'no-store' })
+        .catch(error => {
+            signal?.throwIfAborted();
+            throw new Error(FISH_COPY.catalogUnavailable, { cause: error });
+        });
+    if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error(FISH_COPY.catalogUnavailable);
+    }
+    try { return parseCatalog(await response.json()); }
+    catch (error) { throw new Error(FISH_COPY.invalidCatalog, { cause: error }); }
 }
 
 function responseError(status) {
@@ -38,22 +64,29 @@ function responseError(status) {
     return Object.assign(new Error(message), { status });
 }
 
-export async function requestSpeech({ apiKey, model, body }, { signal, onProgress }, onChunk) {
+export async function requestSpeech({ apiKey, model, body, baseUrl, connection }, { signal, onProgress }, onChunk) {
     onProgress?.({ state: 'generating' });
+    const viaServer = connection === CONNECTIONS.server;
     let response;
     try {
-        response = await fetch(`${ORIGIN}/v1/tts`, {
-            method: 'POST', signal, credentials: 'omit', redirect: 'error',
-            headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', model },
-            body: JSON.stringify(body),
-        });
+        if (viaServer) response = await requestTtsRelay(FISH_SERVICE, FISH_OPERATIONS.speak, { baseUrl, apiKey, model, body }, signal);
+        else {
+            const { url, ...request } = speechRequest(baseUrl, { apiKey, model, body });
+            response = await fetch(url, { ...request, signal, credentials: 'omit', redirect: 'error' });
+        }
     } catch (error) {
         signal?.throwIfAborted();
         throw new Error(FISH_COPY.network, { cause: error });
     }
     signal?.throwIfAborted();
-    if (!response.ok) throw responseError(response.status);
-    if (!response.body || !/^(audio\/|application\/octet-stream(?:;|$))/i.test(response.headers.get('content-type') || '')) {
+    if (!response.ok) {
+        const failure = responseError(response.status);
+        if (viaServer) throw await backendError(response, failure.message);
+        await response.body?.cancel();
+        throw failure;
+    }
+    if (!response.body || !isSpeechContent(response.headers.get('content-type'), body.format)) {
+        await response.body?.cancel();
         throw new MediaApiError('invalid_result');
     }
 
@@ -76,6 +109,7 @@ export async function requestSpeech({ apiKey, model, body }, { signal, onProgres
     } finally {
         reader.releaseLock();
     }
-    if (!receivedBytes) throw new MediaApiError('invalid_result');
-    return new Blob(chunks, { type: body.format === 'wav' ? 'audio/wav' : MP3_MIME });
+    const audio = new Blob(chunks, { type: audioMime(body.format) });
+    await verifyAudio(audio, body.format);
+    return audio;
 }

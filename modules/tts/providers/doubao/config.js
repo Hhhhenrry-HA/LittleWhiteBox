@@ -1,5 +1,7 @@
 import { getVoiceSource } from './voices.js';
 
+export const speedPatch = speechRate => ({ volc: { speechRate } });
+
 export function normalizeSpeed(value) {
     const num = Number.isFinite(value) ? value : 1.0;
     if (num >= 0.5 && num <= 2.0) return num;

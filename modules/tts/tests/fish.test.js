@@ -1,17 +1,29 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import test from 'node:test';
+import 'fake-indexeddb/auto';
 import { getTtsProvider, migrateTtsSelection } from '../providers/registry.js';
 import { readTtsConfig, mergeTtsConfig, settingsView } from '../tts-config.js';
 import { createDirectorySearch } from '../providers/fish/catalog.js';
 import { searchVoices } from '../providers/fish/api.js';
 import { favoritePatch, removeFavoritePatch } from '../providers/fish/config.js';
+import { getCacheEntry, setCacheEntry, updateCacheEntry } from '../tts-cache.js';
 
 const provider = getTtsProvider('fish');
 const fish = await provider.load();
 const defaultSpeaker = { value: 'fish-first', name: '第一个声音' };
 const config = () => readTtsConfig({ fish: { apiKey: 'fixture', favorites: [defaultSpeaker], defaultVoice: defaultSpeaker.value },
     volc: { seed3ApiKey: 'other fixture', mySpeakers: [{ value: 'female_1', name: '晓晓' }], defaultSpeaker: 'female_1' } }, fish).config;
+
+// Node has no browser decoder. The real decoder is exercised in browser acceptance.
+function mockDecoder(t, decode = async () => {}) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'OfflineAudioContext');
+    globalThis.OfflineAudioContext = class { decodeAudioData(bytes) { return decode(bytes); } };
+    t.after(() => {
+        if (descriptor) Object.defineProperty(globalThis, 'OfflineAudioContext', descriptor);
+        else delete globalThis.OfflineAudioContext;
+    });
+}
 
 // Must retain each provider's saved voices and the selected model after reload (data loss / wrong voice).
 test('Fish favorites are separate from discovery and from Doubao settings', () => {
@@ -41,6 +53,7 @@ test('Fish search queries only the public directory with the selected filters', 
             page_size: '50', page_number: '1', sort_by: 'created_at', title: '温柔', language: 'ja', tag: 'female',
         });
         assert.equal(init.credentials, 'omit');
+        assert.equal(init.cache, 'no-store');
         assert.equal(new Headers(init.headers).has('authorization'), false);
         assert.equal(url.includes('fixture'), false);
         return Response.json({ items: [{ _id: 'id', title: '音色', tags: ['female'] }] });
@@ -76,19 +89,26 @@ function makeCache() {
         entries,
         tryLoadLocalCache: async params => {
             const key = fish.buildCacheKey(params);
-            return entries.has(key) ? { entry: { blob: entries.get(key) } } : null;
+            return entries.has(key) ? { entry: entries.get(key) } : null;
         },
-        storeLocalCache: (key, blob) => entries.set(key, blob),
+        storeLocalCache: (key, blob, meta) => entries.set(key, { blob, meta }),
     };
 }
 
+// Headers for the mocked decoder; browser acceptance uses real MP3 frames.
+const mp3 = (payload = '') => Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0]), Buffer.from(payload)]);
+const waveHeader = Buffer.from('RIFF0000WAVE');
+
 // The model, voice, format and account must match the actual synthesized audio (wrong sound / repeat charge).
 test('Fish preview and public synthesis use the exact request without changing the reading voice', async t => {
+    mockDecoder(t);
     const calls = [];
     t.mock.method(globalThis, 'fetch', async (url, init) => {
         assert.equal(url, 'https://api.fish.audio/v1/tts');
         calls.push([init.headers.Authorization, init.headers.model, JSON.parse(init.body)]);
-        return new Response('sample audio', { headers: { 'Content-Type': 'application/octet-stream' } });
+        return new Response(calls.at(-1)[2].format === 'wav' ? waveHeader : mp3(), {
+            headers: { 'Content-Type': 'application/octet-stream' },
+        });
     });
     const cfg = config();
     const cache = makeCache();
@@ -109,6 +129,25 @@ test('Fish preview and public synthesis use the exact request without changing t
     await assert.rejects(fish.synthesize('同一句', { resourceId: 'doubao' }, cfg, cache), { code: 'unsupported_field' });
     await assert.rejects(fish.synthesize('同一句', {}, { ...cfg, fish: { ...cfg.fish, apiKey: '' } }, cache), { code: 'not_configured' });
     assert.equal(calls.length, 4);
+});
+
+// A third-party server must not replay another server's audio or change the original official cache.
+test('Fish reuses each canonical API address separately, including nested third-party paths', async t => {
+    mockDecoder(t);
+    const fetch = t.mock.method(globalThis, 'fetch', async url => new Response(mp3(url), { headers: { 'Content-Type': 'audio/mpeg' } }));
+    const cfg = config();
+    const cache = makeCache();
+    const withAddress = baseUrl => ({ ...cfg, fish: { ...cfg.fish, baseUrl } });
+    for (const [baseUrl, endpoint] of [
+        ['', 'https://api.fish.audio/v1/tts'],
+        ['https://api.fish.audio/', 'https://api.fish.audio/v1/tts'],
+        ['https://third.example/fish/', 'https://third.example/fish/v1/tts'],
+        ['https://third.example/fish', 'https://third.example/fish/v1/tts'],
+        ['https://third.example/other', 'https://third.example/other/v1/tts'],
+    ]) {
+        assert.equal(await (await fish.synthesize('同一句', {}, withAddress(baseUrl), cache)).slice(4).text(), endpoint);
+    }
+    assert.equal(fetch.mock.callCount(), 3);
 });
 
 function prepareFloor(t, segments, { supported = true, cache = makeCache() } = {}) {
@@ -133,13 +172,14 @@ function prepareFloor(t, segments, { supported = true, cache = makeCache() } = {
 // The full reply uses one request, and the first bytes must reach playback before EOF.
 // Only a finished download may be reused; the old cache key must still match (delay / duplicate billing).
 test('Fish streams a long floor before EOF then reuses the complete audio', async t => {
+    mockDecoder(t);
     const text = '长'.repeat(3000);
     const cache = makeCache();
     const calls = [];
     let server;
     const fetch = t.mock.method(globalThis, 'fetch', async (_url, init) => {
         calls.push(JSON.parse(init.body));
-        return new Response(new ReadableStream({ start(controller) { server = controller; controller.enqueue(Buffer.from('first')); } }), {
+        return new Response(new ReadableStream({ start(controller) { server = controller; controller.enqueue(mp3('first')); } }), {
             headers: { 'Content-Type': 'audio/mpeg' },
         });
     });
@@ -152,7 +192,7 @@ test('Fish streams a long floor before EOF then reuses the complete audio', asyn
     let ended = false;
     const pending = first.start(chunk => { played.push(...chunk); received(); }, () => { ended = true; });
     await receipt;
-    assert.equal(Buffer.from(played).toString(), 'first');
+    assert.deepEqual(Buffer.from(played), mp3('first'));
     assert.equal(ended, false);
     assert.equal(cache.entries.size, 0);
     assert.deepEqual(calls, [{ text, format: 'mp3', reference_id: defaultSpeaker.value }]);
@@ -162,7 +202,61 @@ test('Fish streams a long floor before EOF then reuses the complete audio', asyn
     assert.equal(ended, true);
     assert.equal(cache.entries.size, 1);
     const replay = await fish.synthesize(text, {}, config(), cache);
-    assert.equal(await replay.text(), 'firstlast');
+    assert.deepEqual(Buffer.from(await replay.arrayBuffer()), mp3('firstlast'));
+    assert.equal(fetch.mock.callCount(), 1);
+});
+
+// Audio-shaped HTTP responses are not recordings until the payload can be decoded.
+test('Fish rejects undecodable, mislabeled and wrong-format audio before it can be cached', async t => {
+    mockDecoder(t, async bytes => {
+        if (Buffer.from(bytes).subarray(4).toString() === 'invalid') throw new DOMException('decode failed', 'EncodingError');
+    });
+    const cache = makeCache();
+    const replies = [
+        [mp3('invalid'), 'audio/mpeg'], [waveHeader, 'audio/wav'], [waveHeader, 'audio/mpeg'],
+        [waveHeader, 'application/octet-stream'], [mp3('valid'), 'audio/mpeg'],
+    ];
+    const fetch = t.mock.method(globalThis, 'fetch', async () => {
+        const [data, type] = replies.shift();
+        return new Response(data, { headers: { 'Content-Type': type } });
+    });
+    for (let i = 0; i < 4; i++) {
+        await assert.rejects(fish.synthesize('同一句', {}, config(), cache), { code: 'invalid_result' });
+        assert.equal(cache.entries.size, 0);
+    }
+    const valid = await fish.synthesize('同一句', {}, config(), cache);
+    assert.equal(await valid.slice(4).text(), 'valid');
+    assert.equal(await fish.synthesize('同一句', {}, config(), cache), valid);
+    assert.equal(fetch.mock.callCount(), 5);
+});
+
+// An upgrade must preserve good recordings, quarantine the bad one, and never pay for a retry on its own.
+test('Fish validates old recordings once and removes only the damaged hit', async t => {
+    let decodes = 0;
+    mockDecoder(t, async () => { decodes++; });
+    const fetch = t.mock.method(globalThis, 'fetch', async () =>
+        new Response(mp3('replacement'), { headers: { 'Content-Type': 'audio/mpeg' } }));
+    const cfg = config();
+    const key = text => fish.buildCacheKey({ apiKey: cfg.fish.apiKey, model: cfg.fish.model,
+        body: { text, format: 'mp3', reference_id: defaultSpeaker.value } });
+    const good = await setCacheEntry(key('旧好'), new Blob([mp3('good')], { type: 'audio/mpeg' }), { text: '旧好' });
+    await setCacheEntry(key('旧坏'), new Blob([waveHeader], { type: 'audio/mpeg' }), { text: '旧坏' });
+    const cache = {
+        tryLoadLocalCache: async request => ({ entry: await getCacheEntry(fish.buildCacheKey(request)) }),
+        updateLocalCacheEntry: updateCacheEntry,
+        storeLocalCache: setCacheEntry,
+    };
+    await assert.rejects(fish.synthesize('旧坏', {}, cfg, cache, 'message',
+        () => assert.fail('A damaged recording reached playback')), { code: 'invalid_result' });
+    assert.equal(await getCacheEntry(key('旧坏')), null);
+    assert.equal(fetch.mock.callCount(), 0);
+    for (let i = 0; i < 2; i++) {
+        assert.equal(await (await fish.synthesize('旧好', {}, cfg, cache)).slice(4).text(), 'good');
+    }
+    assert.equal((await getCacheEntry(key('旧好'))).createdAt, good.createdAt);
+    assert.equal(decodes, 1);
+    assert.equal(fetch.mock.callCount(), 0);
+    assert.equal(await (await fish.synthesize('旧坏', {}, cfg, cache)).slice(4).text(), 'replacement');
     assert.equal(fetch.mock.callCount(), 1);
 });
 

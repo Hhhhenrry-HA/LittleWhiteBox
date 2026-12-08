@@ -54,15 +54,12 @@ export function extractSpeakText(rawText, rules = {}) {
     }
 
     const readRanges = Array.isArray(rules.readRanges) ? rules.readRanges : [];
-    if (rules.readRangesEnabled && readRanges.length) {
+    if (rules.readRangesEnabled) {
         const keepSpans = [];
         for (const range of readRanges) {
             const start = String(range?.start ?? '').trim();
             const end = String(range?.end ?? '').trim();
-            if (!start && !end) {
-                keepSpans.push({ start: 0, end: text.length });
-                continue;
-            }
+            if (!start && !end) continue;
             if (!start && end) {
                 const endIdx = text.indexOf(end);
                 if (endIdx !== -1) keepSpans.push({ start: 0, end: endIdx });
@@ -166,6 +163,3 @@ export function parseTtsSegments(text) {
 
     return segments;
 }
-
-
-export const DEFAULT_SKIP_TAGS = ['状态栏'];

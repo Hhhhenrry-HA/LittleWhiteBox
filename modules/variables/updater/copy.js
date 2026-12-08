@@ -14,7 +14,7 @@ export const COPY = Object.freeze({
     unavailable: '请先启用并配置 Agent API',
     ...CONTEXT_COPY,
     help: [
-        ['插件更新', `回复完成后，插件另请一个模型读这段回复并更新变量。不勾选自动时，点 AI 回复下方的「${ACTIONS.update}」。模型的 API 在「扩展程序 → 小白X → 数据互动 → 小白助手」的齿轮中配置。`],
+        ['插件更新', `回复完成后，插件另请一个模型读这段回复并更新变量。不勾选自动时，点 AI 回复下方的「${ACTIONS.update}」。模型的 API 在小白助手的齿轮中配置。`],
         ['正文顺带更新', '有的卡让写正文的 AI 在回复末尾写 <state>，变量随回复一起更新。这样的楼层插件不会再更新一遍。'],
     ],
     authorTitle: '做卡',

@@ -1,5 +1,3 @@
-import { DEFAULT_SKIP_TAGS } from './tts-text.js';
-
 // Import boundary for the original TTS file. Audio entries and keys stay untouched.
 export function readTtsConfig(stored, provider) {
     const nextConfig = structuredClone(stored);
@@ -15,8 +13,12 @@ export function readTtsConfig(stored, provider) {
     nextConfig.cache = cache;
     const normalized = provider.normalizeSettings(nextConfig[provider.settingsKey] ??= {});
     nextConfig.autoSpeak = nextConfig.autoSpeak !== false;
-    nextConfig.skipTags = nextConfig.skipTags || [...DEFAULT_SKIP_TAGS];
-    nextConfig.skipCodeBlocks = nextConfig.skipCodeBlocks !== false;
+    // Retire fields that the chat text extractor never reads; preserve the active range rules.
+    for (const key of ['skipTags', 'skipCodeBlocks']) {
+        if (!Object.hasOwn(nextConfig, key)) continue;
+        delete nextConfig[key];
+        migrated = true;
+    }
     nextConfig.skipRanges = Array.isArray(nextConfig.skipRanges) ? nextConfig.skipRanges : [];
     nextConfig.readRanges = Array.isArray(nextConfig.readRanges) ? nextConfig.readRanges : [];
     nextConfig.readRangesEnabled = nextConfig.readRangesEnabled === true;
