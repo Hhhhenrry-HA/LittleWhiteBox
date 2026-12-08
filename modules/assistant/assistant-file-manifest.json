@@ -672,7 +672,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/README.md",
       "relativePath": "modules/agent-core/README.md",
       "extension": ".md",
-      "sizeBytes": 22893
+      "sizeBytes": 23489
     },
     {
       "source": "littlewhitebox",
@@ -1582,7 +1582,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/web/exa.js",
       "relativePath": "modules/agent-core/web/exa.js",
       "extension": ".js",
-      "sizeBytes": 2083
+      "sizeBytes": 2490
     },
     {
       "source": "littlewhitebox",
@@ -1596,7 +1596,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/web/retrieval.js",
       "relativePath": "modules/agent-core/web/retrieval.js",
       "extension": ".js",
-      "sizeBytes": 2911
+      "sizeBytes": 3282
     },
     {
       "source": "littlewhitebox",
@@ -1617,21 +1617,21 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/web/tavily.js",
       "relativePath": "modules/agent-core/web/tavily.js",
       "extension": ".js",
-      "sizeBytes": 1435
+      "sizeBytes": 1918
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/web/tools.js",
       "relativePath": "modules/agent-core/web/tools.js",
       "extension": ".js",
-      "sizeBytes": 5858
+      "sizeBytes": 5927
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/web/transport.js",
       "relativePath": "modules/agent-core/web/transport.js",
       "extension": ".js",
-      "sizeBytes": 836
+      "sizeBytes": 1335
     },
     {
       "source": "littlewhitebox",
@@ -1701,7 +1701,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/main.js",
       "relativePath": "modules/assistant/app-src/main.js",
       "extension": ".js",
-      "sizeBytes": 86084
+      "sizeBytes": 86095
     },
     {
       "source": "littlewhitebox",
@@ -1722,14 +1722,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/prompts/system-prompt.js",
       "relativePath": "modules/assistant/app-src/prompts/system-prompt.js",
       "extension": ".js",
-      "sizeBytes": 13807
+      "sizeBytes": 13775
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime.js",
       "relativePath": "modules/assistant/app-src/runtime.js",
       "extension": ".js",
-      "sizeBytes": 54081
+      "sizeBytes": 54071
     },
     {
       "source": "littlewhitebox",
@@ -1855,7 +1855,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime/tool-input.js",
       "relativePath": "modules/assistant/app-src/runtime/tool-input.js",
       "extension": ".js",
-      "sizeBytes": 1414
+      "sizeBytes": 1404
     },
     {
       "source": "littlewhitebox",
@@ -1918,7 +1918,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/tooling.js",
       "relativePath": "modules/assistant/app-src/tooling.js",
       "extension": ".js",
-      "sizeBytes": 68467
+      "sizeBytes": 68301
     },
     {
       "source": "littlewhitebox",
@@ -2156,7 +2156,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/assistant-host-window.js",
       "relativePath": "modules/assistant/assistant-host-window.js",
       "extension": ".js",
-      "sizeBytes": 35737
+      "sizeBytes": 30755
     },
     {
       "source": "littlewhitebox",
@@ -2604,7 +2604,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/compaction-integrity.test.js",
       "relativePath": "modules/assistant/tests/compaction-integrity.test.js",
       "extension": ".js",
-      "sizeBytes": 14857
+      "sizeBytes": 16077
     },
     {
       "source": "littlewhitebox",
@@ -2919,7 +2919,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/web-tools.test.js",
       "relativePath": "modules/assistant/tests/web-tools.test.js",
       "extension": ".js",
-      "sizeBytes": 23150
+      "sizeBytes": 31539
     },
     {
       "source": "littlewhitebox",
@@ -2962,6 +2962,41 @@
       "relativePath": "modules/assistant/tests/workspace-ux.test.js",
       "extension": ".js",
       "sizeBytes": 11282
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/web/exa-parameters.js",
+      "relativePath": "modules/assistant/web/exa-parameters.js",
+      "extension": ".js",
+      "sizeBytes": 4725
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/web/page-receipt.js",
+      "relativePath": "modules/assistant/web/page-receipt.js",
+      "extension": ".js",
+      "sizeBytes": 1429
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/web/parameters.js",
+      "relativePath": "modules/assistant/web/parameters.js",
+      "extension": ".js",
+      "sizeBytes": 983
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/web/tavily-parameters.js",
+      "relativePath": "modules/assistant/web/tavily-parameters.js",
+      "extension": ".js",
+      "sizeBytes": 3114
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/web/tools.js",
+      "relativePath": "modules/assistant/web/tools.js",
+      "extension": ".js",
+      "sizeBytes": 5283
     },
     {
       "source": "littlewhitebox",

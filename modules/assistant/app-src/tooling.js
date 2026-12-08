@@ -1,7 +1,8 @@
 import { filterSkillTools } from '../shared/skill-tools.js';
 import { SKILL_MANAGEMENT_TOOLS } from '../skills/contract.js';
 import { DELEGATE_RUN, PLAN_WRITE, PLAN_WRITE_TOOL } from '../shared/plan-contract.js';
-import { formatWebSearchResults, WEB_SEARCH_TOOL_NAME, WEB_FETCH_TOOL_NAME, getWebSearchToolDefinition, getWebFetchToolDefinition, isWebConfigured } from '../../agent-core/web/tools.js';
+import { WEB_SEARCH_TOOL_NAME, WEB_FETCH_TOOL_NAME, isWebConfigured } from '../../agent-core/web/tools.js';
+import { assistantWebDefinitions } from '../web/tools.js';
 import { ACTIVITY_COPY } from './ui/activity-copy.js';
 import { TOOL_ARGUMENTS_INVALID } from '../../agent-core/runtime/tool-arguments.js';
 import { getToolResultReadDefinition, TOOL_RESULT_READ, withPagedToolResult } from '../../agent-core/runtime/tool-result-contract.js';
@@ -64,6 +65,7 @@ export const TOOL_NAMES = {
 // ============================================================
 // Image tools depend on whether the run's model preset accepts image input.
 const IMAGE_TOOLS_SLOT = Symbol('imageTools');
+const WEB_TOOLS_SLOT = Symbol('webTools');
 function imageToolDefinitions(imageInput) {
     return [getInspectPageTool(imageInput), ...(imageInput ? [READ_IMAGE_TOOL] : []), ...drawTools({ imageInput })];
 }
@@ -167,8 +169,7 @@ const BASE_TOOL_DEFINITIONS = [
             },
         },
     },
-    withPagedToolResult(getWebSearchToolDefinition()),
-    withPagedToolResult(getWebFetchToolDefinition()),
+    WEB_TOOLS_SLOT,
     getToolResultReadDefinition(),
     {
         type: 'function',
@@ -542,9 +543,13 @@ const BASE_TOOL_DEFINITIONS = [
     },
 ];
 
-/** @param {{ imageInput?: boolean }} [options] */
-export function buildToolDefinitions({ imageInput = true } = {}) {
-    return BASE_TOOL_DEFINITIONS.flatMap(definition => definition === IMAGE_TOOLS_SLOT ? imageToolDefinitions(imageInput) : [definition]);
+/** @param {{ imageInput?: boolean, providerConfig?: Record<string, unknown> }} [options] */
+export function buildToolDefinitions({ imageInput = true, providerConfig = {} } = {}) {
+    return BASE_TOOL_DEFINITIONS.flatMap(definition => {
+        if (definition === IMAGE_TOOLS_SLOT) return imageToolDefinitions(imageInput);
+        if (definition === WEB_TOOLS_SLOT) return isWebConfigured(providerConfig) ? assistantWebDefinitions(providerConfig).map(tool => withPagedToolResult(tool)) : [];
+        return [definition];
+    });
 }
 
 export const TOOL_DEFINITIONS = buildToolDefinitions();
@@ -555,9 +560,7 @@ export function isWebTool(name) {
 
 /** @param {{ providerConfig?: Record<string, unknown>, imageInput?: boolean, skillIds?: string[], role?: string }} options */
 export function getAssistantToolDefinitions({ providerConfig = {}, imageInput = true, skillIds = [], role = 'main' } = {}) {
-    const webEnabled = isWebConfigured(providerConfig);
-    const tools = filterSkillTools(buildToolDefinitions({ imageInput }), skillIds, { role }).filter(({ function: { name } }) =>
-        webEnabled || !isWebTool(name));
+    const tools = filterSkillTools(buildToolDefinitions({ imageInput, providerConfig }), skillIds, { role });
     if (providerConfig.provider !== 'anthropic') return tools;
     return tools.map(tool => tool.function.name === TOOL_NAMES.WRITE || tool.function.name === TOOL_NAMES.APPLY_PATCH
         ? { ...tool, eager_input_streaming: true } : tool);
@@ -613,7 +616,7 @@ export function describeToolCall(name, args = {}) {
         case TOOL_NAMES.WEB_SEARCH:
             return `联网搜索 ${args.query || ''}`.trim();
         case TOOL_NAMES.WEB_FETCH:
-            return ACTIVITY_COPY.webFetch(Array.isArray(args.urls) ? args.urls : []);
+            return ACTIVITY_COPY.webFetch([].concat(args.urls ?? args.ids ?? []));
         case TOOL_NAMES.TOOL_RESULT_READ:
             return ACTIVITY_COPY.readResultPage;
         case TOOL_NAMES.WRITE:
@@ -778,10 +781,7 @@ export function formatToolResultDisplay(message) {
                 failures.length ? ACTIVITY_COPY.webFetchFailed(failures.length) : '',
                 parsed.ok === false ? parsed.message || parsed.error : '',
             ].filter(Boolean).join('\n'),
-            details: [
-                ...results.map(item => [item.title, item.url, item.text].filter(Boolean).join('\n')),
-                ...failures.map(item => [item.url, item.code, item.httpStatus, item.message].filter(Boolean).join(' · ')),
-            ].join('\n\n'),
+            details: message.content,
         };
     }
 
@@ -829,7 +829,7 @@ export function formatToolResultDisplay(message) {
         }
         return {
             summary: lines.filter(Boolean).join('\n'),
-            details: formatWebSearchResults(results),
+            details: message.content,
         };
     }
 

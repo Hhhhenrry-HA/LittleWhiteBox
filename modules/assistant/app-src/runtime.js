@@ -15,7 +15,7 @@ import { parseToolCallArguments } from '../../agent-core/runtime/tool-arguments.
 import { createToolBatchFeedback } from './runtime/tool-batch-feedback.js';
 import { agentErrorGuidance } from '../../agent-core/runtime/error-guidance.js';
 import { readPromptCacheUsage } from '../../agent-core/runtime/prompt-cache-usage.js';
-import { runWebSearchTool, runWebFetchTool } from '../../agent-core/web/tools.js';
+import { assistantWebParameters, runAssistantWebTool } from '../web/tools.js';
 import { isWebTool } from './tooling.js';
 import { createWebResults } from '../../agent-core/runtime/web-results.js';
 import {
@@ -545,7 +545,9 @@ export function createAssistantRuntime(deps) {
                 }
             }
 
-            const invalid = assistantToolInputFailure(toolCall.name, parsedArguments);
+            const webConfig = isWebTool(toolCall.name) ? options.providerConfig : undefined;
+            const invalid = assistantToolInputFailure(toolCall.name, parsedArguments,
+                webConfig ? assistantWebParameters(webConfig, toolCall.name) : undefined);
             const screenshot = toolCall.name === TOOL_NAMES.INSPECT_PAGE && parsedArguments?.action === 'screenshot';
             if (screenshot && !imageInputEnabled(options.role)) return { ok: false, error: 'image_input_off', message: PAGE_VIEW_COPY.noVision };
             if (invalid) {
@@ -645,10 +647,8 @@ export function createAssistantRuntime(deps) {
                     run.controller.signal.throwIfAborted();
                     toolResult = options.webResults.read(parsedArguments);
                 } else if (isWebTool(toolCall.name)) {
-                    const providerConfig = options.role === 'delegate' ? options.providerConfig : getActiveProviderConfig();
                     advanceToolActivity(toolCall, run, 'running');
-                    const executeWebTool = toolCall.name === TOOL_NAMES.WEB_SEARCH ? runWebSearchTool : runWebFetchTool;
-                    toolResult = await executeWebTool(providerConfig || {}, parsedArguments, {
+                    toolResult = await runAssistantWebTool(webConfig, toolCall.name, parsedArguments, {
                         signal: run.controller.signal,
                         isAbortError,
                     });
@@ -742,7 +742,7 @@ export function createAssistantRuntime(deps) {
 
     function mainRequestContext(delivery, options = {}) {
         const imageInput = state.activeRun?.imagePolicy?.enabled() ?? imageInputEnabled('main');
-        const tools = resolveToolDefinitions({ role: 'main', imageInput });
+        const tools = resolveToolDefinitions({ role: 'main', imageInput, providerConfig: mainProvider() });
         return { ...options, imageInput, delivery, requestTools: delivery ? [...tools, ...delivery.definitions] : tools };
     }
 
@@ -996,7 +996,7 @@ export function createAssistantRuntime(deps) {
                     const reminder = failure && recordToolErrorForLightBrake(run, toolCall.name, failure.error);
                     let toolResult = projectToolFailure(webResults, failure ? { ...failure, ...(reminder ? { reminder } : {}) }
                         : await executeAssistantToolCall(toolCall, parsedArguments, run, {
-                            webResults, allowedToolNames, delivery, toolCallsAreNative: result.toolCallsAreNative === true,
+                            webResults, allowedToolNames, providerConfig, delivery, toolCallsAreNative: result.toolCallsAreNative === true,
                         }));
                     if (toolCall.name === TOOL_DELIVER && toolResult?.ok === true) delivered = true;
                     const receipt = result => buildToolResultMessage({ toolCallId: toolCall.id, toolName: toolCall.name, toolResult: result });

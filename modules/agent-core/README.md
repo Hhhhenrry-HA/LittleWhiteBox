@@ -137,9 +137,11 @@ Agent API 的全局联网渠道可选 Tavily 或 Exa；主 Agent 和分身共用
 
 `web/` 拥有渠道元数据、请求适配、结构化错误与公共搜索/网页读取工具契约；`ui/web-settings.js` 提供设置控件，持久化沿用共享 Agent 设置仓库。只有用户配置需要持久化，请求与提取缓存由当次运行或课堂持有。保存失败沿用共享设置的错误反馈；移除功能时删除 `web/`、设置控件与消费者注册，并一次性清除共享设置中的联网字段。
 
-小白助手、ebook、Tavern Manager 复用 `web_search`。语伴复用检索与正文提取，但自行管理候选来源、段落、分页和材料引用。小白 OS 管理员提供 `web_search` 和 `web_fetch`，工具结果进入现有操作记录与资料分页，不改变业务记录写入规则。
+小白助手与分身在 [assistant/web](../assistant/web/) 定义各渠道的搜索和网页读取参数，模型只看到所选渠道的参数，省略的字段不发送。完整收到的长结果可本地分页；超过传输上限时没有结果可续读，也不自动重查。历史压缩读取原始联网结果，保留供摘要引用的来源、子页和结构化答案。请求正文但没有取到时，该页列入失败项，仍可使用它返回的图片和其他资料。Exa 普通搜索和读页沿用现有酒馆后端；不开放 Exa 深度搜索、Exa Agent 或 Tavily Research。
 
-Exa 搜索使用 `POST /search` 的 `contents.highlights: true`，结果数量沿用工具默认 5、最多 8 的预算；全文提取使用 `POST /contents` 的 `text: true`，按请求网址关联 `statuses.id` 与 `results.url`，不将临时文档 ID 当作网址。鉴权使用 `x-api-key`。不调用 Exa 回答模型、异步研究 Agent 或自动重试。Tavily 保持原来的搜索和提取请求。网络与 HTTP 错误保留渠道、状态及脱敏诊断，取消向上传播。
+ebook、Tavern Manager 复用共享文字工具 `web_search`。语伴复用检索与正文提取，但自行管理候选来源、段落、分页和材料引用。小白 OS 管理员提供共享文字工具 `web_search` 和 `web_fetch`，工具结果进入现有操作记录与资料分页，不改变业务记录写入规则。
+
+共享文字工具的 Exa 搜索使用 `POST /search` 的 `contents.highlights: true`，结果数量沿用工具默认 5、最多 8 的预算；全文提取使用 `POST /contents` 的 `text: true`，按请求网址关联 `statuses.id` 与 `results.url`，不将临时文档 ID 当作网址。鉴权使用 `x-api-key`。Tavily 保持原来的搜索和提取请求。网络与 HTTP 错误保留渠道、状态及脱敏诊断，取消向上传播，不自动重试。
 
 正文提取返回成功正文及逐网址 `failures`（网址、错误码、供应商提供的状态码或消息），`failedUrls` 由失败项派生；供应商请求 ID 一并保留。部分失败不丢弃成功正文，也不把供应商错误当作材料正文。管理员向模型及操作记录传递诊断；语伴保持教学材料的领域投影，不把代理诊断写进教学来源。长结果的管理员缓存与分页规则见 [管理员设计](../xiaobai-os/docs/administrator-app-target-design.md#73-模型上下文管理)。
 

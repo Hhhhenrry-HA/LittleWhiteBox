@@ -1112,7 +1112,7 @@ function getApiSummary() {
 
 function getEnabledToolDefinitions(options = {}) {
     const role = options.role === 'delegate' ? 'delegate' : 'main';
-    const providerConfig = role === 'delegate' ? options.providerConfig : state.activeRun?.providerConfig ?? getActiveProviderConfig();
+    const providerConfig = options.providerConfig ?? (role === 'main' ? state.activeRun?.providerConfig ?? getActiveProviderConfig() : undefined);
     return getAssistantToolDefinitions({ providerConfig,
         imageInput: options.imageInput ?? isRuntimeImageEnabled({ role }), role, skillIds: options.skillIds || [] });
 }

@@ -108,7 +108,7 @@ const toolGuidelines = (role) => [
     ' - Live-state tools inspect or operate on the current SillyTavern instance: RunSlashCommand and RunJavaScriptApi act on its data; InspectPage reads running card pages; ReadLogs reads main-page logs.',
     ' - CardFiles moves the current character card between SillyTavern and workspace files.',
     ' - Identity, Worklog, and Skills are persistent memory/reuse surfaces.',
-    ' - Available web tools provide external facts, public documentation, and time-sensitive references: `web_search` finds sources; `web_fetch` reads known links when excerpts are insufficient or the user supplies a URL.',
+    ' - For public web material, use `web_search` to find sources and `web_fetch` to inspect known pages. Choose the fields of the active channel for the sources and content the user wants.',
     '',
     '## Code and Workspace Lookup',
     'Project lookup covers only paths listed in the project index.',
