@@ -505,6 +505,7 @@ export async function exportPortablePreviewsForSlots(slotIds = []) {
             postPrompt: preview.postPrompt ?? null,
             orientation: preview.orientation ?? null,
             vibeNames: String(preview.vibeNames || ''),
+            ...(preview.easterEgg === true ? { easterEgg: true, presetId: String(preview.presetId || '') } : {}),
             timestamp: Number(preview.timestamp) || Date.now(),
         });
         selections.push({ slotId, selectedImgId: imgId });
@@ -704,6 +705,8 @@ export async function storeFailedPlaceholder(opts) {
         postPrompt: opts.postPrompt ?? null,
         orientation: opts.orientation ?? null,
         vibeNames: opts.vibeNames || '',
+        presetId: opts.presetId,
+        easterEgg: opts.easterEgg,
         providerMetadata: opts.providerMetadata,
     });
 }
@@ -1938,10 +1941,9 @@ export async function getRecentEasterEggTitles({ chatId, beforeMessageId = null,
     const hasBefore = beforeMessageId != null && Number.isFinite(before);
     return new Promise((resolve, reject) => {
         try {
-            const seen = new Set();
-            const records = [];
+            const latestByTitle = new Map();
             const tx = database.transaction(DB_STORE, 'readonly');
-            const request = tx.objectStore(DB_STORE).openCursor();
+            const request = tx.objectStore(DB_STORE).index('chatId').openCursor(wantedChatId);
             request.onsuccess = () => {
                 const cursor = request.result;
                 if (!cursor) return;
@@ -1949,19 +1951,18 @@ export async function getRecentEasterEggTitles({ chatId, beforeMessageId = null,
                 cursor.continue();
                 if (!record || record.status !== 'success') return;
                 if (record.easterEgg !== true) return;
-                if (String(record.chatId || '') !== wantedChatId) return;
                 const messageId = Number(record.messageId);
                 if (hasBefore && Number.isFinite(messageId) && messageId >= before) return;
                 const title = String(record.title || '').trim();
-                if (!title || seen.has(title)) return;
-                seen.add(title);
-                records.push({ title, timestamp: Number(record.timestamp) || 0 });
+                if (!title) return;
+                const timestamp = Number(record.timestamp) || 0;
+                if (!latestByTitle.has(title) || timestamp > latestByTitle.get(title)) latestByTitle.set(title, timestamp);
             };
             request.onerror = () => reject(request.error);
-            tx.oncomplete = () => resolve(records
-                .sort((a, b) => b.timestamp - a.timestamp)
+            tx.oncomplete = () => resolve([...latestByTitle]
+                .sort((a, b) => b[1] - a[1])
                 .slice(0, Math.max(1, limit))
-                .map(item => item.title));
+                .map(([title]) => title));
         } catch (e) {
             reject(e);
         }

@@ -356,9 +356,8 @@ export function buildImageHtml({ slotId, imgId, url, tags, positive, messageId, 
     </div>`;
 
     const eggBadge = easterEgg ? '<span class="xb-nd-egg-chip">彩蛋</span>' : '';
-    const eggPrefix = easterEgg ? '🥚 ' : '';
     const imageWrap = `<div class="xb-nd-img-wrap" data-total="${historyCount}">
-    <img src="${escapeHtml(url)}" style="max-width:100%;width:auto;height:auto;border-radius:10px;cursor:pointer;box-shadow:0 3px 15px rgba(0,0,0,0.25);${isBusy ? 'opacity:0.5;' : ''}" data-action="open-gallery" ${lazyAttr}>
+    <img src="${escapeHtml(url)}" style="max-width:100%;width:auto;height:auto;border-radius:10px;cursor:pointer;box-shadow:0 3px 15px rgba(0,0,0,0.25);${isBusy ? 'opacity:0.5;' : ''}" data-action="toggle-controls" ${lazyAttr}>
     ${titleMode === 'overlay' && rawTitle ? `<div class="xb-nd-title-bar" title="${escapeHtml(rawTitle)}">${eggBadge}<span class="xb-nd-title-text">${escapeHtml(rawTitle)}</span></div>` : ''}
     ${indicator}
     ${navPill}
@@ -368,12 +367,12 @@ export function buildImageHtml({ slotId, imgId, url, tags, positive, messageId, 
     // 摺疊後主圖被 details 隱藏也能保持與圖片同寬；變量未就緒時回退初始的文字膠囊。
     const imageFrame = (titleMode === 'collapse' && rawTitle)
         ? `<details class="xb-nd-details">
-    <summary class="xb-nd-summary"><span>${eggPrefix}．·°∴ ☆．．·° ${escapeHtml(rawTitle.slice(0, 20))} °·．．☆ ∴°·．</span></summary>
+    <summary class="xb-nd-summary"><span>${easterEgg ? '🥚 ' : ''}${escapeHtml(rawTitle.slice(0, 20))}</span></summary>
 ${imageWrap}
 </details>`
         : imageWrap;
 
-    return `<div class="xb-nd-img ${isBusy ? 'busy' : ''}" data-slot-id="${slotId}" data-img-id="${imgId}" data-tags="${escapedTags}" data-positive="${escapedPositive}" data-mesid="${messageId}" data-state="${state}" data-current-index="${currentIndex}" data-history-count="${historyCount}" style="margin:0.8em auto;position:relative;display:block;width:fit-content;max-width:100%;border-radius:14px;padding:4px;">
+    return `<div class="xb-nd-img ${isBusy ? 'busy' : ''}" data-slot-id="${slotId}" data-img-id="${imgId}" data-tags="${escapedTags}" data-positive="${escapedPositive}" data-mesid="${messageId}" data-state="${state}" data-current-index="${currentIndex}" data-history-count="${historyCount}"${easterEgg ? ' data-easter-egg="true"' : ''} style="margin:0.8em auto;position:relative;display:block;width:fit-content;max-width:100%;border-radius:14px;padding:4px;">
 ${imageFrame}
 ${buildTagEditor(tags, false)}
 </div>`;
@@ -385,7 +384,6 @@ export function syncImageTitleElements(container, title = '') {
     if (!container?.querySelector) return;
     const rawTitle = String(title || '').trim();
     const bar = container.querySelector('.xb-nd-title-bar');
-    const isEgg = Boolean(container.querySelector('.xb-nd-egg-chip'));
     if (bar) {
         const textNode = bar.querySelector('.xb-nd-title-text');
         if (textNode) {
@@ -398,10 +396,7 @@ export function syncImageTitleElements(container, title = '') {
     }
     const summary = container.querySelector('.xb-nd-summary span');
     if (summary) {
-        const eggPrefix = isEgg ? '🥚 ' : '';
-        summary.textContent = rawTitle
-            ? `${eggPrefix}．·°∴ ☆．．·° ${rawTitle.slice(0, 20)} °·．．☆ ∴°·．`
-            : '';
+        summary.textContent = rawTitle ? `${container.dataset.easterEgg === 'true' ? '🥚 ' : ''}${rawTitle.slice(0, 20)}` : '';
     }
     // 版本切換換了主圖 src，摺疊標題列寬度需按新圖重測。
     syncCollapseTitleWidths(container);
@@ -582,6 +577,7 @@ function normalizeDrawSavedEntry(slotId, data = {}) {
         postPrompt: data.postPrompt ?? null,
         orientation: data.orientation ?? null,
         vibeNames: String(data.vibeNames || ''),
+        ...(data.easterEgg === true ? { easterEgg: true, presetId: String(data.presetId || '') } : {}),
         updatedAt: Number.isFinite(data.updatedAt) ? data.updatedAt : Date.now(),
     };
 }
@@ -651,6 +647,7 @@ export async function setDrawSavedEntry(messageId, slotId, data) {
         previous.postPrompt === entry.postPrompt &&
         previous.orientation === entry.orientation &&
         previous.vibeNames === entry.vibeNames &&
+        previous.easterEgg === entry.easterEgg && previous.presetId === entry.presetId &&
         JSON.stringify(previous.characterPrompts) === JSON.stringify(entry.characterPrompts) &&
         JSON.stringify(previous.continuityChars) === JSON.stringify(entry.continuityChars);
     const legacyMap = getSavedMap(message, LEGACY_NOVEL_SAVED_EXTRA_KEY);
@@ -775,6 +772,8 @@ async function resolveRenderPreviewForSlot(message, messageId, slotId) {
             preview: {
                 ...matchedPreview,
                 continuityChars: savedEntry.continuityChars ?? matchedPreview?.continuityChars ?? null,
+                easterEgg: savedEntry.easterEgg === true || matchedPreview?.easterEgg === true,
+                title: savedEntry.title || matchedPreview?.title || '',
                 status: PreviewStatus.SUCCESS,
                 slotId,
                 imgId: savedEntry.imgId,
@@ -812,7 +811,7 @@ export async function getContinuityImageRecords({ chat, beforeMessageId, maxFloo
     // the entire chat gallery in memory until the last lookup finishes.
     for (const { message, slotId, messageId } of sources) {
         const { preview } = await resolveRenderPreviewForSlot(message, messageId, slotId);
-        records.push(preview?.status === PreviewStatus.SUCCESS ? preview.continuityChars : null);
+        records.push(preview?.status === PreviewStatus.SUCCESS && !preview.easterEgg ? preview.continuityChars : null);
     }
     if (stats) Object.assign(stats, { floors: end - first, slots: sources.length, ms: Date.now() - startedAt, truncated: first > 0 });
     // A target past the end of the chat (the whole chat is wanted) excludes nothing.

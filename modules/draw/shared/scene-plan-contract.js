@@ -7,6 +7,7 @@ export const SCENE_TITLE_MAX_LENGTH = 14;
 // 彩蛋任务的标记值：开启彩蛋时由校验层固定落在 images 末项，显示层据此渲染徽章。
 // 画风不再由代码强制注入：彩蛋走用户自选的彩蛋专用预设（画风/参数由该预设决定）。
 export const EASTER_EGG_TASK_KIND = 'easter_egg';
+export const MIN_EASTER_EGG_PLAN_IMAGES = 2;
 
 const REQUIRED_IMAGE_FIELDS = Object.freeze(['insert_after', 'scene', 'characters']);
 
@@ -332,6 +333,10 @@ function normalizeImages(images, options = {}) {
     if (!maxImages && maxPlanImages && images.length > maxPlanImages) {
         failSchema('images', `本次最多包含 ${maxPlanImages} 项`, images.length);
     }
+    const easterEgg = options.easterEgg === true;
+    if (easterEgg && images.length < MIN_EASTER_EGG_PLAN_IMAGES) {
+        failSchema('images', '至少提交一张正文图和一张彩蛋图', images.length);
+    }
     const presentCharacters = Array.isArray(options.presentCharacters) ? options.presentCharacters : [];
     const sceneSource = options.sceneSource;
     const sourcePoints = new Map((Array.isArray(sceneSource?.points) ? sceneSource.points : [])
@@ -362,6 +367,12 @@ function normalizeImages(images, options = {}) {
         const chars = image.characters.map((character, characterIndex) => (
             normalizeCharacter(character, `${path}.characters[${characterIndex}]`, presentCharacters, centerMode, resolvedForms)
         ));
+        if (easterEgg && imageIndex === images.length - 1) {
+            const manuscript = String(sceneSource?.content || '').toLowerCase();
+            if (!chars.some((character, index) => resolvedForms[index] || manuscript.includes(character.name.toLowerCase()))) {
+                failSchema(`${path}.characters`, '彩蛋图至少包含一位正文登场角色', image.characters);
+            }
+        }
         // 整图正向提示词的追加位：可选字段，编译器拼在所有角色之后（整条提示词最末尾）。
         // 不进 REQUIRED_IMAGE_FIELDS、不影响 maxCharactersPerImage；未提交时不出键（无感知）。
         const postPrompt = optionalString(image, 'post_prompt', path);
@@ -386,7 +397,7 @@ function normalizeImages(images, options = {}) {
 
     // 彩蛋开关只由代码裁决：不依赖模型自觉标记，images 末项固定视为彩蛋，
     // 模型漏写或多写都不会改变这个归属。
-    if (options.easterEgg === true && tasks.length) {
+    if (easterEgg) {
         tasks[tasks.length - 1].kind = EASTER_EGG_TASK_KIND;
     }
 

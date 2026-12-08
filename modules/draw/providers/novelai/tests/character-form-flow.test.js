@@ -732,9 +732,10 @@ test('Vibe selection and late encoding survive an intervening page refresh', asy
 test('account balance only queries after an explicit refresh of a saved official connection', async t => {
     await bootPage();
     const calls = [];
+    let reply = { trainingStepsLeft: { fixedTrainingStepsLeft: 420, purchasedTrainingSteps: 0 } };
     t.mock.method(globalThis, 'fetch', async (url, options) => {
         calls.push({ url, authorization: options.headers.Authorization, redirect: options.redirect });
-        return new Response(JSON.stringify({ trainingStepsLeft: { fixedTrainingStepsLeft: 420 } }));
+        return new Response(JSON.stringify(reply));
     });
     const loadConnection = (apiBaseUrl, apiKey) => window.dispatchEvent(Object.assign(new window.Event('message'), {
         origin: window.location.origin, source: window.parent,
@@ -768,5 +769,14 @@ test('account balance only queries after an explicit refresh of a saved official
         authorization: 'Bearer mock-official-key',
         redirect: 'error',
     }]);
-    assert.equal(document.getElementById('nd_account_anlas').textContent, '420');
+    const balance = document.getElementById('nd_account_anlas');
+    assert.equal(balance.textContent, '420');
+    reply = { tier: 3 };
+    click(refresh);
+    await flush();
+    assert.doesNotMatch(balance.textContent, /\d/);
+    reply = { trainingStepsLeft: { fixedTrainingStepsLeft: 0, purchasedTrainingSteps: 0 } };
+    click(refresh);
+    await flush();
+    assert.equal(balance.textContent, '0');
 });

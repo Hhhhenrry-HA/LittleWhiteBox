@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createSceneSource } from '../scene-source.js';
+import { createSceneSource, resolveSceneSelection } from '../scene-source.js';
+import { insertScenePlacementsPreservingSlots } from '../scene-placement.js';
+
+test('a selected paragraph inserts into the raw floor after hidden reasoning and Markdown emphasis', () => {
+    const hidden = '<think>这里有一段足以超过选段长度的思考，模型写了很多。</think>';
+    const original = `${hidden}\n天亮了。\n她慢慢推开那扇**木门**。\n屋里很暗。`;
+    const { placement } = resolveSceneSelection(original, '她慢慢推开那扇木门。', {
+        filterRules: [{ start: '<think>', end: '</think>' }],
+    });
+    const placed = insertScenePlacementsPreservingSlots(original, [{ placement, content: '[image:selected-slot]' }], { block: true });
+    assert.equal(placed, original.replace('。\n屋里', '。\n[image:selected-slot]\n屋里'));
+    assert.equal(resolveSceneSelection(original, '不存在的选段').placement, null);
+});
 
 // Filtering regression: a tag mentioned inside a hidden block was paired with a
 // later closing tag, removing the intervening story from planning.

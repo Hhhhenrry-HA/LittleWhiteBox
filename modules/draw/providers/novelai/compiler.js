@@ -282,9 +282,17 @@ function selectImageReferences(continuityChars, knownById, recipe) {
     };
 }
 
+export function resolveNovelTaskRecipe(task, recipe) {
+    return task?.kind === EASTER_EGG_TASK_KIND && recipe.easterEggOverride
+        ? { ...recipe, ...recipe.easterEggOverride }
+        : recipe;
+}
+
 export function getSelectedNovelReferenceFiles(tasks, recipe) {
     const knownById = new Map((recipe.knownCharacters || []).map(character => [character.id, character]));
-    return [...new Set(tasks.map(task => selectImageReferences(withLibraryIdentity(task), knownById, recipe).characterReferenceFile).filter(Boolean))];
+    return [...new Set(tasks.map(task => selectImageReferences(
+        withLibraryIdentity(task), knownById, resolveNovelTaskRecipe(task, recipe),
+    ).characterReferenceFile).filter(Boolean))];
 }
 
 export function compile(scenePlan, generationRecipe) {
@@ -306,38 +314,31 @@ export function compile(scenePlan, generationRecipe) {
     if (!['new_only', 'auto_update'].includes(recipe.autoLearnMode)) {
         throw new TypeError('NovelAI generationRecipe.autoLearnMode 无效');
     }
-    if (typeof recipe.continuityEnabled !== 'boolean') {
-        throw new TypeError('NovelAI generationRecipe.continuityEnabled 必须是布尔值');
-    }
     const knownById = new Map((recipe.knownCharacters || []).map(character => [character.id, character]));
     const prepared = tasks.map((task, index) => {
-        // 彩蛋专用预设：按任务 kind 匹配覆盖（彩蛋恒为单张，不依赖位置），
-        // 其余任务沿用批次级 recipe，行为与旧版完全一致。
-        const override = task?.kind === EASTER_EGG_TASK_KIND ? recipe.easterEggOverride || null : null;
-        const taskRecipe = override ? { ...recipe, ...override } : recipe;
+        const easterEgg = task.kind === EASTER_EGG_TASK_KIND;
+        const taskRecipe = resolveNovelTaskRecipe(task, recipe);
+        const seed = easterEgg ? recipe.easterEggOverride?.seed ?? recipe.seeds[index] : recipe.seeds[index];
         const promptData = compileNovelPromptForTask(task, taskRecipe);
         const continuityChars = withLibraryIdentity(task);
         const { vibeReferences, characterReferenceFile } = selectImageReferences(continuityChars, knownById, taskRecipe);
         const image = compileNovelImageRequest({
             ...promptData, orientation: task.orientation, params: taskRecipe.params, vibeReferences,
-        }, taskRecipe, normalizeSeed(recipe.seeds[index], index));
+        }, taskRecipe, normalizeSeed(seed, index));
         const artifact = {
             task,
             promptData,
+            params: taskRecipe.params,
+            ...(easterEgg ? { easterEgg } : {}),
             tags: task?.scene || '',
             vibeNames: vibeReferences.map(item => item.name).filter(Boolean).join('、'),
             continuityChars,
             providerMetadata: {
-                presetId: String(recipe.presetId || ''),
-                autoLearnCharacters: recipe.autoLearnEnabled && Array.isArray(task?.chars)
+                presetId: String(taskRecipe.presetId || ''),
+                autoLearnCharacters: recipe.autoLearnEnabled && !easterEgg && Array.isArray(task.chars)
                     ? task.chars
                     : [],
                 autoLearnMode: recipe.autoLearnMode,
-                continuityCharacters: recipe.continuityEnabled
-                    && task?.kind !== EASTER_EGG_TASK_KIND
-                    && Array.isArray(task?.chars)
-                    ? task.chars
-                    : [],
             },
         };
         return { artifact, item: { request: {

@@ -360,13 +360,14 @@ function setAccountHint(el, text, kind = '') {
 }
 
 function renderAccountInfo(data) {
-    const steps = data?.trainingStepsLeft || {};
-    const fixed = Number(steps.fixedTrainingStepsLeft) || 0;
-    const purchased = Number(steps.purchasedTrainingSteps) || 0;
+    const { fixedTrainingStepsLeft: fixed, purchasedTrainingSteps: purchased } = data.trainingStepsLeft ?? {};
     const anlasEl = $('nd_account_anlas');
-    if (anlasEl) anlasEl.textContent = (fixed + purchased).toLocaleString('zh-CN');
-    setAccountHint($('nd_account_anlas_sub'),
-        `固定 ${fixed.toLocaleString('zh-CN')} · 购买 ${purchased.toLocaleString('zh-CN')}`);
+    const parts = [['固定', fixed], ['购买', purchased]].filter(([, amount]) => Number.isFinite(amount) && amount >= 0);
+    const format = amount => amount.toLocaleString('zh-CN');
+    anlasEl.textContent = parts.length === 2 ? format(fixed + purchased) : '—';
+    setAccountHint($('nd_account_anlas_sub'), parts.length
+        ? parts.map(([label, amount]) => `${label} ${format(amount)}`).join(' · ')
+        : '接口未返回余额');
 
     const usage = data?.usage;
     const usageEl = $('nd_account_usage');
@@ -5588,11 +5589,13 @@ window.addEventListener('message', event => {
         case 'STATE_PATCH':
             if (data.patch?.easterEggEnabled != null) {
                 state.easterEggEnabled = data.patch.easterEggEnabled === true;
-                if ($('nd_easter_egg')) $('nd_easter_egg').checked = state.easterEggEnabled;
+                $('nd_easter_egg').checked = state.easterEggEnabled;
+                $('nd_easter_egg').disabled = false;
             }
             if (data.patch?.easterEggParamsPresetId !== undefined) {
                 state.easterEggParamsPresetId = data.patch.easterEggParamsPresetId || null;
-                if ($('nd_easter_egg_preset')) $('nd_easter_egg_preset').value = state.easterEggParamsPresetId || '';
+                $('nd_easter_egg_preset').value = state.easterEggParamsPresetId || '';
+                $('nd_easter_egg_preset').disabled = false;
             }
             break;
 
@@ -6250,14 +6253,14 @@ function initializePage() {
     // 彩蛋图开关：切换即保存
     $('nd_easter_egg')?.addEventListener('change', () => {
         const enabled = $('nd_easter_egg').checked;
-        state.easterEggEnabled = enabled;
+        $('nd_easter_egg').disabled = true;
         postToParent({ type: 'SAVE_EASTER_EGG', easterEggEnabled: enabled });
     });
 
     // 彩蛋画师串预设：切换即保存
     $('nd_easter_egg_preset')?.addEventListener('change', () => {
         const id = $('nd_easter_egg_preset').value || '';
-        state.easterEggParamsPresetId = id || null;
+        $('nd_easter_egg_preset').disabled = true;
         postToParent({ type: 'SAVE_EASTER_EGG_PRESET', easterEggParamsPresetId: id || null });
     });
 

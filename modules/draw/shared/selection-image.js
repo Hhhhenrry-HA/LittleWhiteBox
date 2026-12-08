@@ -58,7 +58,7 @@ function resolveSelectionTarget(selection) {
     const context = window.SillyTavern?.getContext?.();
     const message = context?.chat?.[mesid];
     if (!message || message.is_user || message.is_system) return null;
-    return { mesid, text, range, chatId: context.chatId, message, swipeIndex: message.swipe_id ?? 0 };
+    return { mesid, text, range, chatId: context.chatId, message, sourceText: message.mes, swipeIndex: message.swipe_id ?? 0 };
 }
 
 function placeButton(target) {
@@ -99,7 +99,9 @@ async function triggerGeneration(target) {
     setBusy(button, true);
     busyUntil = Date.now() + BUSY_TIMEOUT_MS;
     try {
-        const result = await facade.generateSelectionImage({ messageId: target.mesid, selectionText: target.text });
+        const result = await facade.generateSelectionImage({
+            messageId: target.mesid, selectionText: target.text, expectedSourceText: target.sourceText,
+        });
         const ok = Number(result?.success) > 0;
         if (ok) window.toastr?.success(`选段配图完成（${result.success}/${result.total}）`);
         else window.toastr?.error('选段配图未生成任何图片');
@@ -160,6 +162,11 @@ function ensureButton() {
         const context = window.SillyTavern?.getContext?.();
         if (!context || context.chatId !== target.chatId || context.chat?.[target.mesid] !== target.message
             || (target.message.swipe_id ?? 0) !== target.swipeIndex) {
+            hideButton();
+            return;
+        }
+        if (target.message.mes !== target.sourceText) {
+            window.toastr?.warning('正文已改变，请重新选中要配图的文字');
             hideButton();
             return;
         }

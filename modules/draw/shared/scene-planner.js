@@ -203,7 +203,7 @@ function buildSessionLimitsLine(maxImages, maxCharactersPerImage, insertPointCou
             : `images 必须恰好包含 ${imageLimit} 项`);
     } else if (maxPlanImages > 0) {
         clauses.push(easterEgg
-            ? `images 最多包含 ${maxPlanImages} 项（若提交彩蛋，彩蛋固定为数组最后一项）`
+            ? `images 最多包含 ${maxPlanImages} 项（包含最后一项彩蛋）`
             : `images 最多包含 ${maxPlanImages} 项`);
     }
     if (characterLimit) clauses.push(`每项 characters 最多 ${characterLimit} 人`);
@@ -396,7 +396,7 @@ async function buildScenePlannerRequest(options = {}) {
                 effectiveMaxCharactersPerImage,
                 centerMode,
                 ...(profile.promptStyle === 'natural' ? { promptStyle: 'natural' } : {}),
-                easterEgg: easterEggOn,
+                ...(easterEggOn ? { easterEgg: true } : {}),
             },
             customTools,
             customToolSources,

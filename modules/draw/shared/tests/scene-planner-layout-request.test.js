@@ -317,7 +317,7 @@ test('one requested illustration stays a story illustration; enabling the egg pl
 
     const earlierEgg = '旧彩蛋标题：在月球种土豆';
     const replies = [{ images: [...VALID_ARGUMENTS.images, {
-        index: 2, insert_after: 1, scene: 'underwater library', characters: [],
+        index: 2, insert_after: 1, scene: 'underwater library', characters: [{ name: '阿璃', appear: 'black hair' }],
     }] }];
     const enabled = await runPlanner('native', replies, { easterEgg: true, easterEggHistory: [earlierEgg] });
     assert.equal(enabled.requests.length, 1);
@@ -325,6 +325,21 @@ test('one requested illustration stays a story illustration; enabling the egg pl
     assert.equal(tools[0].function.parameters.properties.images.maxItems, 2);
     assert.ok(JSON.stringify(tools).includes(earlierEgg));
     assert.deepEqual(enabled.result.map(image => image.kind === EASTER_EGG_TASK_KIND), [false, true]);
+});
+
+test('automatic count rejects a plan that would buy only a bonus image or a bonus image without a story character', async t => {
+    t.mock.method(console, 'log', () => {});
+    const emptyEgg = { index: 2, insert_after: 1, scene: 'underwater library', characters: [] };
+    const valid = { ...emptyEgg, characters: [{ name: '阿璃', appear: 'black hair' }] };
+    const replies = [VALID_ARGUMENTS, { images: [...VALID_ARGUMENTS.images, emptyEgg] },
+        { images: [...VALID_ARGUMENTS.images, { ...emptyEgg, characters: [{ name: 'Elsa', appear: 'silver hair' }] }] },
+        { images: [...VALID_ARGUMENTS.images, valid] }];
+    const { result, requests } = await runPlanner('native', replies, {
+        easterEgg: true, maxImages: 0, maxPlanImages: 3, plannerRetry: { maxRetries: 3, baseDelayMs: 0 },
+    });
+    assert.equal(requests.length, 4);
+    assert.equal(requests[0].tools[0].function.parameters.properties.images.minItems, 2);
+    assert.deepEqual(result.map(image => image.kind === EASTER_EGG_TASK_KIND), [false, true]);
 });
 for (const toolMode of ['native', 'tagged-json']) {
     test(`${toolMode}: completed history adds no model request on a successful plan`, async t => {
