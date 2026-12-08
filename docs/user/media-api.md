@@ -419,6 +419,8 @@ context.saveMetadataDebounced();
 
 `getVoices()` 返回 `{ voices, defaultVoice }`。每个音色有 `id`、`name`、`source`（`free` 试用音色／`auth` 鉴权音色）和 `available`（当前是否可用）。把音色 id 填进 `options.speaker` 即可。
 
+Fish Audio 返回已收藏的音色；`defaultVoice` 为空时使用 Fish 的服务默认音色。Fish 支持 `speaker`（音色 ID）、`model`、`format`（`mp3` 或 `wav`）、`speed`（0.5–2）、`language`、`emotion` 和 `contextTexts`。火山引擎专属字段只适用于豆包。
+
 两份示例都用 `URL.createObjectURL(blob)` 生成可供 img／audio 使用的临时地址，在替换结果或离开页面时用 `URL.revokeObjectURL(url)` 释放。离开页面后，晚到的结果不会再显示。不要刚显示就释放，否则图片或音频可能还没加载完。
 
 ### 语音参数

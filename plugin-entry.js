@@ -74,6 +74,7 @@ import "./modules/story-summary/story-summary.js";
 import { STORY_SUMMARY_TOGGLE_EVENT } from './modules/story-summary/runtime-events.js';
 import { configureL0ContinuationCheck } from './modules/story-summary/vector/pipeline/l0-eligibility.js';
 import "./modules/story-outline/story-outline.js";
+import { TTS_OFF, TTS_PROVIDER_OPTIONS, getTtsProvider, migrateTtsSelection } from './modules/tts/providers/registry.js';
 import { initTts, cleanupTts, installTtsPublicApi } from "./modules/tts/tts.js";
 import { initEnaPlanner, cleanupEnaPlanner } from "./modules/ena-planner/ena-planner.js";
 import { initAssistant, cleanupAssistant, syncAssistantWorkspaceDirectory } from "./modules/assistant/assistant.js";
@@ -112,7 +113,7 @@ extension_settings[EXT_ID] = extension_settings[EXT_ID] || {
     storyOutline: { enabled: false },
     drawProvider: 'disabled',
     novelDraw: { enabled: false },
-    tts: { enabled: false },
+    ttsProvider: TTS_OFF,
     enaPlanner: { enabled: false },
     assistant: { enabled: false },
     useBlob: false,
@@ -529,7 +530,8 @@ function installDrawFacade() {
     observeBackgroundTask(clearExpiredGeneratedImageCacheRuntime(), { source: import.meta.url, operation: "installDrawFacade" });
 }
 
-if (migrateDrawProviderSettings(settings)) {
+const ttsSelectionMigrated = migrateTtsSelection(settings);
+if (migrateDrawProviderSettings(settings) || ttsSelectionMigrated) {
     saveSettingsDebounced();
 }
 installDrawFacade();
@@ -674,7 +676,7 @@ function toggleSettingsControls(enabled) {
         'xiaobaix_use_blob', 'xiaobaix_variables_core_enabled', 'xiaobaix_variables_mode', 'xiaobaix_render_enabled',
         'xiaobaix_max_rendered', 'xiaobaix_story_outline_enabled', 'xiaobaix_story_summary_enabled',
         'xiaobaix_draw_provider', 'xiaobaix_draw_open_settings',
-        'xiaobaix_tts_enabled', 'xiaobaix_tts_open_settings',
+        'xiaobaix_tts_provider', 'xiaobaix_tts_open_settings',
         'xiaobaix_ena_planner_enabled', 'xiaobaix_ena_planner_open_settings',
         'xiaobaix_tavern_open_settings'
     ];
@@ -764,7 +766,7 @@ async function toggleAllFeatures(enabled) {
             { condition: true, init: initControlAudio },
             { condition: extension_settings[EXT_ID].variablesPanel?.enabled, init: initVariablesPanel },
             { condition: extension_settings[EXT_ID].variablesCore?.enabled, init: initVariablesCore },
-            { condition: extension_settings[EXT_ID].tts?.enabled, init: initTts },
+            { condition: getTtsProvider(settings.ttsProvider), init: initTts },
             { condition: extension_settings[EXT_ID].enaPlanner?.enabled, init: initEnaPlanner },
             { condition: true, init: initEbook },
             { condition: true, init: initTavernSafely },
@@ -885,7 +887,6 @@ async function setupSettings() {
             { id: 'xiaobaix_variables_core_enabled', key: 'variablesCore', init: initVariablesCore, cleanup: cleanupVariablesCore },
             { id: 'xiaobaix_story_summary_enabled', key: 'storySummary' },
             { id: 'xiaobaix_story_outline_enabled', key: 'storyOutline' },
-            { id: 'xiaobaix_tts_enabled', key: 'tts', init: initTts },
             { id: 'xiaobaix_ena_planner_enabled', key: 'enaPlanner', init: initEnaPlanner },
         ];
 
@@ -894,9 +895,6 @@ async function setupSettings() {
                 if (!isXiaobaixEnabled) return;
                 if (isTauriTavernControlLocked(id)) return;
                 const enabled = $(this).prop('checked');
-                if (!enabled && key === 'tts') {
-                    try { cleanupTts(); } catch (e) { console.warn({ source: import.meta.url, operation: "setupSettings" }, e); }
-                }
                 if (!enabled && key === 'enaPlanner') {
                     try { cleanupEnaPlanner(); } catch (e) { console.warn({ source: import.meta.url, operation: "setupSettings" }, e); }
                 }
@@ -917,14 +915,28 @@ async function setupSettings() {
                     $(document).trigger('xiaobaix:storyOutline:toggle', [enabled]);
                 }
                 syncFeatureActionButtons();
-                if (key === 'tts') syncTauriTavernEnabledState();
-                else syncTauriTavernMessageDecorators();
+                syncTauriTavernMessageDecorators();
             }, { source: import.meta.url, operation: "callback" }));
         });
 
         $('#xiaobaix_xposition_btn').on('click', () => {
             if (CHAT_SURFACE_MANAGED) queueMicrotask(syncTauriTavernMessageDecorators);
         });
+
+        const ttsSelect = document.getElementById('xiaobaix_tts_provider');
+        ttsSelect.replaceChildren(...TTS_PROVIDER_OPTIONS.map(({ id, label }) => new Option(label, id)));
+        ttsSelect.value = settings.ttsProvider;
+        $(ttsSelect).on('change', observeAsyncCallback(async () => {
+            if (!isXiaobaixEnabled || isTauriTavernControlLocked(ttsSelect.id)) return;
+            const next = getTtsProvider(ttsSelect.value)?.id ?? TTS_OFF;
+            if (next === settings.ttsProvider) return;
+            settings.ttsProvider = next;
+            saveSettingsDebounced();
+            cleanupTts();
+            moduleCleanupFunctions.delete('tts');
+            if (next !== TTS_OFF) await initTts();
+            syncTauriTavernEnabledState();
+        }, { source: import.meta.url, operation: 'selectTtsProvider' }));
 
         $("#xiaobaix_draw_provider")
             .val(normalizeDrawProvider(settings.drawProvider))
@@ -987,14 +999,13 @@ async function setupSettings() {
             }
         });
 
-        $("#xiaobaix_tts_open_settings").on("click", function () {
+        $("#xiaobaix_tts_open_settings").on("click", observeAsyncCallback(async () => {
             if (!isXiaobaixEnabled) return;
-            if (settings.tts?.enabled && window.xiaobaixTts?.openSettings) {
-                window.xiaobaixTts.openSettings();
-            } else {
-                toastr.warning('请先启用 TTS 语音模块');
-            }
-        });
+            const selection = settings.ttsProvider;
+            if (!getTtsProvider(selection)) { toastr.warning('请先选择语音后端'); return; }
+            await initTts();
+            if (isXiaobaixEnabled && settings.ttsProvider === selection) window.xiaobaixTts?.openSettings?.();
+        }, { source: import.meta.url, operation: 'openTtsSettings' }));
 
         $("#xiaobaix_ena_planner_open_settings").on("click", function () {
             if (!isXiaobaixEnabled) return;
@@ -1083,11 +1094,10 @@ async function setupSettings() {
                 variablesCore: 'xiaobaix_variables_core_enabled',
                 storySummary: 'xiaobaix_story_summary_enabled',
                 storyOutline: 'xiaobaix_story_outline_enabled',
-                tts: 'xiaobaix_tts_enabled',
                 enaPlanner: 'xiaobaix_ena_planner_enabled'
             };
             const ON = ['tasks', 'variablesCore', 'storySummary', 'recorded'];
-            const OFF = ['preview', 'immersive', 'variablesPanel', 'storyOutline', 'tts', 'enaPlanner'];
+            const OFF = ['preview', 'immersive', 'variablesPanel', 'storyOutline', 'enaPlanner'];
             function setChecked(id, val) {
                 if (isTauriTavernControlLocked(id)) return;
                 const el = document.getElementById(id);
@@ -1113,6 +1123,7 @@ async function setupSettings() {
                     osToggle.disabled = !isXiaobaixEnabled;
                 }
             }
+            $('#xiaobaix_tts_provider').val(TTS_OFF).trigger('change');
             const previousDrawProvider = settings.drawProvider;
             drawProviderTransitionGeneration++;
             settings.drawProvider = 'disabled';
@@ -1245,7 +1256,7 @@ jQuery(observeAsyncCallback(async () => {
                 { condition: !CHAT_SURFACE_MANAGED && settings.templateEditor?.enabled, init: initTemplateEditor },
                 { condition: settings.variablesPanel?.enabled, init: initVariablesPanel },
                 { condition: settings.variablesCore?.enabled, init: initVariablesCore },
-                { condition: settings.tts?.enabled, init: initTts },
+                { condition: getTtsProvider(settings.ttsProvider), init: initTts },
                 { condition: settings.enaPlanner?.enabled, init: initEnaPlanner },
                 { condition: true, init: initEbook },
                 { condition: true, init: initTavernSafely },

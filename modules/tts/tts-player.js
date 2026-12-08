@@ -279,6 +279,7 @@ export class TtsPlayer {
             console.error('[TTS Player] 流式播放失败:', err);
             this._stopCurrent(true);
             this.currentItem = null;
+            stream.onError?.(err);
             this._notifyState('error', item);
             this._playNext();
         };
@@ -354,7 +355,7 @@ export class TtsPlayer {
 
         audio.onerror = (e) => {
             console.error('[TTS Player] 播放失败:', e);
-            handleStreamError(e);
+            handleStreamError(audio.error || e);
         };
 
         this._playAudio(audio, item);

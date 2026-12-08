@@ -1,6 +1,8 @@
-import { synthesizeFreeV1, FREE_VOICES, FREE_DEFAULT_VOICE } from './tts-api.js';
-import { normalizeEmotion, splitTtsSegmentsForFree } from './tts-text.js';
-import { observeBackgroundTask } from '../../shared/common/async-errors.js';
+import { synthesizeFreeV1 } from './api.js';
+import { normalizeSpeed } from './config.js';
+import { normalizeEmotion } from './emotion.js';
+import { splitTtsSegmentsForFree } from './trial-segments.js';
+import { observeBackgroundTask } from '../../../../shared/common/async-errors.js';
 
 
 const MAX_RETRIES = 3;
@@ -8,34 +10,12 @@ const RETRY_DELAYS = [500, 1000, 2000];
 
 const activeQueueManagers = new Map();
 
-function normalizeSpeed(value) {
-    const num = Number.isFinite(value) ? value : 1.0;
-    if (num >= 0.5 && num <= 2.0) return num;
-    return Math.min(2.0, Math.max(0.5, 1 + num / 100));
-}
-
 function generateBatchId() {
     return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function estimateDuration(text) {
     return Math.max(2, Math.ceil(String(text || '').length / 4));
-}
-
-function resolveFreeVoiceByName(speakerName, mySpeakers, defaultSpeaker) {
-    if (!speakerName) return defaultSpeaker;
-    const list = Array.isArray(mySpeakers) ? mySpeakers : [];
-    
-    const byName = list.find(s => s.name === speakerName);
-    if (byName?.value) return byName.value;
-    
-    const byValue = list.find(s => s.value === speakerName);
-    if (byValue?.value) return byValue.value;
-    
-    const isFreeVoice = FREE_VOICES.some(v => v.key === speakerName);
-    if (isFreeVoice) return speakerName;
-    
-    return defaultSpeaker;
 }
 
 class SegmentQueueManager {
@@ -230,16 +210,12 @@ export async function speakMessageFree(options) {
     const {
         messageId,
         segments,
-        defaultSpeaker = FREE_DEFAULT_VOICE,
-        mySpeakers = [],
         player,
         config,
         tryLoadLocalCache,
         storeLocalCache,
         buildCacheKey,
         updateState,
-        clearMessageFromQueue,
-        mode = 'auto',
     } = options;
     
     if (!segments?.length) return { success: false };
@@ -253,7 +229,6 @@ export async function speakMessageFree(options) {
     
     const batchId = generateBatchId();
     
-    if (mode === 'manual') clearMessageFromQueue?.(messageId);
     
     updateState?.({
         status: 'sending',
@@ -289,11 +264,8 @@ export async function speakMessageFree(options) {
         });
         
         const emotion = normalizeEmotion(segment.emotion);
-        const voiceKey = segment.resolvedSpeaker 
-            || (segment.speaker 
-                ? resolveFreeVoiceByName(segment.speaker, mySpeakers, defaultSpeaker)
-                : (defaultSpeaker || FREE_DEFAULT_VOICE));
-        
+        const voiceKey = segment.resolvedSpeaker;
+
         const cacheParams = {
             providerMode: 'free',
             text: segment.text,
@@ -388,5 +360,3 @@ export async function speakMessageFree(options) {
     
     return { success: true };
 }
-
-export { FREE_VOICES, FREE_DEFAULT_VOICE };

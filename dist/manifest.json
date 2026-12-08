@@ -1,5 +1,5 @@
 {
-  "buildId": "c08403a6caf9c75d602d",
+  "buildId": "0c6cd8f70502aa8a9f07",
   "entries": {
     "apps/assistant": {
       "file": "apps/assistant-1nf7Cr7U.js",
@@ -25,6 +25,10 @@
         "assets/settings-ui-BTCFlfxm.css"
       ]
     },
+    "apps/fish-tts-settings": {
+      "file": "apps/fish-tts-settings--3QAIUTO.js",
+      "css": []
+    },
     "apps/novel-draw": {
       "file": "apps/novel-draw-qKf5Vc6y.js",
       "css": []
@@ -48,7 +52,7 @@
       ]
     },
     "apps/tts-settings": {
-      "file": "apps/tts-settings-DJUNIQ4N.js",
+      "file": "apps/tts-settings-DNmRjuX4.js",
       "css": []
     },
     "apps/xiaobai-os": {
@@ -177,6 +181,14 @@
         "assets/settings-ui-BTCFlfxm.css"
       ]
     },
+    "apps/fish-tts-settings--3QAIUTO.js": {
+      "imports": [
+        "shared/config-BhUq2EjD.js",
+        "shared/api-BRIHJjtV.js"
+      ],
+      "dynamicImports": [],
+      "css": []
+    },
     "apps/novel-draw-qKf5Vc6y.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
@@ -254,9 +266,9 @@
         "assets/tavern-cEPELKZJ.css"
       ]
     },
-    "apps/tts-settings-DJUNIQ4N.js": {
+    "apps/tts-settings-DNmRjuX4.js": {
       "imports": [
-        "shared/tts-voices-BXiZoixq.js",
+        "shared/voices-Dmp7lS_d.js",
         "shared/media-api-hint-LJggN_Qo.js"
       ],
       "dynamicImports": [],
@@ -344,6 +356,7 @@
         "shared/settings-panel-D4MuHOT5.js",
         "shared/settings-repository-DTwbM4E-.js",
         "shared/text-edit-C5nNUa3E.js",
+        "shared/tts-message-markup-BWlclh_A.js",
         "shared/action-availability-BnKeqeVL.js",
         "shared/text-file-types-Bi5ZhUjn.js",
         "shared/map-copy-C0kZzAs_.js",
@@ -360,7 +373,8 @@
         "shared/sd-draw-Dv2GOgO2.js",
         "shared/comfy-draw-D0qWe5g5.js",
         "shared/planning-CIZgjoGr.js",
-        "shared/tts-voices-BXiZoixq.js",
+        "shared/voices-Dmp7lS_d.js",
+        "shared/config-BhUq2EjD.js",
         "shared/message-toolbar-DqDV3oLB.js",
         "shared/host-tool-error-Db2dnFG4.js",
         "shared/public-api-CHfxNzAP.js",
@@ -373,7 +387,8 @@
         "runtime/agent-core-DrK4bGJn.js",
         "shared/provider-floating-panel-cS_mQkn2.js",
         "shared/settings-ui-yKq4ZoAh.js",
-        "shared/tts-voices-BXiZoixq.js",
+        "shared/adapter-CF8cEVUc.js",
+        "shared/adapter-DIzGNN8O.js",
         "shared/jsapi-runtime-Bo6TjGbz.js",
         "shared/log-tool-BdeNpkFu.js",
         "shared/service-DglAMz0a.js",
@@ -817,6 +832,29 @@
       "dynamicImports": [],
       "css": []
     },
+    "shared/adapter-CF8cEVUc.js": {
+      "imports": [
+        "shared/async-errors-C4kfchr9.js",
+        "shared/media-api-C5OZK6o8.js",
+        "shared/identifier-BmY7aKNz.js",
+        "shared/host-request-headers-B0Lsctxz.js",
+        "shared/js-sha256-CjrkMIxL.js",
+        "shared/voices-Dmp7lS_d.js"
+      ],
+      "dynamicImports": [],
+      "css": []
+    },
+    "shared/adapter-DIzGNN8O.js": {
+      "imports": [
+        "shared/media-api-C5OZK6o8.js",
+        "shared/js-sha256-CjrkMIxL.js",
+        "shared/tts-message-markup-BWlclh_A.js",
+        "shared/config-BhUq2EjD.js",
+        "shared/api-BRIHJjtV.js"
+      ],
+      "dynamicImports": [],
+      "css": []
+    },
     "shared/after-ai-gate-D-Lm7_x5.js": {
       "imports": [
         "shared/async-errors-C4kfchr9.js",
@@ -841,6 +879,13 @@
         "shared/settings-panel-D4MuHOT5.js",
         "shared/settings-repository-DTwbM4E-.js",
         "shared/settings-markup-Ce5iN2O2.js"
+      ],
+      "dynamicImports": [],
+      "css": []
+    },
+    "shared/api-BRIHJjtV.js": {
+      "imports": [
+        "shared/media-api-C5OZK6o8.js"
       ],
       "dynamicImports": [],
       "css": []
@@ -1039,6 +1084,11 @@
       "css": []
     },
     "shared/composer-keyboard-DYyVh-ZR.js": {
+      "imports": [],
+      "dynamicImports": [],
+      "css": []
+    },
+    "shared/config-BhUq2EjD.js": {
       "imports": [],
       "dynamicImports": [],
       "css": []
@@ -2115,12 +2165,8 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/tts-voices-BXiZoixq.js": {
-      "imports": [
-        "shared/rolldown-runtime-W-g5d7YK.js",
-        "shared/media-api-C5OZK6o8.js",
-        "shared/identifier-BmY7aKNz.js"
-      ],
+    "shared/tts-message-markup-BWlclh_A.js": {
+      "imports": [],
       "dynamicImports": [],
       "css": []
     },
@@ -2132,6 +2178,13 @@
         "shared/js-yaml-onWw6tsF.js",
         "shared/json-candidate-CmEyWwSp.js",
         "shared/data-Dxa0v9zs.js"
+      ],
+      "dynamicImports": [],
+      "css": []
+    },
+    "shared/voices-Dmp7lS_d.js": {
+      "imports": [
+        "shared/media-api-C5OZK6o8.js"
       ],
       "dynamicImports": [],
       "css": []
@@ -2158,7 +2211,8 @@
     "modules/story-summary/story-summary.html",
     "modules/tavern/tavern.html",
     "modules/template-editor/template-editor.html",
-    "modules/tts/tts-overlay.html",
+    "modules/tts/providers/doubao/settings.html",
+    "modules/tts/providers/fish/settings.html",
     "modules/xiaobai-os/shell/xiaobai-os.html",
     "settings.html"
   ]

@@ -1,10 +1,10 @@
-import { FREE_DEFAULT_VOICE, FREE_VOICES } from './tts-api.js';
-import { hasVoiceCredentials, inferResourceIdBySpeaker } from './tts-voices.js';
+import { FREE_DEFAULT_VOICE, FREE_VOICES } from './voices.js';
+import { hasVoiceCredentials, inferResourceIdBySpeaker } from './catalog.js';
 import { SEED3_FORMATS, SEED3_MAX_TEXT, SEED3_MODEL, seed3Language } from './seed3.js';
-import { copyRequest, MediaApiError, requireFields } from '../../shared/media-api.js';
-import { sha256 } from '../../libs/js-sha256.mjs';
+import { copyRequest, MediaApiError, requireFields } from '../../../../shared/media-api.js';
+import { sha256 } from '../../../../libs/js-sha256.mjs';
 
-import { TTS_AUDIO_MIMES } from './tts-audio-format.js';
+import { TTS_AUDIO_MIMES } from './audio-format.js';
 export const TTS_OPTION_FIELDS = Object.freeze([
     'speaker', 'resourceId', 'model', 'uid', 'format', 'sampleRate', 'speed', 'speechRate', 'loudnessRate',
     'emotion', 'emotionScale', 'contextTexts', 'language', 'explicitLanguage', 'disableMarkdownFilter',

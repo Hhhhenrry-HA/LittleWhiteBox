@@ -4,7 +4,6 @@
  */
 
 import { registerToToolbar, removeFromToolbar } from '../../widgets/message-toolbar.js';
-import { inferResourceIdBySpeaker, isSeed3CloneVoice, SEED3_CLONE_FEE_NOTICE } from './tts-voices.js';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 常量
@@ -33,6 +32,8 @@ let stylesInjected = false;
 // 配置接口
 let getConfigFn = null;
 let saveConfigFn = null;
+let selectVoiceFn = null;
+let setSpeedFn = null;
 let openSettingsFn = null;
 let clearQueueFn = null;
 let getLastAIMessageIdFn = null;
@@ -43,6 +44,8 @@ let setPlaybackRateFn = null;
 export function setPanelConfigHandlers(handlers) {
     getConfigFn = handlers.getConfig;
     saveConfigFn = handlers.saveConfig;
+    selectVoiceFn = handlers.selectVoice;
+    setSpeedFn = handlers.setSpeed;
     openSettingsFn = handlers.openSettings;
     clearQueueFn = handlers.clearQueue;
     getLastAIMessageIdFn = handlers.getLastAIMessageId;
@@ -54,6 +57,8 @@ export function setPanelConfigHandlers(handlers) {
 export function clearPanelConfigHandlers() {
     getConfigFn = null;
     saveConfigFn = null;
+    selectVoiceFn = null;
+    setSpeedFn = null;
     openSettingsFn = null;
     clearQueueFn = null;
     getLastAIMessageIdFn = null;
@@ -410,6 +415,7 @@ const STYLES = `
 }
 .xb-tts-select:hover { border-color: rgba(255, 255, 255, 0.2); }
 .xb-tts-select:focus { border-color: rgba(255, 255, 255, 0.3); }
+.xb-tts-select[hidden] { display: none; }
 
 .xb-tts-slider {
     flex: 1;
@@ -561,20 +567,22 @@ function injectStyles() {
 function fillVoiceSelect(selectEl) {
     if (!selectEl) return;
     const config = getConfigFn?.();
-    const mySpeakers = config?.volc?.mySpeakers || [];
-    const currentSpeaker = config?.volc?.defaultSpeaker || '';
+    const mySpeakers = config?.favorites || [];
+    const currentSpeaker = config?.defaultSpeaker || '';
+    selectEl.hidden = mySpeakers.length === 0;
+    selectEl.parentElement.querySelector('.choose-voice').hidden = !selectEl.hidden;
 
     selectEl.replaceChildren();
+    if (selectEl.hidden) return;
 
-    if (mySpeakers.length === 0) {
-        const opt = document.createElement('option');
-        opt.value = '';
-        opt.textContent = '暂无音色';
-        opt.disabled = true;
-        selectEl.appendChild(opt);
-        return;
+    if (!mySpeakers.some(voice => voice.value === currentSpeaker)) {
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = '选择收藏音色';
+        placeholder.disabled = true;
+        placeholder.selected = true;
+        selectEl.appendChild(placeholder);
     }
-
     mySpeakers.forEach(s => {
         const opt = document.createElement('option');
         opt.value = s.value;
@@ -591,7 +599,7 @@ function safeGetLastAIMessageId() {
 
 function syncSpeedUI($cache) {
     const config = getConfigFn?.();
-    const currentSpeed = config?.volc?.speechRate || 1.0;
+    const currentSpeed = config?.speed || 1.0;
     if ($cache.speedSlider) $cache.speedSlider.value = currentSpeed;
     if ($cache.speedVal) $cache.speedVal.textContent = currentSpeed.toFixed(1) + 'x';
 }
@@ -624,7 +632,14 @@ function createMenuElement(speed, isAuto) {
     voiceRow.appendChild(voiceLabel);
     const voiceSelect = document.createElement('select');
     voiceSelect.className = 'xb-tts-select voice-select';
+    voiceSelect.setAttribute('aria-label', '音色');
     voiceRow.appendChild(voiceSelect);
+    const chooseVoice = document.createElement('button');
+    chooseVoice.type = 'button';
+    chooseVoice.className = 'xb-tts-select choose-voice';
+    chooseVoice.textContent = '去选音色';
+    chooseVoice.hidden = true;
+    voiceRow.appendChild(chooseVoice);
     menu.appendChild(voiceRow);
 
     // 语速行
@@ -803,20 +818,9 @@ function bindCommonEvents($cache, parentEl = null) {
         updateAutoSpeakAll();
     });
     $cache.voiceSelect?.addEventListener('change', async (e) => {
-        const config = getConfigFn?.();
-        if (config?.volc) {
-            const speaker = e.target.value;
-            const voice = config.volc.mySpeakers?.find(item => item.value === speaker);
-            if (speaker !== config.volc.defaultSpeaker && isSeed3CloneVoice(speaker, inferResourceIdBySpeaker(speaker, voice?.resourceId))
-                && !confirm(SEED3_CLONE_FEE_NOTICE)) {
-                fillVoiceSelect($cache.voiceSelect);
-                return;
-            }
-            const saveConfig = saveConfigFn;
-            await saveConfig?.({ volc: { defaultSpeaker: speaker } });
-            if (saveConfig !== saveConfigFn) return;
-            updateVoiceAll();
-        }
+        const selectVoice = selectVoiceFn;
+        await selectVoice?.(e.target.value);
+        if (selectVoice === selectVoiceFn) updateVoiceAll();
     });
     $cache.speedSlider?.addEventListener('input', (e) => {
         const rate = Number(e.target.value);
@@ -827,21 +831,23 @@ function bindCommonEvents($cache, parentEl = null) {
     });
     $cache.speedSlider?.addEventListener('change', async (e) => {
         const config = getConfigFn?.();
-        if (config?.volc) {
-            const saveConfig = saveConfigFn;
-            const saved = await saveConfig?.({ volc: { speechRate: Number(e.target.value) } });
-            if (saveConfig !== saveConfigFn) return;
-            if (!saved) setPlaybackRateFn?.(getConfigFn?.()?.volc?.speechRate ?? config.volc.speechRate);
+        if (config) {
+            const setSpeed = setSpeedFn;
+            const saved = await setSpeed?.(Number(e.target.value));
+            if (setSpeed !== setSpeedFn) return;
+            if (!saved) setPlaybackRateFn?.(getConfigFn?.()?.speed ?? config.speed);
             updateSpeedAll();
         }
     });
-    $cache.settingsBtn?.addEventListener('click', (e) => {
+    const openVoiceSettings = (e) => {
         e.stopPropagation();
         // ★ 关闭所有菜单
         panelMap.forEach(data => data.root?.classList.remove('expanded'));
         floatingEl?.classList.remove('expanded');
         openSettingsFn?.();
-    });
+    };
+    $cache.settingsBtn?.addEventListener('click', openVoiceSettings);
+    $cache.voiceSelect?.parentElement.querySelector('.choose-voice')?.addEventListener('click', openVoiceSettings);
 }
 
 function bindProgressEvents($cache, getMessageId) {
@@ -867,7 +873,7 @@ function bindProgressEvents($cache, getMessageId) {
 
 function createFloorPanel(messageId) {
     const config = getConfigFn?.() || {};
-    const currentSpeed = config?.volc?.speechRate || 1.0;
+    const currentSpeed = config?.speed || 1.0;
     const isAutoSpeak = config?.autoSpeak !== false;
 
     const div = createPanelElement(currentSpeed, isAutoSpeak, 'floor');
@@ -1095,7 +1101,7 @@ function createFloatingButton() {
     injectStyles();
 
     const isAutoSpeak = config.autoSpeak !== false;
-    const currentSpeed = config.volc?.speechRate || 1.0;
+    const currentSpeed = config.speed || 1.0;
 
     floatingEl = createPanelElement(currentSpeed, isAutoSpeak, 'floating');
     floatingEl.classList.add('xb-tts-floating-global');

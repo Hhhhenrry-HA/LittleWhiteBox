@@ -1,5 +1,5 @@
-import { MediaApiError } from '../../shared/media-api.js';
-import { ttsAudioMime } from './tts-audio-format.js';
+import { MediaApiError } from '../../../../shared/media-api.js';
+import { ttsAudioMime } from './audio-format.js';
 
 // https://www.volcengine.com/docs/6561/2850788
 export const SEED3_MODEL = 'doubao-seed-tts-3.0';

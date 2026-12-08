@@ -179,6 +179,13 @@
     },
     {
       "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/design/tts-providers.md",
+      "relativePath": "docs/design/tts-providers.md",
+      "extension": ".md",
+      "sizeBytes": 5972
+    },
+    {
+      "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/index.html",
       "relativePath": "docs/index.html",
       "extension": ".html",
@@ -224,7 +231,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/ebook.md",
       "relativePath": "docs/user/ebook.md",
       "extension": ".md",
-      "sizeBytes": 5680
+      "sizeBytes": 5675
     },
     {
       "source": "littlewhitebox",
@@ -252,7 +259,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/media-api.md",
       "relativePath": "docs/user/media-api.md",
       "extension": ".md",
-      "sizeBytes": 29057
+      "sizeBytes": 29350
     },
     {
       "source": "littlewhitebox",
@@ -322,7 +329,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/tts.md",
       "relativePath": "docs/user/tts.md",
       "extension": ".md",
-      "sizeBytes": 11860
+      "sizeBytes": 12890
     },
     {
       "source": "littlewhitebox",
@@ -448,7 +455,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/integrations/tauritavern/feature-policy.js",
       "relativePath": "integrations/tauritavern/feature-policy.js",
       "extension": ".js",
-      "sizeBytes": 3758
+      "sizeBytes": 3857
     },
     {
       "source": "littlewhitebox",
@@ -525,7 +532,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/integrations/tauritavern/tests/chat-surface-contract.test.js",
       "relativePath": "integrations/tauritavern/tests/chat-surface-contract.test.js",
       "extension": ".js",
-      "sizeBytes": 13198
+      "sizeBytes": 13197
     },
     {
       "source": "littlewhitebox",
@@ -12072,17 +12079,199 @@
     },
     {
       "source": "littlewhitebox",
-      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/seed3-voice-catalog.js",
-      "relativePath": "modules/tts/seed3-voice-catalog.js",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/adapter.js",
+      "relativePath": "modules/tts/providers/doubao/adapter.js",
+      "extension": ".js",
+      "sizeBytes": 993
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/api.js",
+      "relativePath": "modules/tts/providers/doubao/api.js",
+      "extension": ".js",
+      "sizeBytes": 7157
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/audio-format.js",
+      "relativePath": "modules/tts/providers/doubao/audio-format.js",
+      "extension": ".js",
+      "sizeBytes": 221
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/authenticated-playback.js",
+      "relativePath": "modules/tts/providers/doubao/authenticated-playback.js",
+      "extension": ".js",
+      "sizeBytes": 9290
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/cache-key.js",
+      "relativePath": "modules/tts/providers/doubao/cache-key.js",
+      "extension": ".js",
+      "sizeBytes": 1022
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/catalog.js",
+      "relativePath": "modules/tts/providers/doubao/catalog.js",
+      "extension": ".js",
+      "sizeBytes": 22603
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/config.js",
+      "relativePath": "modules/tts/providers/doubao/config.js",
+      "extension": ".js",
+      "sizeBytes": 1690
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/emotion.js",
+      "relativePath": "modules/tts/providers/doubao/emotion.js",
+      "extension": ".js",
+      "sizeBytes": 1760
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/message.js",
+      "relativePath": "modules/tts/providers/doubao/message.js",
+      "extension": ".js",
+      "sizeBytes": 4129
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/request-body.js",
+      "relativePath": "modules/tts/providers/doubao/request-body.js",
+      "extension": ".js",
+      "sizeBytes": 1667
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/request.js",
+      "relativePath": "modules/tts/providers/doubao/request.js",
+      "extension": ".js",
+      "sizeBytes": 9606
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/seed3-voice-catalog.js",
+      "relativePath": "modules/tts/providers/doubao/seed3-voice-catalog.js",
       "extension": ".js",
       "sizeBytes": 49420
     },
     {
       "source": "littlewhitebox",
-      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/seed3.js",
-      "relativePath": "modules/tts/seed3.js",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/seed3.js",
+      "relativePath": "modules/tts/providers/doubao/seed3.js",
       "extension": ".js",
-      "sizeBytes": 7308
+      "sizeBytes": 7310
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/settings-page.js",
+      "relativePath": "modules/tts/providers/doubao/settings-page.js",
+      "extension": ".js",
+      "sizeBytes": 38011
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/settings.html",
+      "relativePath": "modules/tts/providers/doubao/settings.html",
+      "extension": ".html",
+      "sizeBytes": 63723
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/synthesis.js",
+      "relativePath": "modules/tts/providers/doubao/synthesis.js",
+      "extension": ".js",
+      "sizeBytes": 4177
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/trial-playback.js",
+      "relativePath": "modules/tts/providers/doubao/trial-playback.js",
+      "extension": ".js",
+      "sizeBytes": 10996
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/trial-segments.js",
+      "relativePath": "modules/tts/providers/doubao/trial-segments.js",
+      "extension": ".js",
+      "sizeBytes": 5328
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/doubao/voices.js",
+      "relativePath": "modules/tts/providers/doubao/voices.js",
+      "extension": ".js",
+      "sizeBytes": 4346
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/fish/adapter.js",
+      "relativePath": "modules/tts/providers/fish/adapter.js",
+      "extension": ".js",
+      "sizeBytes": 3566
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/fish/api.js",
+      "relativePath": "modules/tts/providers/fish/api.js",
+      "extension": ".js",
+      "sizeBytes": 3716
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/fish/catalog.js",
+      "relativePath": "modules/tts/providers/fish/catalog.js",
+      "extension": ".js",
+      "sizeBytes": 3260
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/fish/config.js",
+      "relativePath": "modules/tts/providers/fish/config.js",
+      "extension": ".js",
+      "sizeBytes": 1775
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/fish/settings-page.js",
+      "relativePath": "modules/tts/providers/fish/settings-page.js",
+      "extension": ".js",
+      "sizeBytes": 12989
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/fish/settings.css",
+      "relativePath": "modules/tts/providers/fish/settings.css",
+      "extension": ".css",
+      "sizeBytes": 5410
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/fish/settings.html",
+      "relativePath": "modules/tts/providers/fish/settings.html",
+      "extension": ".html",
+      "sizeBytes": 5088
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/fish/synthesis.js",
+      "relativePath": "modules/tts/providers/fish/synthesis.js",
+      "extension": ".js",
+      "sizeBytes": 3757
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/providers/registry.js",
+      "relativePath": "modules/tts/providers/registry.js",
+      "extension": ".js",
+      "sizeBytes": 1647
     },
     {
       "source": "littlewhitebox",
@@ -12093,38 +12282,31 @@
     },
     {
       "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tests/fish.test.js",
+      "relativePath": "modules/tts/tests/fish.test.js",
+      "extension": ".js",
+      "sizeBytes": 12198
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tests/provider-upgrade.test.js",
+      "relativePath": "modules/tts/tests/provider-upgrade.test.js",
+      "extension": ".js",
+      "sizeBytes": 3513
+    },
+    {
+      "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tests/public-synthesis.test.js",
       "relativePath": "modules/tts/tests/public-synthesis.test.js",
       "extension": ".js",
-      "sizeBytes": 8330
+      "sizeBytes": 7798
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tests/seed3.test.js",
       "relativePath": "modules/tts/tests/seed3.test.js",
       "extension": ".js",
-      "sizeBytes": 7728
-    },
-    {
-      "source": "littlewhitebox",
-      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-api.js",
-      "relativePath": "modules/tts/tts-api.js",
-      "extension": ".js",
-      "sizeBytes": 8940
-    },
-    {
-      "source": "littlewhitebox",
-      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-audio-format.js",
-      "relativePath": "modules/tts/tts-audio-format.js",
-      "extension": ".js",
-      "sizeBytes": 221
-    },
-    {
-      "source": "littlewhitebox",
-      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-auth-provider.js",
-      "relativePath": "modules/tts/tts-auth-provider.js",
-      "extension": ".js",
-      "sizeBytes": 9114
+      "sizeBytes": 7783
     },
     {
       "source": "littlewhitebox",
@@ -12132,6 +12314,13 @@
       "relativePath": "modules/tts/tts-cache.js",
       "extension": ".js",
       "sizeBytes": 5373
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-config.js",
+      "relativePath": "modules/tts/tts-config.js",
+      "extension": ".js",
+      "sizeBytes": 2344
     },
     {
       "source": "littlewhitebox",
@@ -12145,14 +12334,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-external.js",
       "relativePath": "modules/tts/tts-external.js",
       "extension": ".js",
-      "sizeBytes": 3089
-    },
-    {
-      "source": "littlewhitebox",
-      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-free-provider.js",
-      "relativePath": "modules/tts/tts-free-provider.js",
-      "extension": ".js",
-      "sizeBytes": 12107
+      "sizeBytes": 1994
     },
     {
       "source": "littlewhitebox",
@@ -12166,21 +12348,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-message-voice.js",
       "relativePath": "modules/tts/tts-message-voice.js",
       "extension": ".js",
-      "sizeBytes": 9745
-    },
-    {
-      "source": "littlewhitebox",
-      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-overlay.html",
-      "relativePath": "modules/tts/tts-overlay.html",
-      "extension": ".html",
-      "sizeBytes": 63717
+      "sizeBytes": 9763
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-panel.js",
       "relativePath": "modules/tts/tts-panel.js",
       "extension": ".js",
-      "sizeBytes": 46101
+      "sizeBytes": 46311
     },
     {
       "source": "littlewhitebox",
@@ -12194,56 +12369,28 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-playback-runtime.js",
       "relativePath": "modules/tts/tts-playback-runtime.js",
       "extension": ".js",
-      "sizeBytes": 4269
+      "sizeBytes": 4185
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-player.js",
       "relativePath": "modules/tts/tts-player.js",
       "extension": ".js",
-      "sizeBytes": 12575
-    },
-    {
-      "source": "littlewhitebox",
-      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-request-body.js",
-      "relativePath": "modules/tts/tts-request-body.js",
-      "extension": ".js",
-      "sizeBytes": 1667
-    },
-    {
-      "source": "littlewhitebox",
-      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-request.js",
-      "relativePath": "modules/tts/tts-request.js",
-      "extension": ".js",
-      "sizeBytes": 9602
-    },
-    {
-      "source": "littlewhitebox",
-      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-settings-page.js",
-      "relativePath": "modules/tts/tts-settings-page.js",
-      "extension": ".js",
-      "sizeBytes": 40600
+      "sizeBytes": 12625
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-text.js",
       "relativePath": "modules/tts/tts-text.js",
       "extension": ".js",
-      "sizeBytes": 13066
-    },
-    {
-      "source": "littlewhitebox",
-      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts-voices.js",
-      "relativePath": "modules/tts/tts-voices.js",
-      "extension": ".js",
-      "sizeBytes": 22603
+      "sizeBytes": 5913
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tts/tts.js",
       "relativePath": "modules/tts/tts.js",
       "extension": ".js",
-      "sizeBytes": 63409
+      "sizeBytes": 44885
     },
     {
       "source": "littlewhitebox",
@@ -17857,7 +18004,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/apps/learning/host/media-adapter.ts",
       "relativePath": "modules/xiaobai-os/apps/learning/host/media-adapter.ts",
       "extension": ".ts",
-      "sizeBytes": 7182
+      "sizeBytes": 7177
     },
     {
       "source": "littlewhitebox",
@@ -20811,7 +20958,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/docs/language-learning-app-target-design.md",
       "relativePath": "modules/xiaobai-os/docs/language-learning-app-target-design.md",
       "extension": ".md",
-      "sizeBytes": 85916
+      "sizeBytes": 85945
     },
     {
       "source": "littlewhitebox",
@@ -22421,7 +22568,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/plugin-entry.js",
       "relativePath": "plugin-entry.js",
       "extension": ".js",
-      "sizeBytes": 61398
+      "sizeBytes": 62278
     },
     {
       "source": "littlewhitebox",
@@ -22505,7 +22652,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/build/browser-entries.mjs",
       "relativePath": "scripts/build/browser-entries.mjs",
       "extension": ".mjs",
-      "sizeBytes": 1919
+      "sizeBytes": 2009
     },
     {
       "source": "littlewhitebox",
@@ -23072,7 +23219,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/settings.html",
       "relativePath": "settings.html",
       "extension": ".html",
-      "sizeBytes": 37204
+      "sizeBytes": 37358
     },
     {
       "source": "littlewhitebox",

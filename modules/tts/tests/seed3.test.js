@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import test from 'node:test';
-import { buildSeed3Body, SEED3_MAX_TEXT, SEED3_MODEL, splitSeed3Text, synthesizeSeed3 } from '../seed3.js';
-import { readTtsVoices } from '../tts-external.js';
-import { buildSynthesizeParams, prepareTtsRequest } from '../tts-request.js';
-import { inferResourceIdBySpeaker, VOICE_DATA } from '../tts-voices.js';
+import { buildSeed3Body, SEED3_MAX_TEXT, SEED3_MODEL, splitSeed3Text, synthesizeSeed3 } from '../providers/doubao/seed3.js';
+import { readTtsVoices } from '../providers/doubao/voices.js';
+import { buildSynthesizeParams, prepareTtsRequest } from '../providers/doubao/request.js';
+import { inferResourceIdBySpeaker, VOICE_DATA } from '../providers/doubao/catalog.js';
 
 const speaker = 'multi_male_lubanqihao_v3_uranus_bigtts';
 const oldSpeaker = 'zh_female_vv_uranus_bigtts';

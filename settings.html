@@ -106,15 +106,12 @@
               <small>画图设置</small>
             </button>
           </div>
-          <div class="section-divider">豆包 语音
+          <div class="section-divider">语音
             <hr class="sysHR" />
           </div>
-          <div class="flex-container littlewhitebox-setting-row">
-            <input type="checkbox" id="xiaobaix_tts_enabled" />
-            <label for="xiaobaix_tts_enabled" class="has-tooltip"
-                   data-tooltip="AI 回复渲染后自动朗读。首次使用前，请先在 config.yaml 开启 enableCorsProxy: true 并重启酒馆。">
-              启用 TTS 语音
-            </label>
+          <div class="flex-container alignItemsCenter littlewhitebox-setting-row littlewhitebox-select-row">
+            <label for="xiaobaix_tts_provider">语音后端</label>
+            <select id="xiaobaix_tts_provider" class="text_pole littlewhitebox-compact-select"></select>
             <button id="xiaobaix_tts_open_settings" class="menu_button menu_button_icon littlewhitebox-row-action"
                     type="button"
                     title="打开 TTS 设置（音色/复刻/跳过规则）">
@@ -617,14 +614,13 @@
 	      variablesPanel: 'xiaobaix_variables_panel_enabled',
 	      variablesCore: 'xiaobaix_variables_core_enabled',
 	      storySummary: 'xiaobaix_story_summary_enabled',
-	      tts: 'xiaobaix_tts_enabled',
       xiaobaiOs: 'xiaobaix_os_enabled',
       enaPlanner: 'xiaobaix_ena_planner_enabled',
       storyOutline: 'xiaobaix_story_outline_enabled',
       useBlob: 'xiaobaix_use_blob',
 	      renderEnabled: 'xiaobaix_render_enabled',
 	    };
-	    const MODULE_KEYS = ['templateEditor', 'tasks', 'xiaobaiOs', 'variablesCore', 'recorded', 'preview', 'scriptAssistant', 'immersive', 'variablesPanel', 'storySummary', 'storyOutline', 'tts', 'enaPlanner'];
+	    const MODULE_KEYS = ['templateEditor', 'tasks', 'xiaobaiOs', 'variablesCore', 'recorded', 'preview', 'scriptAssistant', 'immersive', 'variablesPanel', 'storySummary', 'storyOutline', 'enaPlanner'];
 	    function normalizeDrawProvider(provider) {
 	      const options = $id('xiaobaix_draw_provider')?.options || [];
 	      return Array.from(options).some(option => option.value === provider) ? provider : 'disabled';
@@ -647,6 +643,7 @@
     function captureStates() {
       const out = { modules: {}, drawProvider: 'disabled', useBlob: false, renderEnabled: true };
       try { MODULE_KEYS.forEach(k => { out.modules[k] = !!(extension_settings[EXT_ID][k] && extension_settings[EXT_ID][k].enabled); }); } catch (e) { console.warn('[LittleWhiteBox settings.html]', e); }
+      out.ttsProvider = extension_settings[EXT_ID].ttsProvider;
       try { out.drawProvider = normalizeDrawProvider(extension_settings[EXT_ID].drawProvider); } catch (e) { console.warn('[LittleWhiteBox settings.html]', e); }
       try { out.useBlob = !!extension_settings[EXT_ID].useBlob; } catch (e) { console.warn('[LittleWhiteBox settings.html]', e); }
       try { out.renderEnabled = extension_settings[EXT_ID].renderEnabled !== false; } catch (e) { console.warn('[LittleWhiteBox settings.html]', e); }
@@ -655,6 +652,11 @@
     function applyStates(st) {
       if (!st) return;
       try { MODULE_KEYS.forEach(k => { if (Object.hasOwn(st.modules || {}, k)) setModuleEnabled(k, !!st.modules[k]); }); } catch (e) { console.warn('[LittleWhiteBox settings.html]', e); }
+      if (st.ttsProvider !== undefined) {
+        const el = $id('xiaobaix_tts_provider');
+        if (el && window.isXiaobaixEnabled) { el.value = st.ttsProvider; triggerChange(el); }
+        else extension_settings[EXT_ID].ttsProvider = st.ttsProvider;
+      }
       try {
         const nextProvider = st.drawProvider === undefined
           ? normalizeDrawProvider(extension_settings[EXT_ID].drawProvider)

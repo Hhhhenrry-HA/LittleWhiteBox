@@ -1,0 +1,41 @@
+import { DEFAULT_SKIP_TAGS } from './tts-text.js';
+
+// Import boundary for the original TTS file. Audio entries and keys stay untouched.
+export function readTtsConfig(stored, provider) {
+    const nextConfig = structuredClone(stored);
+    const old = nextConfig.volc;
+    const cache = nextConfig.cache ?? {};
+    let migrated = false;
+    for (const [key, legacy, min, initial] of [['days', 'cacheDays', 1, 7], ['maxEntries', 'cacheMaxEntries', 10, 200], ['maxMB', 'cacheMaxMB', 10, 200]]) {
+        const value = cache[key] ?? old?.[legacy];
+        cache[key] = Math.max(min, Number.isFinite(value) ? value : initial);
+        if (old && Object.hasOwn(old, legacy)) { delete old[legacy]; migrated = true; }
+    }
+    if (old && Object.hasOwn(old, 'localCacheEnabled')) { delete old.localCacheEnabled; migrated = true; }
+    nextConfig.cache = cache;
+    const normalized = provider.normalizeSettings(nextConfig[provider.settingsKey] ??= {});
+    nextConfig.autoSpeak = nextConfig.autoSpeak !== false;
+    nextConfig.skipTags = nextConfig.skipTags || [...DEFAULT_SKIP_TAGS];
+    nextConfig.skipCodeBlocks = nextConfig.skipCodeBlocks !== false;
+    nextConfig.skipRanges = Array.isArray(nextConfig.skipRanges) ? nextConfig.skipRanges : [];
+    nextConfig.readRanges = Array.isArray(nextConfig.readRanges) ? nextConfig.readRanges : [];
+    nextConfig.readRangesEnabled = nextConfig.readRangesEnabled === true;
+    nextConfig.showFloorButton = nextConfig.showFloorButton !== false;
+    nextConfig.showFloatingButton = nextConfig.showFloatingButton === true;
+
+    return { config: nextConfig, migrated: migrated || normalized };
+}
+
+export function mergeTtsConfig(current, patch, settingsKey) {
+    const next = { ...current, ...patch };
+    if (patch[settingsKey]) next[settingsKey] = { ...current[settingsKey], ...patch[settingsKey] };
+    if (patch.cache) next.cache = { ...current.cache, ...patch.cache };
+    return next;
+}
+
+const commonSettings = ['autoSpeak', 'readRanges', 'skipRanges', 'readRangesEnabled', 'showFloorButton', 'showFloatingButton', 'cache'];
+
+// The settings frame can read and patch only its own backend and the shared controls.
+export function settingsView(config, settingsKey) {
+    return Object.fromEntries([...commonSettings, settingsKey].filter(key => Object.hasOwn(config, key)).map(key => [key, config[key]]));
+}

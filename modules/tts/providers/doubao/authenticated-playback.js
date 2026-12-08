@@ -4,12 +4,12 @@
  * 负责火山引擎 V3 API 的调用与流式播放
  */
 
-import { synthesizeV3, synthesizeV3Stream } from './tts-api.js';
+import { synthesizeV3, synthesizeV3Stream } from './api.js';
 import { SEED3_MODEL, synthesizeSeed3 } from './seed3.js';
-import { normalizeEmotion } from './tts-text.js';
-import { inferResourceIdBySpeaker } from './tts-voices.js';
-import { getRequestHeaders } from "../../../../../../script.js";
-import { buildSynthesizeParams, describeTtsError, speedToSpeechRate } from './tts-request.js';
+import { normalizeEmotion } from './emotion.js';
+import { inferResourceIdBySpeaker } from './catalog.js';
+import { getHostRequestHeaders } from '../../../../shared/host-request-headers.js';
+import { buildSynthesizeParams, describeTtsError, speedToSpeechRate } from './request.js';
 
 // ============ 工具函数（内部） ============
 
@@ -37,8 +37,8 @@ export function speedToV3SpeechRate(speed) {
     return speedToSpeechRate(speed);
 }
 
-function buildAuthHeaders(resourceId, config) {
-    const stHeaders = getRequestHeaders() || {};
+async function buildAuthHeaders(resourceId, config) {
+    const stHeaders = await getHostRequestHeaders();
     if (resourceId === SEED3_MODEL) {
         return { ...stHeaders, 'Content-Type': 'application/json', 'X-Api-Key': config.volc.seed3ApiKey };
     }
@@ -55,8 +55,9 @@ function buildAuthHeaders(resourceId, config) {
     return headers;
 }
 
-export function synthesizeAuth(params, config, streamOptions) {
-    const headers = buildAuthHeaders(params.resourceId, config);
+export async function synthesizeAuth(params, config, streamOptions) {
+    const headers = await buildAuthHeaders(params.resourceId, config);
+    (streamOptions?.signal ?? params.signal)?.throwIfAborted();
     if (params.resourceId === SEED3_MODEL) return synthesizeSeed3(params, headers, streamOptions);
     return streamOptions ? synthesizeV3Stream(params, headers, streamOptions) : synthesizeV3(params, headers);
 }
@@ -131,7 +132,7 @@ export async function speakSegmentAuth(messageId, segment, segmentIndex, batchId
 // ============ 流式播放 ============
 
 async function playWithStreaming(messageId, segment, segmentIndex, batchId, params, ctx) {
-    const { config, player, storeLocalCache, buildCacheKey, updateState } = ctx;
+    const { config, player, storeLocalCache, buildCacheKey, updateState, signal } = ctx;
     const speaker = segment.resolvedSpeaker;
     const resourceId = params.resourceId;
     
@@ -152,7 +153,7 @@ async function playWithStreaming(messageId, segment, segmentIndex, batchId, para
                 start: async (append, end, fail) => {
                     try {
                         const result = await synthesizeAuth(params, config, {
-                            signal: controller.signal,
+                            signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
                             onChunk: (bytes) => {
                                 chunks.push(bytes);
                                 append(bytes);
@@ -186,7 +187,7 @@ async function playWithStreaming(messageId, segment, segmentIndex, batchId, para
     });
 
     donePromise.then(async (result) => {
-        if (!result?.audioBlob) return;
+        if (signal?.aborted || !result?.audioBlob) return;
         updateState({ audioBlob: result.audioBlob, usage: result.usage || null });
         
         const cacheKey = buildCacheKey(params);

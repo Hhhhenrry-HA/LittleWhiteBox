@@ -1,9 +1,9 @@
-import { DOMPurify } from '../../../../../../lib.js';
+import { DOMPurify } from '../../../../../../../../lib.js';
 import { VOICE_DATA, hasVoiceCredentials, inferResourceIdBySpeaker, isSeed3CloneVoice, isTts2Voice,
-    missingVoiceCredentials, SEED3_CLONE_FEE_NOTICE, voiceVersion } from './tts-voices.js';
-import { FREE_DEFAULT_VOICE } from './tts-api.js';
+    missingVoiceCredentials, SEED3_CLONE_FEE_NOTICE, voiceVersion } from './catalog.js';
+import { FREE_DEFAULT_VOICE, FREE_VOICES as TRIAL_VOICES, getVoiceSource, defaultVoiceNotice, playbackPreferences } from './voices.js';
 import { SEED3_MODEL } from './seed3.js';
-import { mountMediaApiHint } from '../../shared/media-api-hint.js';
+import { mountMediaApiHint } from '../../../../shared/media-api-hint.js';
 document.querySelectorAll('[data-tts-api-hint]').forEach(root => mountMediaApiHint(root, 'tts'));
 // Page entry; the host TTS runtime remains in tts.js.
 
@@ -24,31 +24,6 @@ let selectedAuthVoiceValue = '';
 let editingVoiceValue = null;
 let activeSaveBtn = null;
 let pendingSaveRequest = null;
-
-const TRIAL_VOICES = [
-    { key: 'female_1',    name: '晓晓',   tag: '温暖百变', gender: 'female' },
-    { key: 'female_2',    name: '晓伊',   tag: '清冷知性', gender: 'female' },
-    { key: 'female_3',    name: '小北',   tag: '东北甜妹', gender: 'female' },
-    { key: 'female_4',    name: '小妮',   tag: '陕西姑娘', gender: 'female' },
-    { key: 'hk_female_1', name: '曉佳',   tag: '粤语女声', gender: 'female' },
-    { key: 'hk_female_2', name: '曉曼',   tag: '粤语温柔', gender: 'female' },
-    { key: 'hk_male_1',   name: '雲龍',   tag: '粤语男声', gender: 'male' },
-    { key: 'tw_female_1', name: '曉臻',   tag: '台灣女聲', gender: 'female' },
-    { key: 'tw_female_2', name: '曉雨',   tag: '台灣温柔', gender: 'female' },
-    { key: 'tw_male_1',   name: '雲哲',   tag: '台灣男聲', gender: 'male' },
-    { key: 'male_1',      name: '云希',   tag: '少年温暖', gender: 'male' },
-    { key: 'male_2',      name: '云健',   tag: '阳刚有力', gender: 'male' },
-    { key: 'male_3',      name: '云扬',   tag: '专业播报', gender: 'male' },
-    { key: 'male_4',      name: '云夏',   tag: '少年活力', gender: 'male' },
-    { key: 'en_female_1', name: 'Jenny',  tag: '美式甜美', gender: 'female' },
-    { key: 'en_female_2', name: 'Aria',   tag: '美式知性', gender: 'female' },
-    { key: 'en_female_3', name: 'Sonia',  tag: '英式优雅', gender: 'female' },
-    { key: 'en_male_1',   name: 'Guy',    tag: '美式磁性', gender: 'male' },
-    { key: 'en_male_2',   name: 'Ryan',   tag: '英式绅士', gender: 'male' },
-    { key: 'ja_female_1', name: '七海',   tag: '日式温柔', gender: 'female' },
-    { key: 'ja_male_1',   name: '圭太',   tag: '日式少年', gender: 'male' },
-];
-const TRIAL_VOICE_KEYS = new Set(TRIAL_VOICES.map(v => v.key));
 
 const AUTH_VOICE_DATA = VOICE_DATA;
 
@@ -100,9 +75,8 @@ function requestSaveConfig(patch, btn = null) {
     const volc = patch.volc;
     const speaker = volc?.defaultSpeaker;
     if (speaker && speaker !== config.volc?.defaultSpeaker) {
-        const voice = (volc.mySpeakers ?? mySpeakers).find(item => item.value === speaker);
-        if (isSeed3CloneVoice(speaker, inferResourceIdBySpeaker(speaker, voice?.resourceId))
-            && !confirm(`设为默认音色？\n\n${SEED3_CLONE_FEE_NOTICE}`)) return;
+        const notice = defaultVoiceNotice({ ...config.volc, mySpeakers: volc.mySpeakers ?? mySpeakers }, speaker);
+        if (notice && !confirm(`设为默认音色？\n\n${notice}`)) return;
     }
     const requestId = `tts_save_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -127,12 +101,6 @@ function setTestStatus(elId, status, text) {
     if (!el) return;
     el.textContent = text;
     el.className = 'test-voice-status' + (status ? ' ' + status : '');
-}
-
-function getVoiceSource(value) {
-    if (!value) return 'free';
-    if (TRIAL_VOICE_KEYS.has(value)) return 'free';
-    return 'auth';
 }
 
 function voiceResourceId(speaker) {
@@ -487,21 +455,6 @@ function renderAuthVoiceList() {
 // 数据处理
 // ═══════════════════════════════════════════════════════════════════════════
 
-function normalizeMySpeakers(list) {
-    if (!Array.isArray(list)) return [];
-    return list.map(item => ({
-        name: String(item?.name || '').trim(),
-        value: String(item?.value || '').trim(),
-        source: item?.source || getVoiceSource(item?.value || ''),
-        resourceId: item?.resourceId || null,
-    })).filter(item => {
-        if (!item.value) return false;
-        // Keep UI behavior aligned with runtime: remove unsupported legacy free voices.
-        if (item.source === 'free' && !TRIAL_VOICE_KEYS.has(item.value)) return false;
-        return true;
-    });
-}
-
 function applyCacheStats(stats = {}) {
     $('cacheCount').textContent = stats.count ?? 0;
     $('cacheSize').textContent = `${stats.sizeMB ?? 0} MB`;
@@ -511,8 +464,9 @@ function applyCacheStats(stats = {}) {
 
 function fillForm(cfg) {
     config = cfg;
-    mySpeakers = normalizeMySpeakers(cfg.volc?.mySpeakers);
-    selectedVoiceValue = cfg.volc?.defaultSpeaker || '';
+    const prefs = playbackPreferences(cfg);
+    mySpeakers = structuredClone(prefs.favorites);
+    selectedVoiceValue = prefs.defaultSpeaker;
     
     $('appId').value = cfg.volc?.appId || '';
     $('accessKey').value = cfg.volc?.accessKey || '';
@@ -537,9 +491,9 @@ function fillForm(cfg) {
     $('explicitLanguage').value = cfg.volc?.explicitLanguage || '';
     $('maxLengthToFilterParenthesis').value = cfg.volc?.maxLengthToFilterParenthesis ?? 100;
     $('postProcessPitch').value = cfg.volc?.postProcessPitch ?? 0;
-    $('cacheDays').value = cfg.volc?.cacheDays ?? 7;
-    $('cacheMaxEntries').value = cfg.volc?.cacheMaxEntries ?? 200;
-    $('cacheMaxMB').value = cfg.volc?.cacheMaxMB ?? 200;
+    $('cacheDays').value = cfg.cache.days;
+    $('cacheMaxEntries').value = cfg.cache.maxEntries;
+    $('cacheMaxMB').value = cfg.cache.maxMB;
     applyCacheStats(cfg.cacheStats || {});
 
     $('showFloorButton').checked = cfg.showFloorButton !== false;
@@ -571,10 +525,11 @@ function collectForm() {
             maxLengthToFilterParenthesis: Number($('maxLengthToFilterParenthesis').value) || 0,
             postProcessPitch: Number($('postProcessPitch').value) || 0,
             speechRate: Number($('speechRate').value) || 1.0,
-            localCacheEnabled: true,
-            cacheDays: Math.max(1, Number($('cacheDays').value) || 7),
-            cacheMaxEntries: Math.max(10, Number($('cacheMaxEntries').value) || 200),
-            cacheMaxMB: Math.max(10, Number($('cacheMaxMB').value) || 200),
+        },
+        cache: {
+            days: Math.max(1, Number($('cacheDays').value) || 7),
+            maxEntries: Math.max(10, Number($('cacheMaxEntries').value) || 200),
+            maxMB: Math.max(10, Number($('cacheMaxMB').value) || 200),
         },
         autoSpeak: $('autoSpeak').checked,
         skipRanges: collectRules($('skipRulesList')),
@@ -799,7 +754,7 @@ function initializePage() {
         const resourceId = $('newVoiceResourceId').value;
         if (!id) { post('xb-tts:toast', { type: 'error', message: '请输入音色ID' }); return; }
         
-        if (TRIAL_VOICE_KEYS.has(id) || AUTH_VOICE_DATA.some(voice => voice.value === id)) {
+        if (getVoiceSource(id) === 'free' || AUTH_VOICE_DATA.some(voice => voice.value === id)) {
             post('xb-tts:toast', { type: 'error', message: '这是预设音色，请填写复刻音色 ID。' });
             return;
         }
