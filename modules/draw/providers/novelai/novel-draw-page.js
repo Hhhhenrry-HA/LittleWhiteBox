@@ -3386,21 +3386,29 @@ function flashCopyPlaceholderLabel(text) {
     copyPlaceholderResetTimer = setTimeout(resetCopyPlaceholderLabel, 1600);
 }
 
-// iframe 里 navigator.clipboard 可能拿不到（非安全上下文 / 权限被拒），退回选中复制。
 async function writeClipboardText(text) {
+    let clipboardError;
     if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-        return;
+        try {
+            await navigator.clipboard.writeText(text);
+            return;
+        } catch (error) {
+            clipboardError = error;
+        }
     }
     const area = document.createElement('textarea');
     area.value = text;
     area.setAttribute('readonly', '');
     area.style.cssText = 'position:fixed;top:-1000px;left:-1000px;opacity:0;';
     document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand?.('copy');
-    area.remove();
-    if (!ok) throw new Error('clipboard_unavailable');
+    try {
+        area.select();
+        if (!document.execCommand?.('copy')) {
+            throw new Error('clipboard_unavailable', { cause: clipboardError });
+        }
+    } finally {
+        area.remove();
+    }
 }
 
 function copyCurrentPlaceholder() {

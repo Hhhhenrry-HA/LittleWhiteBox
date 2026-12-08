@@ -1,5 +1,5 @@
 {
-  "buildId": "bb2403ff1702ee0f7ce7",
+  "buildId": "dc30cee71acbb72114a1",
   "entries": {
     "apps/assistant": {
       "file": "apps/assistant-Wu8EvEeG.js",
@@ -26,7 +26,7 @@
       ]
     },
     "apps/novel-draw": {
-      "file": "apps/novel-draw-BmhxaLRh.js",
+      "file": "apps/novel-draw-B--3MRtj.js",
       "css": []
     },
     "apps/story-outline": {
@@ -196,7 +196,7 @@
         "assets/settings-ui-BTCFlfxm.css"
       ]
     },
-    "apps/novel-draw-BmhxaLRh.js": {
+    "apps/novel-draw-B--3MRtj.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/async-errors-C4kfchr9.js",

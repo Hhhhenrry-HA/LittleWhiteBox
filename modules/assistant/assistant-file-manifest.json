@@ -4025,14 +4025,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/novelai/novel-draw-page.js",
       "relativePath": "modules/draw/providers/novelai/novel-draw-page.js",
       "extension": ".js",
-      "sizeBytes": 320345
+      "sizeBytes": 322955
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/novelai/novel-draw.html",
       "relativePath": "modules/draw/providers/novelai/novel-draw.html",
       "extension": ".html",
-      "sizeBytes": 132449
+      "sizeBytes": 132757
     },
     {
       "source": "littlewhitebox",
@@ -5810,7 +5810,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/settings-icons.css",
       "relativePath": "modules/draw/shared/settings-icons.css",
       "extension": ".css",
-      "sizeBytes": 25431
+      "sizeBytes": 28503
     },
     {
       "source": "littlewhitebox",
