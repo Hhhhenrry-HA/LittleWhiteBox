@@ -247,6 +247,7 @@ async function buildScenePlannerRequest(options = {}) {
         plannerProfile = null,
         continuityText = '',
         easterEgg = false,
+        easterEggHistory = [],
     } = options;
     const easterEggOn = easterEgg === true;
     const profile = normalizeScenePlannerProfile(plannerProfile);
@@ -327,9 +328,7 @@ async function buildScenePlannerRequest(options = {}) {
                 rules: [
                     buildScenePlannerRulesSection(promptConfig.sceneRules),
                     easterEggOn
-                        ? buildEasterEggSection(Array.isArray(easterEggHistory)
-                            ? easterEggHistory.filter(t => typeof t === 'string' && t.trim()).slice(0, 10)
-                            : [])
+                        ? buildEasterEggSection(easterEggHistory)
                         : '',
                 ].filter(Boolean).join('\n\n'),
                 worldInfo: buildScenePlannerWorldInfoBlock(slots.worldInfo),

@@ -660,7 +660,7 @@ export async function storePreview(opts) {
                     continuityChars: Array.isArray(continuityChars) ? continuityChars : null,
                     ...(providerMetadata ? { providerMetadata } : {}),
                     vibeNames: String(vibeNames || ''),
-                    swipeIndex: Number.isFinite(Number(swipeIndex)) ? Number(swipeIndex) : null,
+                    swipeIndex: swipeIndex != null && Number.isFinite(Number(swipeIndex)) ? Number(swipeIndex) : null,
                     easterEgg: easterEgg === true,
                     // Only creation grants automatic placement; a late result cannot restore it.
                     placement: attachment ?? null,
@@ -1935,7 +1935,7 @@ export async function getRecentEasterEggTitles({ chatId, beforeMessageId = null,
     const database = await openDB();
     const wantedChatId = String(chatId ?? '');
     const before = Number(beforeMessageId);
-    const hasBefore = Number.isFinite(before);
+    const hasBefore = beforeMessageId != null && Number.isFinite(before);
     return new Promise((resolve, reject) => {
         try {
             const seen = new Set();

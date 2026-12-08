@@ -8,6 +8,7 @@ import { assertScenePlannerMessages } from '../scene-planner-messages.js';
 import { getLastDrawAgentDiagnostic, resetDrawAgentRuntimeForTests } from '../draw-agent.js';
 import { addBlock, createCustomBlock, createDefaultLayout, reorderBlocks } from '../scene-planner-layout.js';
 import { buildScenePlannerChainPreview } from '../scene-planner-frame.js';
+import { EASTER_EGG_TASK_KIND } from '../scene-plan-contract.js';
 
 import { SCENE_PLANNER_HANDOFF_NAMES } from '../scene-planner-handoff.js';
 
@@ -285,7 +286,7 @@ test('current-draft preview follows actual assembly after custom insertion, disa
 });
 
 const VALID_ARGUMENTS = { images: [{ index: 1, insert_after: 1, scene: 'opening door, indoor', characters: [] }] };
-async function runPlanner(toolMode, replies) {
+async function runPlanner(toolMode, replies, options = {}) {
     resetDrawAgentRuntimeForTests();
     const requests = [];
     const result = await generateAndParseScenePlan({ messageText: '阿璃推开门。', maxImages: 1, promptDefaults: PROMPTS,
@@ -304,10 +305,27 @@ async function runPlanner(toolMode, replies) {
                 };
                 return adapter;
             } },
-        },
+        }, ...options,
     });
     return { result, requests };
 }
+
+test('one requested illustration stays a story illustration; enabling the egg plans one additional image', async t => {
+    t.mock.method(console, 'log', () => {});
+    const baseline = await runPlanner('native', [VALID_ARGUMENTS]);
+    assert.deepEqual(baseline.result.map(image => image.kind === EASTER_EGG_TASK_KIND), [false]);
+
+    const earlierEgg = '旧彩蛋标题：在月球种土豆';
+    const replies = [{ images: [...VALID_ARGUMENTS.images, {
+        index: 2, insert_after: 1, scene: 'underwater library', characters: [],
+    }] }];
+    const enabled = await runPlanner('native', replies, { easterEgg: true, easterEggHistory: [earlierEgg] });
+    assert.equal(enabled.requests.length, 1);
+    const { tools } = enabled.requests[0];
+    assert.equal(tools[0].function.parameters.properties.images.maxItems, 2);
+    assert.ok(JSON.stringify(tools).includes(earlierEgg));
+    assert.deepEqual(enabled.result.map(image => image.kind === EASTER_EGG_TASK_KIND), [false, true]);
+});
 for (const toolMode of ['native', 'tagged-json']) {
     test(`${toolMode}: completed history adds no model request on a successful plan`, async t => {
         t.mock.method(console, 'log', () => {});

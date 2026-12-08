@@ -1044,8 +1044,6 @@ function normalizeSettings(saved = {}) {
         autoLearnCharacters: source.autoLearnCharacters === true,
         autoLearnMode: source.autoLearnMode,
         autoLearnGroupId: String(source.autoLearnGroupId || ''),
-        continuityEnabled: source.continuityEnabled !== false,
-        ...normalizeContinuityLimits(source),
         overrideSize: String(source.overrideSize || 'default'),
         overrideMaxImages: normalizeMaxImagesOverride(source.overrideMaxImages),
         showFloorButton: source.showFloorButton !== false,
@@ -3258,7 +3256,6 @@ async function runPreparedNovelSlots(input) {
         const vibeReferences = await ensurePresetVibeReady(settings, preset, {
             signal: job.controller.signal,
         });
-        const vibeNames = vibeReferences.map(v => v.name).filter(Boolean).join('、');
         // 彩蛋预设只按任务 kind 匹配，不需要先拿朝向，直接用 input.tasks 判定。
         const eggExtras = await buildEasterEggTaskOverrides({
             settings, tasks: input.tasks, preset, skipVibes: input.manual === true,
@@ -3535,7 +3532,8 @@ async function generateSelectionImages({
         const preset = cloneSettingsObject(getActiveParamsPreset());
         if (!preset) throw new NovelDrawError('无可用的 NovelAI 参数预设', ErrorType.PARSE);
 
-        const fullText = normalizeMessageSceneSourceText(message.mes);
+        const sourceText = message.mes;
+        const fullText = normalizeMessageSceneSourceText(sourceText);
         const filterRules = settings.messageFilterRules?.length
             ? settings.messageFilterRules
             : DEFAULT_MESSAGE_FILTER_RULES;
@@ -3596,8 +3594,9 @@ async function generateSelectionImages({
 
         if (signal.aborted) throw new NovelDrawError('已取消', ErrorType.ABORTED);
         await maybeAutoLearnFromTasks(tasks, settings);
-        // 规划期间正文可能变化：placement 哈希基于全消息正文，插入前统一校验
-        assertSceneSourceUnchanged(fullText, fullSource.sourceHash);
+        // 校验规划时的楼层、分支和正文，避免把配图插进后来切换的分支。
+        const target = resolveFloorImageJobTarget(job, getContext());
+        assertSceneSourceUnchanged(normalizeMessageSceneSourceText(target.message.mes), fullSource.sourceHash);
         // 规划用的是选段文本，placement 要重锚到全消息正文的插图点上
         tasks = tasks.map(task => ({
             ...task,
@@ -3610,8 +3609,8 @@ async function generateSelectionImages({
             },
         }));
 
-        return await runPreparedNovelSlots({ ctx, message, messageId, sourceText: message.mes,
-            tasks, settings, preset, job, onStateChange });
+        return await runPreparedNovelSlots({ ...target, sourceText,
+            tasks, settings, preset, job, onStateChange, swipeIndex: job.swipeIndex });
     } catch (error) {
         failFloorImageJob(job, error);
         throw error;

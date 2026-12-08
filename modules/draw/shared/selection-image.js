@@ -1,6 +1,8 @@
 // 选段生图：在 AI 消息里选中一段文字，浮出按钮，把该段交给场景规划器扩写后定点出图。
 // 本文件只负责捕获选区与展示状态；生图链路完全复用各 provider 的聊天槽位管线。
 
+import { observeAsyncCallback } from '../../../shared/common/async-errors.js';
+
 const BUTTON_ID = 'xb-selection-image-btn';
 const MIN_SELECTION_LENGTH = 8;
 const BUSY_TIMEOUT_MS = 10 * 60 * 1000;
@@ -53,9 +55,10 @@ function resolveSelectionTarget(selection) {
     if (text.length < MIN_SELECTION_LENGTH) return null;
     const mesid = Number(mes.getAttribute('mesid'));
     if (!Number.isFinite(mesid) || mesid < 0) return null;
-    const message = window.SillyTavern?.getContext?.().chat?.[mesid];
+    const context = window.SillyTavern?.getContext?.();
+    const message = context?.chat?.[mesid];
     if (!message || message.is_user || message.is_system) return null;
-    return { mesid, text, range };
+    return { mesid, text, range, chatId: context.chatId, message, swipeIndex: message.swipe_id ?? 0 };
 }
 
 function placeButton(target) {
@@ -77,9 +80,9 @@ function hideButton() {
 function setBusy(button, busy) {
     if (!button) return;
     button.classList.toggle('busy', busy);
-    button.innerHTML = busy
-        ? '<i class="fa-solid fa-spinner fa-spin"></i> 规划中…'
-        : '<i class="fa-solid fa-image"></i> 生成本段配图';
+    const icon = document.createElement('i');
+    icon.className = busy ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-image';
+    button.replaceChildren(icon, busy ? '规划中…' : '生成本段配图');
 }
 
 async function triggerGeneration(target) {
@@ -146,16 +149,22 @@ function ensureButton() {
     ensureStyle();
     const button = document.createElement('div');
     button.id = BUTTON_ID;
-    button.innerHTML = '<i class="fa-solid fa-image"></i> 生成本段配图';
+    setBusy(button, false);
     // mousedown 阻止默认，避免浏览器点击时清空文字选区
     button.addEventListener('mousedown', event => event.preventDefault());
-    button.addEventListener('click', async (event) => {
+    button.addEventListener('click', observeAsyncCallback(async (event) => {
         event.stopPropagation();
         const target = pendingTarget || resolveSelectionTarget(window.getSelection());
         pendingTarget = null;
         if (!target || button.classList.contains('busy')) { hideButton(); return; }
+        const context = window.SillyTavern?.getContext?.();
+        if (!context || context.chatId !== target.chatId || context.chat?.[target.mesid] !== target.message
+            || (target.message.swipe_id ?? 0) !== target.swipeIndex) {
+            hideButton();
+            return;
+        }
         await triggerGeneration(target);
-    });
+    }, { source: import.meta.url, operation: 'generateSelectionImage' }));
     document.body.appendChild(button);
     document.addEventListener('scroll', hideButton, true);
     window.addEventListener('resize', hideButton);
