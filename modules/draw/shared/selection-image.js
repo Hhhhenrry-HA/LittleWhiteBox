@@ -81,8 +81,16 @@ function placeButton(target) {
     const maxX = minX + (viewport?.width ?? document.documentElement.clientWidth) - button.offsetWidth - 16;
     const minY = (viewport?.offsetTop ?? 0) + 8;
     const maxY = minY + (viewport?.height ?? document.documentElement.clientHeight) - button.offsetHeight - 16;
-    const above = rect.top - button.offsetHeight - 8;
-    const top = above >= minY ? above : rect.bottom + 8;
+    let top;
+    if (window.matchMedia('(pointer: coarse)').matches) {
+        const composer = document.getElementById('send_form')?.getBoundingClientRect();
+        const chatBottom = composer?.height > 0 ? Math.min(maxY, composer.top - button.offsetHeight - 8) : maxY;
+        // Leave room below the selection for the native drag handle.
+        top = Math.min(rect.bottom + 32, chatBottom);
+    } else {
+        const above = rect.top - button.offsetHeight - 8;
+        top = above >= minY ? above : rect.bottom + 8;
+    }
     button.style.left = `${window.scrollX + Math.max(minX, Math.min(rect.left, maxX))}px`;
     button.style.top = `${window.scrollY + Math.max(minY, Math.min(top, maxY))}px`;
 }

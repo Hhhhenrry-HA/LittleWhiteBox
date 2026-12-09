@@ -5803,7 +5803,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/selection-image.js",
       "relativePath": "modules/draw/shared/selection-image.js",
       "extension": ".js",
-      "sizeBytes": 9228
+      "sizeBytes": 9645
     },
     {
       "source": "littlewhitebox",
