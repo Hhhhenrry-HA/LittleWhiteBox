@@ -292,7 +292,7 @@ export function collectFilterRuleRanges(source, filterRules = []) {
     return ranges;
 }
 
-function assembleSceneSource(sourceText, options) {
+export function createSceneSource(sourceText, options = {}) {
     const original = String(sourceText ?? '');
     let mapped = createMappedText(original);
     mapped = removeMappedMatches(mapped, new RegExp(IMAGE_MARKER_REGEX.source, 'gi'));
@@ -301,52 +301,13 @@ function assembleSceneSource(sourceText, options) {
 
     const content = getMappedText(mapped);
     const internalPoints = collectScenePoints(mapped);
-    return { internalPoints, source: {
+    return {
         sourceText: original,
         sourceHash: hashSceneSource(original),
         content,
         numberedContent: buildNumberedContent(content, internalPoints),
         points: internalPoints.map(({ number, offset }) => ({ number, offset })),
-    } };
-}
-
-export function createSceneSource(sourceText, options = {}) {
-    return assembleSceneSource(sourceText, options).source;
-}
-
-function findSelectionEnd(content, selection) {
-    const needle = String(selection ?? '').trim();
-    if (!needle) return -1;
-    const exact = content.indexOf(needle);
-    if (exact >= 0) return exact + needle.length;
-    // The rendered selection may omit whitespace and Markdown emphasis markers.
-    const noise = /[\s*_~`]/;
-    const projectedNeedle = needle.split('').filter(char => !noise.test(char)).join('');
-    if (!projectedNeedle) return -1;
-    const offsets = [];
-    // The browser displays blockquotes without the line prefixes. Keep raw indices.
-    const visible = content.replace(/^ {0,3}(?:>[ \t]?)+/gm, prefix => ' '.repeat(prefix.length));
-    const projected = visible.split('').filter((char, index) => {
-        if (noise.test(char)) return false;
-        offsets.push(index);
-        return true;
-    }).join('');
-    const start = projected.indexOf(projectedNeedle);
-    return start < 0 ? -1 : offsets[start + projectedNeedle.length - 1] + 1;
-}
-
-export function resolveSceneSelection(sourceText, selectionText, options = {}) {
-    const { source, internalPoints } = assembleSceneSource(sourceText, options);
-    const end = findSelectionEnd(source.content, selectionText);
-    // Match in the filtered text, then use the same point's raw offset for insertion.
-    const point = end < 0 ? null : internalPoints.find(candidate => candidate.contentOffset >= end) ?? internalPoints.at(-1);
-    return { source, placement: point ? {
-        mode: 'source',
-        insertAfter: point.number,
-        offset: point.offset,
-        sourceHash: source.sourceHash,
-        sourceLength: source.sourceText.length,
-    } : null };
+    };
 }
 
 // The planner sees the selected manuscript; its single point is already in

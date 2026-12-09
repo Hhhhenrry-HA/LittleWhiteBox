@@ -1,8 +1,8 @@
-import { hashSceneSource, normalizeMessageSceneSourceText } from './scene-source.js';
+import { collectFilterRuleRanges, normalizeMessageSceneSourceText } from './scene-source.js';
 import { createDrawImageSlotRegex } from './image-marker-syntax.js';
 
-const DEFAULT_CONTEXT_CHARS = 800;
-const MIN_SELECTION_LENGTH = 2;
+export const MIN_SELECTION_LENGTH = 2;
+export const SELECTION_CONTEXT_CHARS = 80;
 
 const NAMED_HTML_ENTITIES = Object.freeze({
     amp: '&',
@@ -28,12 +28,7 @@ const BLOCK_CLOSING_TAGS = new Set([
     'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
     'section', 'article', 'pre', 'tr', 'dd', 'dt',
 ]);
-
-function normalizeMaxImages(value) {
-    const count = Number(value);
-    if (!Number.isFinite(count) || count < 1) return 1;
-    return Math.min(10, Math.floor(count));
-}
+const PARAGRAPH_TAGS = new Set(['p', 'li', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'dd', 'dt']);
 
 function decodeHtmlEntityAt(source, startIndex) {
     if (source[startIndex] !== '&') return null;
@@ -62,22 +57,17 @@ function decodeHtmlEntityAt(source, startIndex) {
     return { ch: NAMED_HTML_ENTITIES[key], end: semi + 1 };
 }
 
-function skipRawElement(source, startIndex, tagName) {
-    const openEnd = source.indexOf('>', startIndex);
-    if (openEnd < 0) return source.length;
-    const lower = source.toLowerCase();
-    const closeToken = `</${tagName}`;
-    const closeStart = lower.indexOf(closeToken, openEnd + 1);
-    if (closeStart < 0) return source.length;
-    const closeEnd = source.indexOf('>', closeStart + closeToken.length);
-    return closeEnd < 0 ? source.length : closeEnd + 1;
+function tagAt(source, index) {
+    const regex = /<\s*(\/?)([a-zA-Z][\w:-]*)(?=[\s/>])(?:[^'">]|"[^"]*"|'[^']*')*>/y;
+    regex.lastIndex = index;
+    const match = regex.exec(source);
+    return match && { end: regex.lastIndex, closing: Boolean(match[1]), name: match[2].toLowerCase() };
 }
 
-function matchImageMarkerEnd(source, startIndex) {
-    if (source[startIndex] !== '[') return -1;
-    const slice = source.slice(startIndex, startIndex + 96);
-    const match = /^\[(?:image|ebook-image|tavern-image)\s*:\s*[a-z0-9_-]+\]/i.exec(slice);
-    return match ? startIndex + match[0].length : -1;
+function skipRawElement(source, tag) {
+    const regex = tag.name === 'style' ? /<\/style\s*>/gi : /<\/script\s*>/gi;
+    regex.lastIndex = tag.end;
+    return regex.test(source) ? regex.lastIndex : source.length;
 }
 
 // Single-pass visible text projection:
@@ -86,8 +76,11 @@ function matchImageMarkerEnd(source, startIndex) {
 // projected character. Whitespace runs collapse to a single space.
 export function scanVisibleProjection(sourceText) {
     const source = String(sourceText ?? '');
+    const slot = createDrawImageSlotRegex('iy');
     const visChars = [];
     const srcMap = [];
+    const openParagraphs = [];
+    const paragraphs = [];
     let index = 0;
     let lastWasSpace = false;
 
@@ -100,8 +93,10 @@ export function scanVisibleProjection(sourceText) {
             }
             return;
         }
-        visChars.push(ch);
-        srcMap.push([start, end]);
+        for (let unit = 0; unit < ch.length; unit++) {
+            visChars.push(ch[unit]);
+            srcMap.push([start, end]);
+        }
         lastWasSpace = false;
     };
 
@@ -117,32 +112,32 @@ export function scanVisibleProjection(sourceText) {
 
         // HTML tags (including <style>/<script> blocks)
         if (ch === '<') {
-            const tagProbe = source.slice(index, index + 24);
-            const rawBlockMatch = /^<\s*(style|script)\b/i.exec(tagProbe);
-            if (rawBlockMatch) {
-                index = skipRawElement(source, index, rawBlockMatch[1].toLowerCase());
-                pushChar(' ', index, index);
-                continue;
-            }
-            if (/^<\s*\/?[a-zA-Z!][a-zA-Z0-9:-]*/.test(tagProbe)) {
-                const tagEnd = source.indexOf('>', index + 1);
-                if (tagEnd > index) {
-                    const tagBody = source.slice(index + 1, tagEnd).trim().toLowerCase();
-                    const tagName = tagBody.replace(/^\//, '').split(/[\s/>]/, 1)[0];
-                    index = tagEnd + 1;
-                    if (tagName === 'br' || tagName === 'hr' || BLOCK_CLOSING_TAGS.has(tagName)) {
-                        pushChar(' ', index, index);
+            const tag = tagAt(source, index);
+            if (tag) {
+                const raw = !tag.closing && (tag.name === 'style' || tag.name === 'script');
+                if (PARAGRAPH_TAGS.has(tag.name)) {
+                    if (!tag.closing) openParagraphs.push({ name: tag.name, start: tag.end });
+                    else {
+                        const open = openParagraphs.findLastIndex(({ name }) => name === tag.name);
+                        if (open !== -1) {
+                            paragraphs.push({ start: openParagraphs[open].start, end: tag.end });
+                            openParagraphs.length = open;
+                        }
                     }
-                    continue;
                 }
+                index = raw ? skipRawElement(source, tag) : tag.end;
+                if (raw || tag.name === 'br' || tag.name === 'hr' || BLOCK_CLOSING_TAGS.has(tag.name)) {
+                    pushChar(' ', index, index);
+                }
+                continue;
             }
         }
 
         // Image slot placeholders: [image:slot-...]
         if (ch === '[') {
-            const markerEnd = matchImageMarkerEnd(source, index);
-            if (markerEnd > index) {
-                index = markerEnd;
+            slot.lastIndex = index;
+            if (slot.test(source)) {
+                index = slot.lastIndex;
                 pushChar(' ', index, index);
                 continue;
             }
@@ -150,7 +145,7 @@ export function scanVisibleProjection(sourceText) {
 
         // Line-leading markdown blockquote / heading prefixes
         if (index === 0 || source[index - 1] === '\n') {
-            const prefixMatch = /^[ \t]*(?:>{1,3}|#{1,6})[ \t]+/.exec(source.slice(index, index + 24));
+            const prefixMatch = /^ {0,3}(?:(?:>[ \t]?)+|#{1,6}[ \t]+)/.exec(source.slice(index));
             if (prefixMatch) {
                 index += prefixMatch[0].length;
                 continue;
@@ -164,7 +159,8 @@ export function scanVisibleProjection(sourceText) {
                 index += 2;
                 continue;
             }
-            if (ch === '*' || ch === '`') {
+            if (ch === '*' || ch === '`'
+                || (ch === '_' && (!/[\p{L}\p{N}]/u.test(source[index - 1] ?? '') || !/[\p{L}\p{N}]/u.test(next ?? '')))) {
                 index += 1;
                 continue;
             }
@@ -189,22 +185,17 @@ export function scanVisibleProjection(sourceText) {
         srcMap.pop();
     }
 
-    return { vis: visChars.join(''), srcMap };
+    return { vis: visChars.join(''), srcMap, paragraphs };
 }
 
-function normalizeSearchFragment(text) {
-    return String(text ?? '')
-        .replace(/[\u200B-\u200D\uFEFF]/g, '')
-        .replace(/\s+/g, ' ')
-        .trim();
-}
+const SEARCH_SPACE = /[\s\u200B\uFEFF]/g;
 
 function buildCompactTextWithIndex(text) {
     const chars = [];
     const indexMap = [];
     for (let i = 0; i < text.length; i += 1) {
         const ch = text[i];
-        if (/\s/.test(ch)) continue;
+        if (/[\s\u200B\uFEFF]/.test(ch)) continue;
         chars.push(ch);
         indexMap.push(i);
     }
@@ -213,9 +204,9 @@ function buildCompactTextWithIndex(text) {
 
 function scoreContextMatch(vis, matchStart, matchEnd, ctxBefore, ctxAfter) {
     let score = 0;
-    const before = normalizeSearchFragment(ctxBefore);
+    const before = ctxBefore.replace(SEARCH_SPACE, '');
     if (before) {
-        const windowBefore = vis.slice(Math.max(0, matchStart - before.length - 24), matchStart);
+        const windowBefore = vis.slice(Math.max(0, matchStart - before.length), matchStart);
         let matched = 0;
         const maxLen = Math.min(before.length, windowBefore.length);
         while (matched < maxLen && before[before.length - 1 - matched] === windowBefore[windowBefore.length - 1 - matched]) {
@@ -224,9 +215,9 @@ function scoreContextMatch(vis, matchStart, matchEnd, ctxBefore, ctxAfter) {
         score += matched * 2;
     }
 
-    const after = normalizeSearchFragment(ctxAfter);
+    const after = ctxAfter.replace(SEARCH_SPACE, '');
     if (after) {
-        const windowAfter = vis.slice(matchEnd, Math.min(vis.length, matchEnd + after.length + 24));
+        const windowAfter = vis.slice(matchEnd, matchEnd + after.length);
         let matched = 0;
         const maxLen = Math.min(after.length, windowAfter.length);
         while (matched < maxLen && after[matched] === windowAfter[matched]) {
@@ -239,56 +230,41 @@ function scoreContextMatch(vis, matchStart, matchEnd, ctxBefore, ctxAfter) {
 }
 
 function findBestVisibleMatch(vis, needle, contextBefore, contextAfter) {
+    // Range.toString() and the raw projection differ at paragraph breaks.
+    // Use the same compact coordinates for the match and its two anchors.
+    const { compact, indexMap } = buildCompactTextWithIndex(vis);
     const candidates = [];
     let from = 0;
-    while (from <= vis.length - needle.length) {
-        const pos = vis.indexOf(needle, from);
+    while (from <= compact.length - needle.length) {
+        const pos = compact.indexOf(needle, from);
         if (pos < 0) break;
         candidates.push({ start: pos, end: pos + needle.length });
         from = pos + 1;
     }
-
-    // Fallback: whitespace-insensitive compact matching for selections crossing
-    // inline HTML tags where browser Range.toString() differs in spacing.
-    if (candidates.length === 0) {
-        const compactNeedle = needle.replace(/\s+/g, '');
-        if (compactNeedle.length >= MIN_SELECTION_LENGTH) {
-            const { compact, indexMap } = buildCompactTextWithIndex(vis);
-            let compactFrom = 0;
-            while (compactFrom <= compact.length - compactNeedle.length) {
-                const pos = compact.indexOf(compactNeedle, compactFrom);
-                if (pos < 0) break;
-                const visStart = indexMap[pos];
-                const visEnd = indexMap[pos + compactNeedle.length - 1] + 1;
-                candidates.push({ start: visStart, end: visEnd });
-                compactFrom = pos + 1;
-            }
-        }
-    }
-
-    if (candidates.length === 0) return null;
-    if (candidates.length === 1) return candidates[0];
-
-    let best = candidates[0];
-    let bestScore = scoreContextMatch(vis, best.start, best.end, contextBefore, contextAfter);
-    for (let i = 1; i < candidates.length; i += 1) {
-        const candidate = candidates[i];
-        const score = scoreContextMatch(vis, candidate.start, candidate.end, contextBefore, contextAfter);
+    let best = null;
+    let bestScore = -1;
+    for (const candidate of candidates) {
+        const score = scoreContextMatch(compact, candidate.start, candidate.end, contextBefore, contextAfter);
         if (score > bestScore) {
             best = candidate;
             bestScore = score;
-        }
+        } else if (score === bestScore) best = null;
     }
-    return best;
+    return best && { start: indexMap[best.start], end: indexMap[best.end - 1] + 1 };
 }
 
 // Advance from selection end to the end of the enclosing paragraph/line in cleanSource.
 // Stops at '\n', <br>, <hr>, or a closing block tag (such as </p>), never crossing into
 // a following sibling block on the same line (e.g. `</p><p>`).
-function advanceToParagraphEnd(cleanSource, startOffset) {
+function advanceToParagraphEnd(cleanSource, startOffset, excluded) {
     let cursor = Math.min(Math.max(0, startOffset), cleanSource.length);
 
     while (cursor < cleanSource.length) {
+        const range = excluded.find(([start, end]) => start <= cursor && cursor < end);
+        if (range) {
+            cursor = range[1];
+            continue;
+        }
         const ch = cleanSource[cursor];
         if (ch === '\n') {
             return cursor;
@@ -302,24 +278,14 @@ function advanceToParagraphEnd(cleanSource, startOffset) {
                 cursor = commentEnd < 0 ? cleanSource.length : commentEnd + 3;
                 continue;
             }
-            const tagEnd = cleanSource.indexOf('>', cursor + 1);
-            if (tagEnd > cursor) {
-                const rawTag = cleanSource.slice(cursor + 1, tagEnd).trim();
-                const closingMatch = /^\/\s*([a-zA-Z0-9:-]+)/.exec(rawTag);
-                if (closingMatch && BLOCK_CLOSING_TAGS.has(closingMatch[1].toLowerCase())) {
-                    return tagEnd + 1;
+            const tag = tagAt(cleanSource, cursor);
+            if (tag) {
+                if (tag.name === 'br' || tag.name === 'hr') return tag.end;
+                if (BLOCK_CLOSING_TAGS.has(tag.name)) {
+                    return tag.closing ? tag.end : cursor;
                 }
-                const openMatch = /^([a-zA-Z0-9:-]+)/.exec(rawTag);
-                if (openMatch) {
-                    const tagName = openMatch[1].toLowerCase();
-                    if (tagName === 'br' || tagName === 'hr') {
-                        return tagEnd + 1;
-                    }
-                    if (BLOCK_CLOSING_TAGS.has(tagName)) {
-                        return cursor;
-                    }
-                }
-                cursor = tagEnd + 1;
+                cursor = !tag.closing && (tag.name === 'style' || tag.name === 'script')
+                    ? skipRawElement(cleanSource, tag) : tag.end;
                 continue;
             }
         }
@@ -327,22 +293,6 @@ function advanceToParagraphEnd(cleanSource, startOffset) {
     }
 
     return cleanSource.length;
-}
-
-function buildSelectionAnalysisText(cleanSource, selectionStart, selectedText, contextChars) {
-    const maxContext = Number.isFinite(Number(contextChars)) ? Math.max(0, Math.floor(Number(contextChars))) : DEFAULT_CONTEXT_CHARS;
-    const precedingSource = cleanSource.slice(0, Math.max(0, selectionStart));
-    const precedingVisible = maxContext > 0 ? scanVisibleProjection(precedingSource).vis : '';
-    const trimmedContext = precedingVisible.length > maxContext
-        ? `…${precedingVisible.slice(-maxContext).trimStart()}`
-        : precedingVisible;
-
-    const parts = [];
-    if (trimmedContext) {
-        parts.push(`【上文语境（仅供理解人物关系、位置与着装背景，不要单独为上文额外出图）】\n${trimmedContext}`);
-    }
-    parts.push(`【目标选区（请仅针对以下选中片段构思画面并生成插图）】\n${selectedText}`);
-    return parts.join('\n\n');
 }
 
 // When the paragraph already has one or more [image:...] slots appended below it,
@@ -384,71 +334,30 @@ function advancePastTrailingParagraphSlots(rawSource, cleanOffset) {
     return nextCleanOffset;
 }
 
-export function locateSelectionInSource(sourceText, selectionText, contextBefore = '', contextAfter = '', options = {}) {
-    const selectedText = normalizeSearchFragment(selectionText);
-    if (selectedText.length < MIN_SELECTION_LENGTH) return null;
+export function locateSelectionInSource(sourceText, { selectionText, contextBefore = '', contextAfter = '' }, filterRules) {
+    const needle = String(selectionText ?? '').replace(SEARCH_SPACE, '');
+    if (needle.length < MIN_SELECTION_LENGTH) return null;
 
     const rawSource = String(sourceText ?? '');
     const cleanSource = normalizeMessageSceneSourceText(rawSource);
     if (!cleanSource.trim()) return null;
 
-    const { vis, srcMap } = scanVisibleProjection(cleanSource);
+    const excluded = collectFilterRuleRanges(cleanSource, filterRules);
+    const { vis, srcMap, paragraphs } = scanVisibleProjection(cleanSource);
     if (!vis) return null;
 
-    const match = findBestVisibleMatch(vis, selectedText, contextBefore, contextAfter);
+    const match = findBestVisibleMatch(vis, needle, contextBefore, contextAfter);
     if (!match || match.start < 0 || match.end <= match.start || match.end > srcMap.length) {
         return null;
     }
 
     const selectionStart = srcMap[match.start][0];
     const selectionEnd = srcMap[match.end - 1][1];
-    const paragraphEnd = advanceToParagraphEnd(cleanSource, selectionEnd);
+    if (excluded.some(([start, end]) => start < selectionEnd && end > selectionStart)) return null;
+    const paragraphEnd = paragraphs.find(({ start, end }) => start <= selectionEnd && selectionEnd < end)?.end
+        ?? advanceToParagraphEnd(cleanSource, selectionEnd, excluded);
+    if (excluded.some(([start, end]) => start < paragraphEnd && paragraphEnd < end)) return null;
     const insertOffset = advancePastTrailingParagraphSlots(rawSource, paragraphEnd);
-    const analysisText = buildSelectionAnalysisText(cleanSource, selectionStart, selectedText, options.contextChars);
 
-    return Object.freeze({
-        selectedText,
-        selectionStart,
-        selectionEnd,
-        insertOffset,
-        sourceHash: hashSceneSource(cleanSource),
-        sourceLength: cleanSource.length,
-        analysisText,
-        maxImages: normalizeMaxImages(options.maxImages),
-        manual: options.manual === true,
-    });
-}
-
-export function bindSelectionPlacement(tasks, selection) {
-    if (!selection || typeof selection !== 'object') return Array.isArray(tasks) ? tasks : [];
-    const offset = Number(selection.insertOffset);
-    const sourceLength = Number(selection.sourceLength);
-    if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(sourceLength) || offset > sourceLength || !selection.sourceHash) {
-        throw new Error('划词补图定位信息无效。');
-    }
-    const maxImages = normalizeMaxImages(selection.maxImages);
-    const list = Array.isArray(tasks) ? tasks.slice(0, maxImages) : [];
-    const placement = {
-        mode: 'source',
-        offset,
-        sourceHash: selection.sourceHash,
-        sourceLength,
-    };
-    return list.map(task => ({ ...task, placement }));
-}
-
-// Compute the clean-source offset (excluding [image:...] slot markers) before each
-// slot in a single message. Used for same-floor continuity lookback.
-export function extractSlotsWithCleanOffsets(messageText) {
-    const source = String(messageText ?? '');
-    const regex = createDrawImageSlotRegex();
-    const results = [];
-    let removed = 0;
-    let match;
-    while ((match = regex.exec(source)) !== null) {
-        const cleanOffset = match.index - removed;
-        results.push({ slotId: match[1], cleanOffset });
-        removed += match[0].length;
-    }
-    return results;
+    return { cleanSource, insertOffset };
 }

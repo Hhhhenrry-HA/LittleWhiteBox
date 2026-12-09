@@ -124,6 +124,8 @@ extension_settings[EXT_ID] = extension_settings[EXT_ID] || {
 };
 
 const settings = extension_settings[EXT_ID];
+const DEFAULT_SELECTION_DRAW_ENABLED = true;
+settings.selectionDrawEnabled ??= DEFAULT_SELECTION_DRAW_ENABLED;
 settings.variablesPanel ??= createDefaultVariablesPanelSettings();
 settings.variablesPanel.enabled ??= createDefaultVariablesPanelSettings().enabled;
 settings.templateEditor ??= createDefaultTemplateSettings();
@@ -278,7 +280,7 @@ async function initActiveDrawProvider() {
     } finally {
         // 分组预设不依赖画图设置页能否初始化；切换完成后只为当前后端监听。
         if (isXiaobaixEnabled && provider === settings.drawProvider && provider !== 'disabled') {
-            if (getSelectionImageGenerator()) initSelectionImage();
+            syncSelectionDraw();
             try { startGroupPresetWatcher(); } catch (e) { console.error('[LittleWhiteBox] 启动分组预设监听失败:', e); }
         }
     }
@@ -310,8 +312,13 @@ function getDrawProviderFacade(provider) {
 }
 
 function getSelectionImageGenerator() {
-    if (!isXiaobaixEnabled) return undefined;
+    if (!isXiaobaixEnabled || !settings.selectionDrawEnabled) return undefined;
     return getDrawProviderFacade(normalizeDrawProvider(settings.drawProvider))?.generateSelectionImages;
+}
+
+function syncSelectionDraw() {
+    if (getSelectionImageGenerator()) initSelectionImage();
+    else cleanupSelectionImage();
 }
 
 function installDrawFacade() {
@@ -698,7 +705,7 @@ function toggleSettingsControls(enabled) {
         'xiaobaix_variables_panel_enabled',
         'xiaobaix_use_blob', 'xiaobaix_variables_core_enabled', 'xiaobaix_variables_mode', 'xiaobaix_render_enabled',
         'xiaobaix_max_rendered', 'xiaobaix_story_outline_enabled', 'xiaobaix_story_summary_enabled',
-        'xiaobaix_draw_provider', 'xiaobaix_draw_open_settings',
+        'xiaobaix_draw_provider', 'xiaobaix_draw_open_settings', 'xiaobaix_selection_draw_enabled',
         'xiaobaix_tts_provider', 'xiaobaix_tts_open_settings',
         'xiaobaix_ena_planner_enabled', 'xiaobaix_ena_planner_open_settings',
         'xiaobaix_tavern_open_settings', 'xiaobaix_variables_open_settings', 'xiaobaix_reset_btn', 'xiaobaix_xposition_btn'
@@ -1003,6 +1010,13 @@ async function setupSettings() {
                 syncFeatureActionButtons();
                 syncTauriTavernEnabledState();
             }, { source: import.meta.url, operation: "callback" }));
+        $("#xiaobaix_selection_draw_enabled")
+            .prop('checked', settings.selectionDrawEnabled)
+            .on('change', function () {
+                settings.selectionDrawEnabled = this.checked;
+                syncSelectionDraw();
+                saveSettingsDebounced();
+            });
         syncFeatureActionButtons();
 
         // variables mode selector
@@ -1171,6 +1185,7 @@ async function setupSettings() {
             settings.drawProvider = 'disabled';
             extension_settings[EXT_ID].drawProvider = 'disabled';
             $('#xiaobaix_draw_provider').val('disabled');
+            setChecked('xiaobaix_selection_draw_enabled', DEFAULT_SELECTION_DRAW_ENABLED);
             await cleanupDrawProvider(previousDrawProvider);
             refreshChatMessageImages();
             notifyTavernDrawStatusChanged();

@@ -4,13 +4,12 @@
 import { observeAsyncCallback } from '../../../shared/common/async-errors.js';
 import { SCENE_SELECTION_COPY } from './scene-selection.js';
 import { DRAW_RUN_SUBMISSION_COPY } from './draw-capsule-copy.js';
+import { DRAW_LAYERS } from './draw-visuals.js';
+import { MIN_SELECTION_LENGTH, SELECTION_CONTEXT_CHARS } from './selection-locate.js';
 
 const BUTTON_ID = 'xb-selection-image-btn';
-const MIN_SELECTION_LENGTH = 8;
-const BUSY_TIMEOUT_MS = 10 * 60 * 1000;
 
 let initialized = false;
-let busyUntil = 0;
 // 按钮点击时浏览器会先清空文字选区，触发目标必须在选区阶段缓存
 let pendingTarget = null;
 let selectionTimer = 0;
@@ -21,16 +20,17 @@ function ensureStyle() {
     style.id = `${BUTTON_ID}-style`;
     style.textContent = `
 #${BUTTON_ID} {
-    position: absolute; z-index: 99999; display: none;
+    position: absolute; z-index: ${DRAW_LAYERS.floating}; display: none;
     align-items: center; gap: 6px;
-    padding: 5px 10px; border: 1px solid var(--SmartThemeBorderColor, #444);
+    min-height: 32px; padding: 5px 10px; border: 1px solid var(--SmartThemeBorderColor, #444);
     border-radius: 8px; cursor: pointer; font-size: 12px; white-space: nowrap;
     background: var(--SmartThemeBlurTintColor, #2a2a2a);
     color: var(--SmartThemeBodyColor, #ddd);
     box-shadow: 0 2px 10px rgba(0,0,0,.35);
 }
 #${BUTTON_ID}:hover { filter: brightness(1.2); }
-#${BUTTON_ID}.busy { cursor: wait; opacity: .75; pointer-events: none; }
+#${BUTTON_ID}:disabled { cursor: wait; opacity: .75; }
+@media (pointer: coarse) { #${BUTTON_ID} { min-height: 44px; } }
 `;
     document.head.appendChild(style);
 }
@@ -52,7 +52,7 @@ function resolveSelectionTarget(selection) {
         : range.commonAncestorContainer?.parentElement;
     const mesText = host?.closest?.('.mes_text');
     const mes = mesText?.closest?.('.mes');
-    if (!mesText || !mes) return null;
+    if (!mesText || !mes || isEditableTarget(host)) return null;
     const text = String(selection.toString() || '').trim();
     if (text.length < MIN_SELECTION_LENGTH) return null;
     const mesid = Number(mes.getAttribute('mesid'));
@@ -60,31 +60,46 @@ function resolveSelectionTarget(selection) {
     const context = window.SillyTavern?.getContext?.();
     const message = context?.chat?.[mesid];
     if (!message || message.is_user || message.is_system) return null;
-    return { mesid, text, range, chatId: context.chatId, message, sourceText: message.mes, swipeIndex: message.swipe_id ?? 0 };
+    const before = document.createRange();
+    before.selectNodeContents(mesText);
+    before.setEnd(range.startContainer, range.startOffset);
+    const after = document.createRange();
+    after.selectNodeContents(mesText);
+    after.setStart(range.endContainer, range.endOffset);
+    return { mesid, text, range, chat: context.chat, chatId: context.chatId, message, sourceText: message.mes,
+        swipeIndex: message.swipe_id ?? 0, contextBefore: before.toString().slice(-SELECTION_CONTEXT_CHARS),
+        contextAfter: after.toString().slice(0, SELECTION_CONTEXT_CHARS) };
 }
 
 function placeButton(target) {
     const button = getButton();
     if (!button) return;
     const rect = target.range.getBoundingClientRect();
-    const left = Math.max(8, Math.min(rect.left + window.scrollX, window.scrollX + document.documentElement.clientWidth - button.offsetWidth - 8));
-    const top = rect.top + window.scrollY - button.offsetHeight - 8;
-    button.style.left = `${left}px`;
-    button.style.top = `${Math.max(8, top)}px`;
     button.style.display = 'flex';
+    const viewport = window.visualViewport;
+    const minX = (viewport?.offsetLeft ?? 0) + 8;
+    const maxX = minX + (viewport?.width ?? document.documentElement.clientWidth) - button.offsetWidth - 16;
+    const minY = (viewport?.offsetTop ?? 0) + 8;
+    const maxY = minY + (viewport?.height ?? document.documentElement.clientHeight) - button.offsetHeight - 16;
+    const above = rect.top - button.offsetHeight - 8;
+    const top = above >= minY ? above : rect.bottom + 8;
+    button.style.left = `${window.scrollX + Math.max(minX, Math.min(rect.left, maxX))}px`;
+    button.style.top = `${window.scrollY + Math.max(minY, Math.min(top, maxY))}px`;
 }
 
 function hideButton() {
+    pendingTarget = null;
     const button = getButton();
     if (button) button.style.display = 'none';
 }
 
 function setBusy(button, busy) {
     if (!button) return;
-    button.classList.toggle('busy', busy);
+    button.disabled = busy;
     const icon = document.createElement('i');
     icon.className = busy ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-image';
-    button.replaceChildren(icon, busy ? '规划中…' : '生成本段配图');
+    icon.setAttribute('aria-hidden', 'true');
+    button.replaceChildren(icon, busy ? '补图中…' : '画此处');
 }
 
 async function triggerGeneration(target) {
@@ -99,73 +114,65 @@ async function triggerGeneration(target) {
     }
     const button = getButton();
     setBusy(button, true);
-    busyUntil = Date.now() + BUSY_TIMEOUT_MS;
     try {
         const result = await facade.generateSelectionImage({
             messageId: target.mesid, selectionText: target.text, expectedSourceText: target.sourceText,
+            contextBefore: target.contextBefore, contextAfter: target.contextAfter,
         });
         if (result?.status === 'accepted' || result?.status === 'uncertain') {
             window.toastr?.info(DRAW_RUN_SUBMISSION_COPY[result.status]);
-        } else if (Number(result?.success) > 0) window.toastr?.success(`选段配图完成（${result.success}/${result.total}）`);
+        } else if (result?.aborted) return;
+        else if (Number(result?.success) > 0) window.toastr?.success(`选段配图完成（${result.success}/${result.total}）`);
         else window.toastr?.error('选段配图未生成任何图片');
     } catch (error) {
-        if (error?.name !== 'AbortError' && error?.name !== 'StoppingException') {
+        if (!error?.drawTaskReported && error?.name !== 'AbortError' && error?.name !== 'StoppingException') {
             console.error('[SelectionImage] 选段生图失败:', error);
             window.toastr?.error(error?.message || '选段生图失败');
         }
     } finally {
         if (getButton() === button) {
-            busyUntil = 0;
             setBusy(button, false);
             hideButton();
         }
     }
 }
 
-function handleMouseUp(event) {
-    if (busyUntil && Date.now() < busyUntil) return;
-    if (event.target instanceof Element && event.target.closest(`#${BUTTON_ID}`)) return;
-    if (isEditableTarget(event.target)) { hideButton(); return; }
+function syncSelectedPassage() {
+    const button = getButton();
+    if (!button || button.disabled) return;
     const target = resolveSelectionTarget(window.getSelection());
     if (!target) { hideButton(); return; }
-    ensureStyle();
-    const button = getButton();
-    if (!button) return;
-    if (button.style.display === 'flex' && button.classList.contains('busy')) return;
     pendingTarget = target;
     placeButton(target);
+}
+
+function handleMouseUp(event) {
+    if (event.target instanceof Element && event.target.closest(`#${BUTTON_ID}`)) return;
+    syncSelectedPassage();
 }
 
 // iOS/iPadOS 触屏选词只触发 selectionchange/touchend，不会触发 mouseup，需在此兜底
 function handleSelectionChange() {
     clearTimeout(selectionTimer);
-    selectionTimer = window.setTimeout(() => {
-        if (busyUntil && Date.now() < busyUntil) return;
-        const target = resolveSelectionTarget(window.getSelection());
-        if (!target) { hideButton(); return; }
-        ensureStyle();
-        const button = getButton();
-        if (!button || button.classList.contains('busy')) return;
-        pendingTarget = target;
-        placeButton(target);
-    }, 200);
+    selectionTimer = window.setTimeout(syncSelectedPassage, 200);
 }
 
 function ensureButton() {
     if (getButton()) return;
     ensureStyle();
-    const button = document.createElement('div');
+    const button = document.createElement('button');
     button.id = BUTTON_ID;
+    button.type = 'button';
     setBusy(button, false);
     // mousedown 阻止默认，避免浏览器点击时清空文字选区
     button.addEventListener('mousedown', event => event.preventDefault());
     button.addEventListener('click', observeAsyncCallback(async (event) => {
         event.stopPropagation();
-        const target = pendingTarget || resolveSelectionTarget(window.getSelection());
+        const target = pendingTarget;
         pendingTarget = null;
-        if (!target || button.classList.contains('busy')) { hideButton(); return; }
+        if (!target || button.disabled) { hideButton(); return; }
         const context = window.SillyTavern?.getContext?.();
-        if (!context || context.chatId !== target.chatId || context.chat?.[target.mesid] !== target.message
+        if (!context || context.chat !== target.chat || context.chatId !== target.chatId || context.chat?.[target.mesid] !== target.message
             || (target.message.swipe_id ?? 0) !== target.swipeIndex) {
             hideButton();
             return;
@@ -185,6 +192,7 @@ function ensureButton() {
 export function initSelectionImage() {
     if (initialized) return;
     initialized = true;
+    ensureStyle();
     ensureButton();
     document.addEventListener('mouseup', handleMouseUp);
     document.addEventListener('selectionchange', handleSelectionChange);
@@ -194,7 +202,6 @@ export function initSelectionImage() {
 export function cleanupSelectionImage() {
     if (!initialized) return;
     initialized = false;
-    busyUntil = 0;
     pendingTarget = null;
     clearTimeout(selectionTimer);
     document.removeEventListener('mouseup', handleMouseUp);

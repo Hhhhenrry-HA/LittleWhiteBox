@@ -4726,8 +4726,8 @@ async function runPreparedComfySlots(input) {
     }
 }
 
-function generateSelectionImages({ messageId, selectionText, expectedSourceText, onStateChange }) {
-    return generateAndInsertImages({ messageId, onStateChange }, { selectionText, expectedSourceText });
+function generateSelectionImages({ messageId, onStateChange, ...selection }) {
+    return generateAndInsertImages({ messageId, onStateChange }, selection);
 }
 
 export async function generateAndInsertImages({

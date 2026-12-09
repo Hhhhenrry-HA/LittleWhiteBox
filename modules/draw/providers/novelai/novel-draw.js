@@ -3403,9 +3403,8 @@ async function generateAndInsertImages({
 
 async function generateSelectionImages({
     messageId,
-    selectionText,
-    expectedSourceText,
     onStateChange,
+    ...selection
 }) {
     const job = createGenerationJob(messageId);
     onStateChange = observeFloorImageJob(job, { getCurrentContext: getContext, onStateChange, classifyError });
@@ -3426,7 +3425,7 @@ async function generateSelectionImages({
         const filterRules = settings.messageFilterRules?.length
             ? settings.messageFilterRules
             : DEFAULT_MESSAGE_FILTER_RULES;
-        const selected = prepareChatSceneSelection(message.mes, { selectionText, expectedSourceText }, filterRules);
+        const selected = prepareChatSceneSelection(message.mes, selection, filterRules);
         const { fullSource, selectionSource } = selected;
 
         const presentCharacters = detectNovelPresentCharacters(fullSource.content, settings);

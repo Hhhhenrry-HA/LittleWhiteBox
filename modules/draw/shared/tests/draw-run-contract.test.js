@@ -81,17 +81,20 @@ test('background selection transfers only the selected manuscript to the model w
     const selected = prepareChatSceneSelection(original, {
         selectionText: '门开了。\n\n窗外的雪停了。', expectedSourceText: original,
     }, []);
-    const input = await prepareScenePlannerInput(selectionPlannerOptions(selected, {
-        executionTarget: 'server',
-        maxImages: 4, maxPlanImages: 20,
-        agentOptions: { providerConfig: resolveActiveProviderConfig({
-            provider: 'openai-compatible', model: 'offline-model', baseUrl: 'https://model.invalid', apiKey: 'offline-fixture',
-        }) },
-        expansionOptions: { runtime: {} },
-    }));
     const sourceHash = hashSceneSource(normalizeMessageSceneSourceText(original));
-    for (const provider of ['sd-webui', 'comfyui']) {
-        const generationRecipe = recipeFor(provider);
+    for (const provider of ['sd-webui', 'comfyui', 'gemini', 'openai']) {
+        const multimodal = provider === 'gemini' || provider === 'openai';
+        const settings = multimodal && { ...createDefaultSettings(provider), apiKey: 'offline-key' };
+        const input = await prepareScenePlannerInput(selectionPlannerOptions(selected, {
+            ...(multimodal ? naturalPlannerOptions(provider, settings) : {}),
+            executionTarget: 'server',
+            maxImages: 4, maxPlanImages: 20,
+            agentOptions: { providerConfig: resolveActiveProviderConfig({
+                provider: 'openai-compatible', model: 'offline-model', baseUrl: 'https://model.invalid', apiKey: 'offline-fixture',
+            }) },
+            expansionOptions: { runtime: {} },
+        }));
+        const generationRecipe = multimodal ? createGenerationRecipe(provider, settings) : recipeFor(provider);
         if (provider === 'comfyui') generationRecipe.params.model = 'fixture.safetensors';
         const envelope = validate(createScenePlannerEnvelope({ runId: 'background-selection', imageProvider: provider, prepared: input, generationRecipe })).envelope;
         const result = { toolCalls: [{ name: 'submit_scene_plan', arguments: { images: [
