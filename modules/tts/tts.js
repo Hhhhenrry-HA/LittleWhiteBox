@@ -10,6 +10,7 @@ import { extractSpeakText, parseTtsSegments } from "./tts-text.js";
 import { TtsPlayer } from "./tts-player.js";
 import { createTtsPlaybackOwnership } from './tts-playback-ownership.js';
 import { createTtsExternalSynthesis } from './tts-external.js';
+import { createSettingsPreview } from './settings/host-preview.js';
 import { getTtsProvider, ttsSettingsPath, unconfiguredTtsVoices } from './providers/registry.js';
 import { readTtsConfig, mergeTtsConfig, settingsView } from './tts-config.js';
 import { MediaApiError } from '../../shared/media-api.js';
@@ -160,7 +161,6 @@ let player = null;
 let moduleInitialized = false;
 let overlay = null;
 let settingsPreview = null;
-let settingsPreviewPlayer = null;
 let config = null;
 let configLoaded = false;
 let lifecycleEpoch = 0;
@@ -882,7 +882,9 @@ async function handleIframeMessage(ev) {
             else toastr.info(payload.message);
             break;
         case 'xb-tts:test-speak':
-            await handleTestSpeak(payload, iframe, messageEpoch);
+            await settingsPreview.start(payload, config, (type, result) => {
+                if (isCurrentLifecycle(messageEpoch)) postToIframe(iframe, { type: `xb-tts:${type}`, payload: result });
+            });
             break;
         case 'xb-tts:test-cancel':
             stopSettingsPreview();
@@ -911,41 +913,7 @@ async function handleIframeMessage(ev) {
 }
 
 function stopSettingsPreview() {
-    settingsPreview?.abort();
-    settingsPreview = null;
-    settingsPreviewPlayer?.dispose();
-    settingsPreviewPlayer = null;
-}
-
-async function handleTestSpeak(payload, iframe, operationEpoch) {
-    stopSettingsPreview();
-    const controller = new AbortController();
-    settingsPreview = controller;
-    const isCurrent = () => !controller.signal.aborted && isCurrentLifecycle(operationEpoch);
-    const { text, previewId, ...voice } = payload;
-    try {
-        const audioBlob = await externalSpeech.synthesize(text || '你好，这是一段测试语音。', { ...voice, signal: controller.signal }, 'preview');
-        if (!isCurrent()) return;
-        if (!previewId) {
-            player.enqueue({ id: 'test-' + Date.now(), audioBlob });
-            postToIframe(iframe, { type: 'xb-tts:test-done' });
-            return;
-        }
-        const preview = new TtsPlayer({ ownership: playbackOwnership });
-        settingsPreviewPlayer = preview;
-        preview.onStateChange = state => {
-            if (!isCurrent() || settingsPreviewPlayer !== preview ||
-                !['playing', 'ended', 'paused', 'blocked', 'error'].includes(state)) return;
-            postToIframe(iframe, { type: 'xb-tts:test-state', payload: { previewId, state } });
-        };
-        preview.playNow({ id: previewId, audioBlob });
-    } catch (err) {
-        if (!isCurrent()) return;
-        const message = backend.describeError(err);
-        postToIframe(iframe, { type: 'xb-tts:test-error', payload: previewId ? { previewId, message } : message });
-    } finally {
-        if (settingsPreview === controller) settingsPreview = null;
-    }
+    settingsPreview?.stop();
 }
 
 // ============ 初始化与清理 ============
@@ -979,8 +947,13 @@ async function initializeTts(selected, initEpoch) {
     player = new TtsPlayer({ ownership });
     externalSpeech = createTtsExternalSynthesis({
         isEnabled: isModuleEnabled,
-        synthesize: (text, options, purpose) => implementation.synthesize(text, options, config,
-            purpose === 'preview' ? previewCache : cacheForCurrentRun(), purpose),
+        synthesize: (text, options, purpose, onChunk) => implementation.synthesize(text, options, config,
+            purpose === 'preview' ? previewCache : cacheForCurrentRun(), purpose, onChunk),
+    });
+    settingsPreview = createSettingsPreview({
+        ownership, synthesize: externalSpeech.synthesize, pcmSampleRate: implementation.previewPcmSampleRate,
+        describeError: implementation.describeError,
+        enqueueLegacy: audioBlob => player.enqueue({ id: 'test-' + Date.now(), audioBlob }),
     });
     initTtsPanelStyles();
     moduleInitialized = true;
@@ -1211,6 +1184,7 @@ export function cleanupTts() {
     }
 
     closeSettings();
+    settingsPreview = null;
     removeAllTtsPanels();
     destroyFloatingPanel();
 

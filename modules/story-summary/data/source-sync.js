@@ -4,27 +4,29 @@ import { deleteChunksAtFloor, deleteChunksFromFloor } from '../vector/storage/ch
 
 // Source retirement belongs to the consistency writer, not completion/UI events.
 // Ordinary prose edits keep canonical L2; deletion/swipe retain their undo policy.
-export function retainSourceChange(tracker, context, { kind = 'observed', floor = null } = {}) {
-    tracker.retain(context, { kind, floor });
-    const change = tracker.inspect(context);
-    if (change) retireSummaryMemorySources(context.chatId, {
-        fromFloor: change.rollbackFromFloor == null ? change.fromFloor : Math.min(change.fromFloor ?? Infinity, change.rollbackFromFloor),
-        floors: change.anchorFloors,
+export function retainSourceChange(tracker, context, options) {
+    const change = tracker.retain(context, options);
+    if (change?.fromFloor != null) retireSummaryMemorySources(context.chatId, { fromFloor: change.fromFloor });
+    if (change?.anchorFloors.length) retireSummaryMemorySources(context.chatId, {
+        floors: change.anchorFloors, previousBody: change.previousBody,
     });
     return change;
 }
 
 export function synchronizeSourceCaches(tracker, context, {
-    kind = 'observed', floor = null, isCurrent = () => true, getCurrentContext = () => context,
+    kind = 'observed', floor = null, remaining, retained = false,
+    isCurrent = () => true, getCurrentContext = () => context,
 } = {}) {
     if (!isCurrent()) return Promise.resolve({ status: 'stale' });
-    retainSourceChange(tracker, context, { kind, floor });
+    if (!retained) retainSourceChange(tracker, context, { kind, floor, remaining });
     return tracker.synchronize(context, change => rollbackSummaryIfNeeded({
-        ...(Number.isFinite(change.rollbackFromFloor) ? { changedFromFloor: change.rollbackFromFloor } : {}),
-        ...(change.fromFloor === null ? { invalidateFloors: change.anchorFloors } : { invalidateFromFloor: change.fromFloor }),
+        sourceChange: change,
+        isCurrent: () => isCurrent() && tracker.isLoaded(getCurrentContext()),
         invalidateSourceCache: async () => {
             if (change.fromFloor !== null) await deleteChunksFromFloor(context.chatId, change.fromFloor);
-            else for (const editedFloor of change.editedFloors) await deleteChunksAtFloor(context.chatId, editedFloor);
+            for (const editedFloor of change.bodyFloors) {
+                if (change.fromFloor === null || editedFloor < change.fromFloor) await deleteChunksAtFloor(context.chatId, editedFloor);
+            }
         },
-    }), () => isCurrent() ? getCurrentContext() : null);
+    }), () => isCurrent() ? getCurrentContext() : null, { retained: true });
 }

@@ -19,7 +19,7 @@ test('same filenames in different owners never share sources or pending rollback
     context.characterId = 0;
     tracker.reset(context);
     context.chat.pop();
-    tracker.retain(context, { kind: 'delete' });
+    tracker.retain(context, { kind: 'delete', remaining: 3 });
     const change = tracker.inspect(context);
     for (const owner of [{ characterId: 1 }, { groupId: 'group' }]) {
         const other = { ...context, ...owner, chat: [{ mes: 'other character', is_user: false }] };
@@ -39,10 +39,11 @@ test('saving unchanged text and render/quiet-only metadata are not source edits'
     assert.equal(tracker.inspect(context, 3), null);
 });
 
-test('same-floor equivalent objects need no reload event and do not schedule source retirement', () => {
+test('same-floor equivalent objects wait for the load baseline before watching edits', () => {
     const { tracker, context } = fixture();
     context.chat = context.chat.map(message => ({ ...message, extra: { anotherPlugin: true } }));
     assert.equal(tracker.inspect(context), null);
+    tracker.switchChat(context);
     context.chat[2].mes += ' real edit';
     const change = tracker.inspect(context);
     assert.equal(change.fromFloor, null);
@@ -50,11 +51,11 @@ test('same-floor equivalent objects need no reload event and do not schedule sou
     assert.equal(change.rollbackFromFloor, null);
 });
 
-test('duplicate chat initialization does not confirm edits; a different owner gets a new baseline', () => {
+test('chat initialization establishes a baseline without confirming edits', () => {
     const { tracker, context } = fixture();
     context.chat.reverse();
     tracker.switchChat(context);
-    assert.equal(tracker.inspect(context).fromFloor, 0);
+    assert.equal(tracker.inspect(context), null);
     const other = { ...context, chatId: 'other' };
     tracker.switchChat(other);
     assert.equal(tracker.inspect(other), null);
@@ -95,7 +96,7 @@ test('empty reload windows defer synchronization without retaining a floor-zero 
 test('reload preserves a real pending deletion boundary without extending it to floor zero', async () => {
     const { tracker, context } = fixture();
     context.chat.pop();
-    tracker.retain(context, { kind: 'delete' });
+    tracker.retain(context, { kind: 'delete', remaining: 3 });
     const saved = structuredClone(context.chat);
     context.chat.length = 0;
     assert.equal((await tracker.synchronize(context, assert.fail)).status, 'deferred');
@@ -104,16 +105,20 @@ test('reload preserves a real pending deletion boundary without extending it to 
     assert.equal(tracker.inspect(context).rollbackFromFloor, 3);
 });
 
-// Acceptance: an explicit deletion or a completed load of an empty chat still
-// retires its original sources. Cost: obsolete memory used for a different story.
-for (const confirmation of ['delete', 'loaded']) test(`a truly empty chat is synchronized after ${confirmation}`, async () => {
+test('a matching native deletion retires an empty chat; a load only sets the baseline', async () => {
     const { tracker, context } = fixture();
     context.chat.length = 0;
-    if (confirmation === 'delete') tracker.retain(context, { kind: 'delete' });
-    else tracker.switchChat(context);
+    assert.equal(tracker.retain(context, { kind: 'delete', remaining: 1 }), null);
+    assert.equal(tracker.retain(context, { kind: 'delete', remaining: 0, reloading: true }), null);
+    tracker.retain(context, { kind: 'delete', remaining: 0 });
     assert.equal(tracker.inspect(context).rollbackFromFloor, 0);
     assert.equal((await tracker.synchronize(context, async () => ({ status: 'rolled_back' }))).status, 'synced');
     assert.equal(tracker.inspect(context), null);
+    context.chat.push({ mes: 'different chat contents' });
+    tracker.switchChat(context);
+    context.chat.length = 0;
+    tracker.switchChat(context);
+    assert.equal((await tracker.synchronize(context, assert.fail)).status, 'unchanged');
 });
 
 test('reload preserves an unfinished local edit without invalidating the healthy prefix or suffix', async () => {
@@ -142,12 +147,12 @@ test('pending structural retirement survives reload even when swapped messages h
     assert.equal(tracker.inspect(context).structural, true);
 });
 
-test('a reload containing a real reorder retires from the first changed source, not floor zero', () => {
+test('a loaded reorder never authorizes cache retirement', () => {
     const { tracker, context } = fixture();
     [context.chat[2], context.chat[3]] = [context.chat[3], context.chat[2]];
     context.chat = structuredClone(context.chat);
     tracker.switchChat(context);
-    assert.equal(tracker.inspect(context).fromFloor, 2);
+    assert.equal(tracker.inspect(context), null);
 });
 
 test('an AI edit affects one L0 floor; a USER edit also affects only its immediate AI neighbour', async () => {
@@ -181,14 +186,17 @@ test('an earlier edit cannot hide behind an appended message not yet observed by
     const { tracker, context } = fixture();
     context.chat.push({ mes: 'new user', is_user: true });
     context.chat[1].mes = 'changed earlier input';
-    assert.equal(tracker.inspect(context, 1).fromFloor, 1);
+    assert.equal(tracker.inspect(context).fromFloor, null);
+    assert.deepEqual(tracker.inspect(context).bodyFloors, [1]);
 });
 
 test('a new native reply and same-floor continuation are observed once, unlike duplicate completion', async () => {
     const { tracker, context } = fixture();
     context.chat.push({ mes: 'new reply', is_user: false });
     const appended = tracker.inspect(context, 4);
-    assert.equal(appended.fromFloor, 4);
+    assert.equal(appended.fromFloor, null);
+    assert.deepEqual(appended.editedFloors, [4]);
+    assert.deepEqual(appended.bodyFloors, []);
     assert.equal(tracker.observeCompletion(context, 4), true);
     assert.equal(tracker.observeCompletion(context, 4), false);
     assert.ok(tracker.inspect(context));
@@ -233,12 +241,14 @@ test('failed synchronization stays unacknowledged and a late old-chat result can
 test('finishing a deletion only acknowledges its captured chat, not edits made while it was waiting', async () => {
     const { tracker, context } = fixture();
     context.chat.pop();
+    tracker.retain(context, { kind: 'delete', remaining: 3 });
     const result = await tracker.synchronize(context, async () => {
         context.chat[0].mes = 'edited during deletion sync';
         return { status: 'not_needed' };
     });
     assert.equal(result.status, 'stale');
-    assert.equal(tracker.inspect(context).fromFloor, 0);
+    assert.equal(tracker.inspect(context).fromFloor, 3);
+    assert.deepEqual(tracker.inspect(context).bodyFloors, [0]);
 });
 
 test('replacement of the active chat array during synchronization cannot confirm the detached array', async () => {
@@ -393,20 +403,23 @@ test('swiping a moved message cannot hide behind a simultaneous reorder', () => 
 
 test('import recovery survives reload but never excuses a subsequent deletion before cache cleanup', () => {
     const { tracker, context } = fixture();
-    context.chat.splice(2, 1); tracker.retain(context, { kind: 'delete' });
+    context.chat.splice(2, 1); tracker.retain(context, { kind: 'delete', remaining: 3 });
     tracker.resolveRollback(tracker.capture(context), context);
     context.chat = structuredClone(context.chat); tracker.switchChat(context);
     assert.equal(tracker.inspect(context).rollbackFromFloor, null);
     context.chat.splice(1, 1);
+    tracker.retain(context, { kind: 'delete', remaining: 2 });
     assert.equal(tracker.inspect(context).rollbackFromFloor, 1);
 });
 
-test('a deletion notification uses its L2 basis even if an appended reply has restored the old length', () => {
+test('the remaining count must match the same chat before adopting a deletion', () => {
     const { tracker, context } = fixture();
-    context.chat.splice(2, 1); context.chat.push({ mes: 'new reply', is_user: false });
-    tracker.retain(context, { kind: 'delete' });
+    context.chat.splice(2, 1);
+    assert.equal(tracker.retain(context, { kind: 'delete', remaining: 2 }), null);
+    tracker.retain(context, { kind: 'delete', remaining: 3 });
     assert.equal(tracker.inspect(context).rollbackFromFloor, 2);
     tracker.resolveRollback(tracker.capture(context), context);
-    tracker.retain(context, { kind: 'delete' });
+    context.chat.push({ mes: 'new reply', is_user: false });
+    assert.equal(tracker.retain(context, { kind: 'delete', remaining: 3 }), null);
     assert.equal(tracker.inspect(context).rollbackFromFloor, null);
 });

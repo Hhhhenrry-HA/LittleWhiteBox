@@ -834,12 +834,12 @@ function buildNonVectorPrompt(store) {
  * 构建非向量模式注入文本（公开接口）
  * @returns {string} 注入文本
  */
-export function buildNonVectorPromptText() {
+export function buildNonVectorPromptText(sourceStore) {
     if (!getSettings().storySummary?.enabled) {
         return "";
     }
 
-    const store = getSummaryStore();
+    const store = sourceStore ?? getSummaryStore();
     if (!store?.json) {
         return "";
     }
@@ -1636,7 +1636,7 @@ export async function buildVectorPromptForReplay(store, recallResult, focusChara
  */
 export async function buildVectorPromptText(excludeLastAi = false, options = {}) {
     const { signal = null, diagnostics = createRecallDiagnostics(getContext()?.chatId),
-        stageObserver = null, captureEvidenceTrace = false, withQueryEmbedding } = options;
+        stageObserver = null, captureEvidenceTrace = false, withQueryEmbedding, sourceRead } = options;
     let recallResult = null;
     let meta = null;
     let assembly = null;
@@ -1651,13 +1651,13 @@ export async function buildVectorPromptText(excludeLastAi = false, options = {})
         return finish('', '剧情总结未启用');
     }
 
-    const store = getSummaryStore();
+    const store = sourceRead?.store || getSummaryStore();
 
-    if (!store?.json) {
+    if (!store?.json && !sourceRead?.atoms.length) {
         return finish('', '没有已保存的总结');
     }
 
-    const allEvents = store.json.events || [];
+    const allEvents = store.json?.events || [];
 
     const vectorCfg = getVectorConfig();
     if (!vectorCfg?.enabled) {
@@ -1676,6 +1676,7 @@ export async function buildVectorPromptText(excludeLastAi = false, options = {})
                 diagnostics,
                 stageObserver,
                 withQueryEmbedding,
+                sourceRead,
             });
 
             recallResult = {

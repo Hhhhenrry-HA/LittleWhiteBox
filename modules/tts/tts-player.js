@@ -377,7 +377,7 @@ export class TtsPlayer {
             this._stopCurrent(true);
             this.currentItem = null;
             stream.onError?.(error);
-            this._notifyState('error', item);
+            this._notifyState('error', item, { error });
             this._playNext();
         };
         let audio;

@@ -7,13 +7,18 @@ import { captureMemoryPlacement, createMemoryInjection } from '../generate/injec
 // host builds a prompt without it. The memory must land after the same floor
 // as in the original request, so the swiped prompt matches the original.
 function prepare(chat, reusedMemory = null) {
+    const storySummary = { lastSummarizedMesId: 3, json: {} };
     return entry(['prepareMemoryPrompt'], {
         performance, MODULE_ID: 'test', xbLog: { info() {}, warn() {} },
         getContext: () => ({ chat, chatId: 'depth-chat' }),
         createRecallDiagnostics: () => ({}),
         recallReuse: { prepare: () => ({ ticket: null, memory: reusedMemory }) },
         getVectorConfig: () => ({ enabled: false }),
-        getPublishedSummaryStore: () => ({ lastSummarizedMesId: 3, json: {} }),
+        messageSources: { isLoaded: () => true, capture() {}, isCurrent: () => true },
+        getSummaryStore: () => storySummary,
+        getPublishedSummaryMemory: () => ({ storySummary, stateAtoms: [], l0Index: { byFloor: {} } }),
+        getAllChunks: async () => [],
+        readMemorySources: ({ store }) => ({ store }),
         buildNonVectorPromptText: () => 'memory',
         getSummaryPanelConfig: () => ({}),
         ROLE_MAP: {}, extension_prompt_roles: { SYSTEM: 0 },

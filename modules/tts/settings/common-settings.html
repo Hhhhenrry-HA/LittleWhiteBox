@@ -62,10 +62,19 @@
 
 <template id="guide">
     <section class="tts-common-guide">
-        <h3>配音指令</h3>
-        <p>在要读的正文前另起一行：</p>
-        <p><code>[tts:speaker=音色名;emotion=情绪;context=语气提示]</code></p>
-        <p>每条指令开始新的一段。参数按需填写，用分号隔开；音色可填写「我的音色」里的名字，省略则用默认音色。</p>
+        <div data-guide-slot="setup"></div>
+        <h3>开始朗读</h3>
+        <p>AI 每次回复完会自动朗读。也可以点回复旁的播放器随时开始、暂停或重读。自动朗读开关和语速在「朗读设置」。</p>
+        <h3>只读想听的部分</h3>
+        <p>想跳过状态栏，在「朗读设置 → 文本过滤」添加跳过规则；想只读对白，勾选「只读区间」并添加规则。改完保存朗读设置。</p>
+        <details>
+            <summary>进阶：给段落换音色、加情绪</summary>
+            <p>不用这些写法也能正常朗读。想让不同段落用不同声音或语气时，让 AI 在要读的那段前面另起一行写：</p>
+            <p><code>[tts:speaker=音色名;emotion=情绪;context=语气提示]</code></p>
+            <p>每条指令开始新的一段。三项只写需要的，用分号隔开；音色填「我的音色」里的名字，省略则用默认音色。</p>
+            <p>正文里写 <code>[voice:情绪:要读的话]</code> 会显示成语音气泡，点一下用默认音色播放，情绪可以省略。</p>
+            <div data-guide-slot="directives"></div>
+        </details>
     </section>
 </template>
 

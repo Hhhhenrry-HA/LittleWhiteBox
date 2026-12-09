@@ -2,7 +2,7 @@ import { MediaApiError, requireFields } from '../../../../shared/media-api.js';
 import { sha256 } from '../../../../libs/js-sha256.mjs';
 import { COPY, requestSpeech } from './api.js';
 import { isConfigured, playbackPreferences, resolveApiBase, SETTINGS_KEY } from './config.js';
-import { speechBody } from './protocol.js';
+import { resolveSpeechApi, SPEECH_APIS, speechBody } from './protocol.js';
 import { makeWav, wavSamples } from './audio.js';
 
 const fields = ['speaker', 'model', 'format', 'speed', 'language', 'emotion', 'contextTexts', 'signal', 'onProgress'];
@@ -32,15 +32,19 @@ function prepareRequest(text, options, config, purpose) {
     const style = [emotion, ...contextTexts, language?.trim() ? `Use the pronunciation for ${language.trim()}.` : '',
         speed === 1 ? '' : `Speak at ${speed}× normal pace.`].map(normalizeEmotion).filter(Boolean).join('\n');
     const { connection, apiKey = '' } = settings;
+    const base = resolveApiBase(settings.baseUrl);
     return {
-        base: resolveApiBase(settings.baseUrl), apiKey, connection,
+        base, apiKey, connection, api: resolveSpeechApi(base, settings.speechApi),
         speech: { model: model.trim(), voice: speaker.trim(), text, style },
     };
 }
 
-export function buildCacheKey({ base, apiKey, speech }) {
-    // Retain the existing key for the same endpoint, account, model, voice, text and style.
-    return `tts:gemini:${sha256(JSON.stringify([base, sha256(apiKey), speechBody(speech)]))}`;
+export function buildCacheKey({ base, apiKey, api, speech }) {
+    // Keys made before the speech API became selectable used each address's default protocol; keep them.
+    const keyParts = api === resolveSpeechApi(base, SPEECH_APIS.auto)
+        ? [base, sha256(apiKey), speechBody(speech)]
+        : [base, sha256(apiKey), api, speechBody(speech)];
+    return `tts:gemini:${sha256(JSON.stringify(keyParts))}`;
 }
 
 export async function synthesize(text, options, config, cache, purpose = 'public', onChunk) {

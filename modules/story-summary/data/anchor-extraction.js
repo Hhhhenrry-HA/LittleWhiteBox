@@ -1,6 +1,7 @@
 import { assertMemoryWritable, commitSummaryMemory, publishSummaryMemory, readSummaryMemory } from './memory-commit.js';
 import { sameMemory } from '../maintenance/domain.js';
 import { getContext } from '../../../../../../extensions.js';
+import { digestAnchorSource } from './source-digest.js';
 
 // A short-lived extraction draft. No timers and no partial writes during model requests.
 export function createAnchorExtractionDraft(chatId, chat, { persistence = 'confirmed' } = {}) {
@@ -11,7 +12,9 @@ export function createAnchorExtractionDraft(chatId, chat, { persistence = 'confi
     const atoms = [];
     return {
         getStatus: floor => statuses.get(floor) || baseline.l0Index.byFloor[String(floor)] || null,
-        setStatus(floor, record) { statuses.set(floor, { ...record, floor, updatedAt: Date.now() }); },
+        setStatus(floor, record) {
+            statuses.set(floor, { ...record, floor, sourceDigest: digestAnchorSource(source, floor), updatedAt: Date.now() });
+        },
         addAtoms(items) { atoms.push(...items); },
         async commit() {
             if (!statuses.size && !atoms.length) return;

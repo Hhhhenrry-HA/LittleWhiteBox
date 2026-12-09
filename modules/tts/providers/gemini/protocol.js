@@ -7,10 +7,16 @@ export const PCM_RATE = 24000;
 export const PCM_MIME = 'audio/l16';
 export const EVENT_STREAM = 'text/event-stream';
 export const JSON_AUDIO = 'application/json';
+export const SPEECH_APIS = Object.freeze({
+    auto: 'auto',
+    generateContent: 'generateContent',
+    interactions: 'interactions',
+});
 export const GEMINI_ERRORS = Object.freeze({
     invalidRequest: 'gemini_invalid_request', invalidAddress: 'gemini_invalid_address',
     network: 'gemini_network', upstream: 'gemini_upstream',
     invalidAudio: 'gemini_invalid_audio', invalidCatalog: 'gemini_invalid_catalog', invalidModels: 'gemini_invalid_models',
+    speechApiMismatch: 'gemini_speech_api_mismatch',
 });
 
 export function resolveApiBase(value = '') {
@@ -19,6 +25,13 @@ export function resolveApiBase(value = '') {
 }
 
 export const isOfficial = base => new URL(base).origin === OFFICIAL_URL;
+
+export function resolveSpeechApi(base, speechApi) {
+    if (speechApi === SPEECH_APIS.interactions || speechApi === SPEECH_APIS.generateContent) return speechApi;
+    if (speechApi !== SPEECH_APIS.auto) throw new TypeError('Invalid Gemini speech API');
+    return isOfficial(base) ? SPEECH_APIS.interactions : SPEECH_APIS.generateContent;
+}
+
 const auth = (base, key) => !key ? {} : isOfficial(base) ? { 'x-goog-api-key': key } : { Authorization: 'Bearer ' + key };
 
 export function modelsRequest(base, apiKey, pageToken) {
@@ -43,13 +56,19 @@ export function catalogRequest(base, apiKey, { query, language, gender, pageToke
     return { url: base + '/voices?' + params, method: 'GET', headers: auth(base, apiKey) };
 }
 
+export const VOICE_GENDERS = Object.freeze(['female', 'male', 'neutral']);
+
 export function parseCatalog({ voices = [], next_page_token: next = '' }) {
     if (!Array.isArray(voices) || typeof next !== 'string') throw new TypeError('Invalid Gemini catalog');
     return {
-        voices: voices.filter(voice => typeof voice?.id === 'string' && voice.id).map(voice => ({
-            value: voice.id, name: typeof voice.display_name === 'string' && voice.display_name || voice.id,
-            tags: [voice.description, voice.language_code, voice.accent].filter(tag => typeof tag === 'string' && tag),
-        })),
+        voices: voices.filter(voice => typeof voice?.id === 'string' && voice.id).map(voice => {
+            const gender = typeof voice.gender === 'string' ? voice.gender.toLowerCase() : '';
+            return {
+                value: voice.id, name: typeof voice.display_name === 'string' && voice.display_name || voice.id,
+                gender: VOICE_GENDERS.includes(gender) ? gender : '',
+                tags: [voice.description, voice.language_code, voice.accent].filter(tag => typeof tag === 'string' && tag),
+            };
+        }),
         next,
     };
 }
@@ -65,8 +84,9 @@ export function speechBody({ model, voice, text, style }) {
     };
 }
 
-export function speechRequest(base, apiKey, speech) {
-    if (!isOfficial(base)) {
+// `api` is a resolved protocol: SPEECH_APIS.generateContent or SPEECH_APIS.interactions.
+export function speechRequest(base, apiKey, speech, api) {
+    if (api === SPEECH_APIS.generateContent) {
         const { model, voice, text, style } = speech;
         return {
             url: base + '/models/' + encodeURIComponent(model) + ':generateContent', method: 'POST',
@@ -84,5 +104,15 @@ export function speechRequest(base, apiKey, speech) {
     };
 }
 
-export const speechContentType = base => isOfficial(base) ? EVENT_STREAM : JSON_AUDIO;
+export const SPEECH_CONTENT_TYPES = Object.freeze({
+    [SPEECH_APIS.generateContent]: JSON_AUDIO,
+    [SPEECH_APIS.interactions]: EVENT_STREAM,
+});
 export const matchesContentType = (header, type) => typeof header === 'string' && header.split(';')[0].trim().toLowerCase() === type;
+
+/** Classifies a successful speech response: `ok`, `mismatch` (answered in the other protocol) or `invalid`. */
+export function checkSpeechContentType(header, api) {
+    if (matchesContentType(header, SPEECH_CONTENT_TYPES[api])) return 'ok';
+    const other = api === SPEECH_APIS.interactions ? SPEECH_APIS.generateContent : SPEECH_APIS.interactions;
+    return matchesContentType(header, SPEECH_CONTENT_TYPES[other]) ? 'mismatch' : 'invalid';
+}

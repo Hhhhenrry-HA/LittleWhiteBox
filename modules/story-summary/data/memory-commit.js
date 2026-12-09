@@ -5,6 +5,7 @@ import { sameMemory } from '../maintenance/domain.js';
 import { createMetadataConfirmation, MetadataConfirmationError, METADATA_CONFIRMATION_TIMEOUT_MS } from './metadata-confirmation.js';
 import { invalidateChangedMaintenance } from '../maintenance/ranges.js';
 import { invalidateMemoryAnchors, invalidateMemoryAnchorsAtFloors } from './anchor-invalidation.js';
+import { preserveLegacySummarySources } from './source-digest.js';
 import { createAbortError, throwIfSignalAborted, runWithAbortDeadline } from '../../../shared/common/abort-utils.js';
 
 const FIELDS = ['storySummary', 'stateAtoms', 'l0Index'];
@@ -29,6 +30,15 @@ export function rememberLoadedMemory() {
     const owner = extension();
     if (!confirmedSnapshots.has(owner)) confirmedSnapshots.set(owner,
         structuredClone(Object.fromEntries(FIELDS.map(key => [key, owner[key]]))));
+}
+
+export function hasUnconfirmedAnchorRetirement() {
+    const owner = extension();
+    const confirmed = confirmedSnapshots.get(owner);
+    if (!confirmed) return false;
+    return !sameMemory(confirmed.stateAtoms || [], owner.stateAtoms || [])
+        || !sameMemory(confirmed.l0Index?.byFloor || {}, owner.l0Index?.byFloor || {})
+        || !sameMemory(confirmed.storySummary?.summaryHistory || [], owner.storySummary?.summaryHistory || []);
 }
 
 export function getMemoryCommitState() { return transactions.get(chat_metadata.extensions?.[EXT_ID])?.status || 'ready'; }
@@ -72,7 +82,8 @@ export function getRuntimeSourceRollbackFloor() { return transactions.get(chat_m
 export function noteInvalidMemorySource(fromFloor, rollbackFromFloor = null) {
     const owner = extension();
     const current = transactions.get(owner);
-    const sourceInvalidFloor = Math.min(current?.sourceInvalidFloor ?? fromFloor, fromFloor);
+    const sourceInvalidFloor = fromFloor == null ? current?.sourceInvalidFloor
+        : Math.min(current?.sourceInvalidFloor ?? fromFloor, fromFloor);
     const sourceRollbackFloor = rollbackFromFloor == null ? current?.sourceRollbackFloor
         : Math.min(current?.sourceRollbackFloor ?? rollbackFromFloor, rollbackFromFloor);
     if (current && ['saving', 'unconfirmed'].includes(current.status)) {
@@ -115,29 +126,32 @@ function install(owner, snapshot, { clone = true } = {}) {
     owner.l0Index = copy.l0Index;
 }
 
+function applyRetirement(memory, { fromFloor, floors, reason, at, previousBody }) {
+    const result = fromFloor == null ? invalidateMemoryAnchorsAtFloors(memory, floors, reason, at)
+        : invalidateMemoryAnchors(memory, fromFloor, reason, at);
+    return { ...result, next: preserveLegacySummarySources(result.next, previousBody) };
+}
+
 function applyRetirements(snapshot, transaction) {
     if (!snapshot || !transaction?.retirements?.length) return snapshot;
-    return transaction.retirements.reduce((memory, { fromFloor, floors, reason, at }) => (
-        fromFloor == null ? invalidateMemoryAnchorsAtFloors(memory, floors, reason, at)
-            : invalidateMemoryAnchors(memory, fromFloor, reason, at)
-    ).next, project(snapshot));
+    return transaction.retirements.reduce((memory, retirement) => applyRetirement(memory, retirement).next, project(snapshot));
 }
 
 /** Automatic source changes are visible before any asynchronous cache work or host save. */
-export function retireSummaryMemorySources(chatId, { fromFloor = null, floors = [], reason = 'source_changed' } = {}) {
+export function retireSummaryMemorySources(chatId, { fromFloor = null, floors = [], reason = 'source_changed', previousBody = {} } = {}) {
     assertMemoryOwner(chatId);
     const owner = extension();
     const transaction = transactions.get(owner);
-    const retirement = { fromFloor, floors: [...floors], reason, at: Date.now() };
+    const retirement = { fromFloor, floors: [...floors], reason, at: Date.now(), previousBody };
     if (transaction && ['saving', 'unconfirmed'].includes(transaction.status)) {
         const retirements = transaction.retirements ||= [];
-        if (!retirements.some(item => item.fromFloor === fromFloor && item.reason === reason && sameMemory(item.floors, floors))) {
+        if (!retirements.some(item => item.fromFloor === fromFloor && item.reason === reason
+            && sameMemory(item.floors, floors) && sameMemory(item.previousBody, previousBody))) {
             retirements.push(retirement);
         }
     }
     const previous = project(owner);
-    const result = fromFloor == null ? invalidateMemoryAnchorsAtFloors(previous, floors, reason, retirement.at)
-        : invalidateMemoryAnchors(previous, fromFloor, reason, retirement.at);
+    const result = applyRetirement(previous, retirement);
     if (result.next !== previous) install(owner, result.next, { clone: false });
     if (transaction?.status === 'source_invalid') transaction.previous = structuredClone(project(owner));
     return result;

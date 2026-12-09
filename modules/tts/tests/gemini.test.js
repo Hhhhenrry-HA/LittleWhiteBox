@@ -1,9 +1,13 @@
 import { Buffer } from 'node:buffer';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { listSpeechModels, searchVoices } from '../providers/gemini/api.js';
+import { COPY, listSpeechModels, searchVoices } from '../providers/gemini/api.js';
 import { buildCacheKey, synthesize } from '../providers/gemini/synthesis.js';
-import { normalizeSettings, resolveApiBase } from '../providers/gemini/config.js';
+import { normalizeSettings, resolveApiBase, SPEECH_APIS } from '../providers/gemini/config.js';
+import { recommendedVoices } from '../providers/gemini/catalog.js';
+import { previewPcmSampleRate, describeError } from '../providers/gemini/adapter.js';
+import { createSettingsPreview } from '../settings/host-preview.js';
+import { createTtsExternalSynthesis } from '../tts-external.js';
 
 const audio = { event_type: 'step.delta', delta: { type: 'audio', data: 'AAABAA==' } };
 const terminal = status => ({ event_type: 'interaction.completed', interaction: { status } });
@@ -17,7 +21,7 @@ const createCache = () => {
         storeLocalCache: (key, blob) => entries.set(key, { blob }),
     };
 };
-const settings = { baseUrl: 'https://proxy.test/speech', apiKey: 'proxy-fixture', model: 'proxy-model' };
+const settings = { baseUrl: 'https://proxy.test/speech', apiKey: 'proxy-fixture', model: 'proxy-model', speechApi: SPEECH_APIS.auto };
 const official = { ...settings, baseUrl: '' };
 
 test('Google model discovery follows pages and preserves aliases without changing the saved model', async t => {
@@ -43,15 +47,24 @@ test('Google model discovery follows pages and preserves aliases without changin
     assert.equal(saved.model, 'gemini-3.8-flash-lite-tts');
 });
 
+test('featured voices filter by gender together with the keyword', () => {
+    const female = recommendedVoices('', 'female');
+    const male = recommendedVoices('', 'male');
+    assert.equal(female.length + male.length, recommendedVoices('').length);
+    assert.ok(female.some(voice => voice.value === 'Kore') && !female.some(voice => voice.value === 'Puck'));
+    assert.deepEqual(recommendedVoices('坚定', 'male').map(voice => voice.value), ['Orus', 'Alnilam']);
+    assert.deepEqual(recommendedVoices('', 'neutral'), []);
+});
+
 test('Gemini keeps custom paths and credentials scoped to the selected endpoint, including directory search', async t => {
     const calls = t.mock.method(globalThis, 'fetch', async () => Response.json({ voices: [
-        { id: 'custom', display_name: 'Proxy Voice' },
+        { id: 'custom', display_name: 'Proxy Voice', gender: 'FEMALE' }, { id: 'other', gender: 'robot' },
     ] }));
     assert.equal(resolveApiBase(''), 'https://generativelanguage.googleapis.com/v1beta');
     assert.equal(resolveApiBase('https://proxy.test/speech/v1beta/'), 'https://proxy.test/speech/v1beta');
     assert.throws(() => resolveApiBase('https://proxy.test/speech?key=value'));
     const result = await searchVoices(settings, { query: 'warm', language: 'en-US', gender: '', pageToken: 'next' });
-    assert.equal(result.voices[0].value, 'custom');
+    assert.deepEqual(result.voices.map(({ value, gender }) => [value, gender]), [['custom', 'female'], ['other', '']]);
     const [url, options] = calls.mock.calls[0].arguments;
     assert.equal(url, 'https://proxy.test/speech/v1beta/voices?type=prebuilt&page_size=50&search=warm&language_code=en-US&page_token=next');
     assert.equal(options.headers.Authorization, 'Bearer ' + settings.apiKey);
@@ -161,8 +174,9 @@ test('a New API root lists opaque IDs and speaks the selected ID using the studi
     const options = { speaker: 'Kore', model: 'studio/voice' };
     const wav = await synthesize('你好', options, { gemini: gateway }, cache);
     const differentModel = { ...options, model: 'other' };
-    assert.notEqual(buildCacheKey({ base: gateway.baseUrl, apiKey: '', speech: { ...options, text: '你好' } }),
-        buildCacheKey({ base: gateway.baseUrl, apiKey: '', speech: { ...differentModel, text: '你好' } }));
+    const api = SPEECH_APIS.generateContent;
+    assert.notEqual(buildCacheKey({ base: gateway.baseUrl, apiKey: '', api, speech: { ...options, text: '你好' } }),
+        buildCacheKey({ base: gateway.baseUrl, apiKey: '', api, speech: { ...differentModel, text: '你好' } }));
     assert.equal(wav.size, 48);
     assert.equal(calls.mock.callCount(), 2);
 });
@@ -190,4 +204,152 @@ test('gateway WAV playback and replay preserve the file but never play metadata 
         await assert.rejects(play('坏音频', () => assert.fail('Broken audio reached playback')));
         assert.equal(cache.entries.size, 1);
     }
+});
+
+// A chosen protocol must survive reload and drive only speech requests; model discovery is unchanged.
+test('Gemini speech API override lets custom relays stream via Interactions and official use generateContent without affecting model discovery', async t => {
+    const fresh = {};
+    assert.equal(normalizeSettings(fresh), true);
+    assert.equal(fresh.speechApi, SPEECH_APIS.auto);
+    assert.equal(normalizeSettings(fresh), false);
+    const manual = { ...fresh, speechApi: SPEECH_APIS.interactions };
+    assert.equal(normalizeSettings(manual), false);
+    assert.equal(manual.speechApi, SPEECH_APIS.interactions);
+
+    let stream;
+    const relay = { ...settings, speechApi: SPEECH_APIS.interactions };
+    const calls = t.mock.method(globalThis, 'fetch', async (url, init) => {
+        if (init.method === 'GET') {
+            assert.equal(url, 'https://proxy.test/speech/v1/models');
+            assert.equal(init.headers.Authorization, 'Bearer ' + relay.apiKey);
+            return Response.json({ data: [{ id: 'proxy-tts' }] });
+        }
+        if (url === 'https://proxy.test/speech/v1beta/interactions') {
+            assert.equal(init.headers.Authorization, 'Bearer ' + relay.apiKey);
+            assert.equal(init.headers.Accept, 'text/event-stream');
+            return sse(new ReadableStream({
+                start(controller) {
+                    stream = controller;
+                    controller.enqueue(encode(audio));
+                },
+            }));
+        }
+        assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/proxy-model:generateContent');
+        assert.equal(init.headers['x-goog-api-key'], official.apiKey);
+        return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ inlineData: {
+            mimeType: 'audio/L16;rate=24000', data: 'AAABAA==',
+        } }] } }] });
+    });
+
+    assert.deepEqual(await listSpeechModels(relay), ['proxy-tts']);
+    const cache = createCache();
+    let firstChunk;
+    const chunked = new Promise(resolve => { firstChunk = resolve; });
+    const streamed = synthesize('你好', { speaker: 'Kore', emotion: '轻声' }, { gemini: relay }, cache, 'message', firstChunk);
+    assert.equal((await chunked).byteLength, 4);
+    assert.equal(cache.entries.size, 0);
+    stream.enqueue(encode(terminal('completed')));
+    assert.equal((await streamed).size, 48);
+
+    const officialGenerate = { ...official, speechApi: SPEECH_APIS.generateContent };
+    assert.equal((await synthesize('你好', { speaker: 'Kore' }, { gemini: officialGenerate }, cache)).size, 48);
+    assert.equal(calls.mock.callCount(), 3);
+});
+
+// Keys generated before the protocol became selectable; changing one buys the same audio twice.
+test('recordings made before the speech API option keep their keys; the other protocol caches separately', () => {
+    const official = resolveApiBase('');
+    const custom = resolveApiBase(settings.baseUrl);
+    const speech = { model: 'proxy-model', voice: 'Kore', text: '你好', style: '' };
+    const key = (base, api) => buildCacheKey({ base, apiKey: 'k', api, speech });
+    assert.equal(key(official, SPEECH_APIS.interactions), 'tts:gemini:08fe0c1090cb1d9c3c2748c479bb278ebb9a7938024bb12f7a0c34efc65f2ced');
+    assert.equal(key(custom, SPEECH_APIS.generateContent), 'tts:gemini:a461bbb4a7223372e6e27c914206e005971a2b91fd1c8c23013f6e68e620660f');
+    assert.notEqual(key(official, SPEECH_APIS.generateContent), key(official, SPEECH_APIS.interactions));
+    assert.notEqual(key(custom, SPEECH_APIS.interactions), key(custom, SPEECH_APIS.generateContent));
+});
+
+// A protocol failure must cost exactly one request and say which interface to change.
+test('Gemini fails directly on the chosen speech API without retrying or falling back to another interface', async t => {
+    let reply;
+    const calls = t.mock.method(globalThis, 'fetch', async () => reply());
+    const cache = createCache();
+    const relay = { gemini: { ...settings, speechApi: SPEECH_APIS.interactions } };
+
+    reply = () => new Response('not found', { status: 404 });
+    await assert.rejects(synthesize('你好', { speaker: 'Kore' }, relay, cache), error => error.status === 404);
+    assert.equal(calls.mock.callCount(), 1);
+    assert.equal(calls.mock.calls[0].arguments[0], 'https://proxy.test/speech/v1beta/interactions');
+
+    reply = () => new Response('not implemented', { status: 501 });
+    await assert.rejects(synthesize('你好', { speaker: 'Kore' }, { gemini: { ...official, speechApi: SPEECH_APIS.generateContent } }, cache),
+        error => error.status === 501);
+    assert.equal(calls.mock.callCount(), 2);
+    assert.equal(calls.mock.calls[1].arguments[0], 'https://generativelanguage.googleapis.com/v1beta/models/proxy-model:generateContent');
+
+    // Answered in the other protocol: distinct from broken audio, so the user knows to switch interfaces.
+    reply = () => Response.json({ candidates: [] });
+    await assert.rejects(synthesize('你好', { speaker: 'Kore' }, relay, cache), { message: COPY.speechApiMismatch(SPEECH_APIS.interactions) });
+    reply = () => new Response('{}', { headers: { 'Content-Type': 'text/html' } });
+    await assert.rejects(synthesize('你好', { speaker: 'Kore' }, relay, cache), { code: 'invalid_result' });
+    assert.equal(calls.mock.callCount(), 4);
+    assert.equal(cache.entries.size, 0);
+});
+
+// A live preview must play before completion, and Stop must cancel the paid request.
+test('Gemini settings preview plays the first Interactions chunk and cancels the open stream without saving audio', { timeout: 3000 }, async t => {
+    const audioContext = Object.getOwnPropertyDescriptor(globalThis, 'AudioContext');
+    let played = 0;
+    globalThis.AudioContext = function () {
+        return {
+            state: 'running', currentTime: 0,
+            resume: async () => {}, close: async () => {},
+            createBuffer: (_channels, count, rate) => ({ duration: count / rate, getChannelData: () => new Float32Array(count) }),
+            createBufferSource: () => ({ playbackRate: {}, connect() {}, disconnect() {}, stop() {}, start() { played++; } }),
+        };
+    };
+    t.after(() => {
+        if (audioContext) Object.defineProperty(globalThis, 'AudioContext', audioContext);
+        else delete globalThis.AudioContext;
+    });
+
+    let signal;
+    let cancelled;
+    const upstreamCancelled = new Promise(resolve => { cancelled = resolve; });
+    const calls = t.mock.method(globalThis, 'fetch', async (url, init) => {
+        assert.equal(url, 'https://proxy.test/speech/v1beta/interactions');
+        assert.deepEqual(JSON.parse(init.body).generation_config.speech_config, [{ voice: 'Kore' }]);
+        signal = init.signal;
+        return sse(new ReadableStream({
+            start(controller) {
+                controller.enqueue(encode(audio));
+                signal.addEventListener('abort', () => { controller.error(signal.reason); cancelled(); }, { once: true });
+            },
+        }));
+    });
+    const config = { gemini: { ...settings, speechApi: SPEECH_APIS.interactions } };
+    const cache = {
+        tryLoadLocalCache() { return null; },
+        storeLocalCache: t.mock.fn(),
+    };
+    const external = createTtsExternalSynthesis({
+        isEnabled: () => true,
+        synthesize: (text, options, purpose, append) => synthesize(text, options, config, cache, purpose, append),
+    });
+    const preview = createSettingsPreview({ synthesize: external.synthesize, pcmSampleRate: previewPcmSampleRate, describeError });
+    t.after(() => { preview.stop(); external.dispose(); });
+    const messages = [];
+    let started;
+    const playing = new Promise(resolve => { started = resolve; });
+    await preview.start({ text: '你好', speaker: 'Kore', previewId: 'sample' }, config, (type, payload) => {
+        messages.push([type, payload]);
+        if (payload.state === 'playing') started();
+    });
+    await playing;
+    assert.equal(played, 1);
+    assert.equal(signal.aborted, false);
+    preview.stop();
+    await upstreamCancelled;
+    assert.equal(calls.mock.callCount(), 1);
+    assert.equal(cache.storeLocalCache.mock.callCount(), 0);
+    assert.deepEqual(messages, [['test-state', { previewId: 'sample', state: 'playing' }]]);
 });

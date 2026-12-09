@@ -1,9 +1,13 @@
 import { invalidAudio, isRiff, wavSamples } from './audio.js';
 import { CONNECTIONS, TTS_OPERATIONS } from '../../tts-relay-contract.js';
 import { RELAY_COPY, relayHostMessage, requestTtsRelay } from '../../tts-relay-client.js';
-import { catalogRequest, GEMINI_ERRORS, GEMINI_SERVICE, JSON_AUDIO, matchesContentType, modelsRequest, parseCatalog, parseModels, PCM_MIME, PCM_RATE, resolveApiBase, speechContentType, speechRequest } from './protocol.js';
+import { catalogRequest, checkSpeechContentType, GEMINI_ERRORS, GEMINI_SERVICE, matchesContentType, modelsRequest, parseCatalog, parseModels, PCM_MIME, PCM_RATE, resolveApiBase, SPEECH_APIS, speechRequest } from './protocol.js';
 
 export { PCM_RATE } from './protocol.js';
+const SPEECH_API_NAMES = Object.freeze({
+    [SPEECH_APIS.generateContent]: 'generateContent',
+    [SPEECH_APIS.interactions]: 'Interactions（流式）',
+});
 export const COPY = {
     configure: '请先保存 Gemini 连接设置。',
     chooseVoice: '请先在 Gemini 语音设置里选一个默认音色。',
@@ -16,19 +20,31 @@ export const COPY = {
     invalidModels: '当前服务返回的模型列表无法读取，可以手填模型 ID。',
     rejected: '当前 Gemini 地址拒绝了请求，请检查 API Key。',
     quota: 'Gemini 请求达到额度上限，请检查当前服务的额度。',
+    speechApiName: api => SPEECH_API_NAMES[api],
+    speechApiHint: Object.freeze({
+        [SPEECH_APIS.generateContent]: '收到这一段的完整音频后播放。',
+        [SPEECH_APIS.interactions]: '边收边播。中转需要支持 /interactions。',
+    }),
+    speechApiUnavailable: (api, status) =>
+        `当前服务不支持 ${SPEECH_API_NAMES[api]} 朗读接口，或所选模型不可用（${status}）。请在「连接设置」检查模型或朗读接口。`,
+    speechApiMismatch: api => `当前服务没有按 ${SPEECH_API_NAMES[api]} 接口返回语音。请在「连接设置」换一个朗读接口再试。`,
     failed: status => `Gemini 请求失败（${status}）。`,
 };
 
-async function send(operation, base, connection, apiKey, payload, signal) {
+// `api` is set only for speech requests and is already resolved to generateContent or interactions.
+async function send({ operation, base, connection, apiKey, payload, api, signal }) {
     const search = operation === TTS_OPERATIONS.search;
     const list = operation === TTS_OPERATIONS.models;
+    const speak = operation === TTS_OPERATIONS.speak;
     const viaServer = connection === CONNECTIONS.server;
     let response;
     try {
         if (viaServer) response = await requestTtsRelay(GEMINI_SERVICE, operation,
-            { baseUrl: base, apiKey, [list ? 'pageToken' : search ? 'filters' : 'speech']: payload }, signal);
+            { baseUrl: base, apiKey, [list ? 'pageToken' : search ? 'filters' : 'speech']: payload, ...(speak && { speechApi: api }) }, signal);
         else {
-            const { url, ...request } = (list ? modelsRequest : search ? catalogRequest : speechRequest)(base, apiKey, payload);
+            const { url, ...request } = list ? modelsRequest(base, apiKey, payload)
+                : search ? catalogRequest(base, apiKey, payload)
+                : speechRequest(base, apiKey, payload, api);
             response = await fetch(url, { ...request, credentials: 'omit', redirect: 'error', cache: 'no-store', signal });
         }
     } catch (cause) {
@@ -39,13 +55,16 @@ async function send(operation, base, connection, apiKey, payload, signal) {
         const { status } = response;
         const code = viaServer ? (await response.json().catch(() => null))?.code : GEMINI_ERRORS.upstream;
         if (!viaServer) await response.body?.cancel();
-        const upstream = status === 401 || status === 403 ? COPY.rejected : status === 429 ? COPY.quota : COPY.failed(status);
-        const missingCatalog = [404, 405, 501].includes(status);
-        const message = code === GEMINI_ERRORS.upstream ? (missingCatalog && list ? COPY.modelsUnavailable : missingCatalog && search ? COPY.unavailable : upstream) :
+        const missingEndpoint = [404, 405, 501].includes(status);
+        const upstream = status === 401 || status === 403 ? COPY.rejected : status === 429 ? COPY.quota :
+            !missingEndpoint ? COPY.failed(status) :
+            list ? COPY.modelsUnavailable : search ? COPY.unavailable : COPY.speechApiUnavailable(api, status);
+        const message = code === GEMINI_ERRORS.upstream ? upstream :
             code === GEMINI_ERRORS.network ? RELAY_COPY.network :
             code === GEMINI_ERRORS.invalidAddress ? COPY.invalidAddress :
             code === GEMINI_ERRORS.invalidCatalog ? COPY.unavailable :
             code === GEMINI_ERRORS.invalidModels ? COPY.invalidModels :
+            code === GEMINI_ERRORS.speechApiMismatch ? COPY.speechApiMismatch(api) :
             code === GEMINI_ERRORS.invalidAudio ? COPY.invalidAudio : relayHostMessage(status, code, COPY.failed(status));
         throw Object.assign(new Error(message), { status });
     }
@@ -59,7 +78,7 @@ export async function listSpeechModels(settings, signal) {
     const cursors = new Set();
     let next = '';
     do {
-        const response = await send(TTS_OPERATIONS.models, base, connection, apiKey, next, signal);
+        const response = await send({ operation: TTS_OPERATIONS.models, base, connection, apiKey, payload: next, signal });
         try {
             const data = await response.json();
             const page = connection === CONNECTIONS.server ? data : parseModels(data);
@@ -81,7 +100,7 @@ export async function searchVoices(settings, { query, language, gender, pageToke
     const { connection, apiKey = '' } = settings;
     const base = resolveApiBase(settings.baseUrl);
     const payload = { query, language: language || '', gender: gender || '', pageToken: pageToken || '' };
-    const response = await send(TTS_OPERATIONS.search, base, connection, apiKey, payload, signal);
+    const response = await send({ operation: TTS_OPERATIONS.search, base, connection, apiKey, payload, signal });
     try {
         const result = await response.json();
         return connection === CONNECTIONS.server ? result : parseCatalog(result);
@@ -141,15 +160,16 @@ async function readGeneratedAudio(response, signal) {
     return { chunks, byteLength, wav: chunks.length === 1 ? wav : undefined };
 }
 
-export async function requestSpeech({ base, apiKey, connection, speech }, { signal, onProgress }, onChunk) {
+export async function requestSpeech({ base, apiKey, connection, api, speech }, { signal, onProgress }, onChunk) {
     onProgress?.({ state: 'generating' });
-    const response = await send(TTS_OPERATIONS.speak, base, connection, apiKey, speech, signal);
-    const contentType = speechContentType(base);
-    if (!response.body || !matchesContentType(response.headers.get('content-type'), contentType)) {
+    const response = await send({ operation: TTS_OPERATIONS.speak, base, connection, apiKey, payload: speech, api, signal });
+    const received = response.body ? checkSpeechContentType(response.headers.get('content-type'), api) : 'invalid';
+    if (received !== 'ok') {
         await response.body?.cancel();
+        if (received === 'mismatch') throw new Error(COPY.speechApiMismatch(api));
         throw invalidAudio();
     }
-    if (contentType === JSON_AUDIO) {
+    if (api === SPEECH_APIS.generateContent) {
         const audio = await readGeneratedAudio(response, signal);
         for (const bytes of audio.chunks) onChunk?.(bytes);
         onProgress?.({ state: 'receiving', receivedBytes: audio.byteLength });

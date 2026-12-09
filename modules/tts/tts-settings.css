@@ -58,6 +58,8 @@ input::placeholder { color: var(--muted); }
 .connection-with-address { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 .connection-with-address .address { grid-column: span 2; }
 .connection-with-address .model { min-width: 0; }
+.connection-with-address .speech-api { grid-column: span 2; min-width: 0; }
+.connection-with-address .connection-hint { grid-column: 1 / -1; margin: -.25rem 0 0; color: var(--muted); font-size: .84rem; }
 .model-picker { grid-column: span 2; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .6rem; }
 .model-picker label, .model-picker select, .model-picker [role="status"] { grid-column: 1 / -1; }
 .model-picker [role="status"] { font-size: .86rem; }
@@ -124,6 +126,7 @@ dialog label { display: grid; gap: .35rem; margin-bottom: .75rem; }
     .connection { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
     .key { grid-column: span 2; }
     .connection-with-address .address { grid-column: 1 / -1; }
+    .connection-with-address .speech-api { grid-column: 1 / -1; }
     .model-picker { grid-column: 1 / -1; }
     .voice-row { grid-template-columns: 1fr; gap: .25rem; }
     .voice-row:has([data-action="favorite"]) { grid-template-columns: minmax(0, 1fr) auto; }

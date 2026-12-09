@@ -1,8 +1,8 @@
 import { COPY as SERVICE, listSpeechModels, searchVoices } from './api.js';
-import { recommendedVoices } from './catalog.js';
-import { isConfigured, MODELS, OFFICIAL_URL, resolveApiBase } from './config.js';
+import { GENDERS, recommendedVoices } from './catalog.js';
+import { isConfigured, MODELS, OFFICIAL_URL, resolveApiBase, SPEECH_APIS } from './config.js';
 import { CONNECTIONS } from '../../tts-relay-contract.js';
-import { isOfficial } from './protocol.js';
+import { isOfficial, resolveSpeechApi } from './protocol.js';
 import { mountApiAddress } from '../../settings/api-address.js';
 import markup from './settings-content.html?raw';
 
@@ -21,7 +21,16 @@ const COPY = {
     noModels: '服务返回了空列表，可以手填模型 ID。',
     pullTimeout: '拉取模型超时，可以重试或手填模型 ID。',
     modelKeyRequired: '请先填写 Gemini API Key。',
+    defaultSpeechApi: '默认',
+    defaultSpeechApiHint: api => `当前地址默认使用 ${SERVICE.speechApiName(api)}：${SERVICE.speechApiHint[api]}`,
+    defaultSpeechApiRule: 'Google 官方地址默认使用 Interactions（流式），自定义地址默认使用 generateContent。',
 };
+
+function speechApiHint(address, choice) {
+    if (choice !== SPEECH_APIS.auto) return SERVICE.speechApiHint[choice];
+    try { return COPY.defaultSpeechApiHint(resolveSpeechApi(resolveApiBase(address), choice)); }
+    catch { return COPY.defaultSpeechApiRule; }
+}
 export function mount({ showView, report, preview, pending, save }) {
     let settings;
     let directory;
@@ -35,7 +44,7 @@ export function mount({ showView, report, preview, pending, save }) {
     }
 
     const draft = () => ({
-        baseUrl: $('address').value.trim(), connection: $('delivery').value, apiKey: $('key').value.trim(), model: $('model').value.trim(),
+        baseUrl: $('address').value.trim(), connection: $('delivery').value, speechApi: $('speech-api').value, apiKey: $('key').value.trim(), model: $('model').value.trim(),
     });
     const connectionChanged = () => settings && Object.entries(draft()).some(([key, value]) => value !== settings[key]);
 
@@ -101,9 +110,10 @@ export function mount({ showView, report, preview, pending, save }) {
             const name = document.createElement('strong');
             name.textContent = voice.name;
             identity.append(name);
-            if (voice.tags?.length) {
+            const tags = [GENDERS[voice.gender], ...voice.tags ?? []].filter(Boolean);
+            if (tags.length) {
                 const details = document.createElement('small');
-                details.textContent = voice.tags.join(' · ');
+                details.textContent = tags.join(' · ');
                 identity.append(details);
             }
             const actions = document.createElement('div');
@@ -146,7 +156,7 @@ export function mount({ showView, report, preview, pending, save }) {
     }
 
     function renderLibrary() {
-        const voices = online?.voices ?? recommendedVoices($('query').value);
+        const voices = online?.voices ?? recommendedVoices($('query').value, $('gender').value);
         status('search-status', directory ? COPY.searching : searchError || (voices.length ?
             (online ? COPY.online(voices.length) : COPY.recommended) : COPY.empty), Boolean(searchError && !directory));
         $('featured').hidden = !online && !directory && !searchError;
@@ -159,10 +169,12 @@ export function mount({ showView, report, preview, pending, save }) {
         if (syncConnection) {
             $('address').value = settings.baseUrl;
             $('delivery').value = settings.connection;
+            $('speech-api').value = settings.speechApi;
             $('model').value = settings.model;
             $('key').value = settings.apiKey;
         }
-        for (const id of ['address', 'delivery', 'key', 'model', 'reset-address']) $(id).disabled = !settings || pending() === 'connection';
+        for (const id of ['address', 'delivery', 'speech-api', 'key', 'model', 'reset-address']) $(id).disabled = !settings || pending() === 'connection';
+        $('speech-api-hint').textContent = speechApiHint($('address').value, $('speech-api').value);
         $('pull-models').disabled = $('address').disabled || Boolean(modelRequest);
         $('pulled-models').disabled = $('model').disabled;
         const model = $('model').value.trim();
@@ -231,6 +243,9 @@ export function mount({ showView, report, preview, pending, save }) {
     }
 
     $('delivery').append(new Option('浏览器直连', CONNECTIONS.direct), new Option('由酒馆发送', CONNECTIONS.server));
+    $('gender').append(...Object.entries(GENDERS).map(([value, label]) => new Option(label, value)));
+    $('speech-api').append(new Option(COPY.defaultSpeechApi, SPEECH_APIS.auto),
+        ...[SPEECH_APIS.generateContent, SPEECH_APIS.interactions].map(api => new Option(SERVICE.speechApiName(api), api)));
     for (const model of MODELS) $('models').append(new Option(model, model));
     window.addEventListener('pagehide', () => {
         directory?.abort();
@@ -241,6 +256,7 @@ export function mount({ showView, report, preview, pending, save }) {
         clearModels();
         renderControls();
     });
+    $('speech-api').addEventListener('change', () => renderControls());
     $('key').addEventListener('input', () => { clearModels(); renderControls(); });
     $('model').addEventListener('input', () => renderControls());
     $('pull-models').addEventListener('click', () => {
@@ -273,6 +289,7 @@ export function mount({ showView, report, preview, pending, save }) {
     $('query').addEventListener('input', () => { if (!online) renderLibrary(); });
     for (const id of ['language', 'gender']) $(id).addEventListener('change', () => {
         if (online || directory) searchOnline().catch(error => console.error('[Gemini TTS]', error));
+        else renderLibrary();
     });
     $('featured').addEventListener('click', resetDirectory);
     $('more').addEventListener('click', () => {

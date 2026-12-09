@@ -1,6 +1,6 @@
 import { CONNECTIONS } from '../../tts-relay-contract.js';
-import { OFFICIAL_URL, isOfficial, resolveApiBase } from './protocol.js';
-export { OFFICIAL_URL, resolveApiBase };
+import { isOfficial, OFFICIAL_URL, resolveApiBase, SPEECH_APIS } from './protocol.js';
+export { OFFICIAL_URL, resolveApiBase, SPEECH_APIS };
 
 export const SETTINGS_KEY = 'gemini';
 export const MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
@@ -8,7 +8,7 @@ export const DEFAULT_MODEL = MODELS[0];
 
 export function normalizeSettings(settings) {
     let changed = false;
-    for (const [key, value] of Object.entries({ baseUrl: '', connection: CONNECTIONS.direct, apiKey: '', model: DEFAULT_MODEL, favorites: [], defaultVoice: '', speed: 1 })) {
+    for (const [key, value] of Object.entries({ baseUrl: '', connection: CONNECTIONS.direct, speechApi: SPEECH_APIS.auto, apiKey: '', model: DEFAULT_MODEL, favorites: [], defaultVoice: '', speed: 1 })) {
         if (settings[key] !== undefined) continue;
         settings[key] = value;
         changed = true;

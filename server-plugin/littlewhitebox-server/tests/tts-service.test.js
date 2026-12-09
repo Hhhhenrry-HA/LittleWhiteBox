@@ -197,18 +197,67 @@ test('Gemini relay uses the public gateway studio endpoint and stops forwarding 
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.write(frame);
     }, 'gemini');
-    assert.equal((await host.post('speak', { ...config, baseUrl: 'http://127.0.0.1', speech })).status, 400);
-    assert.equal((await host.post('speak', { ...config, speech: { ...speech, tools: [] } })).status, 400);
+    assert.equal((await host.post('speak', { ...config, baseUrl: 'http://127.0.0.1', speech, speechApi: 'generateContent' })).status, 400);
+    assert.equal((await host.post('speak', { ...config, speech: { ...speech, tools: [] }, speechApi: 'generateContent' })).status, 400);
     assert.equal(host.requests.length, 0);
     const voices = await host.post('search', { ...config, filters });
-    assert.deepEqual(await voices.json(), { voices: [{ value: 'Kore', name: 'Voice', tags: ['en-US'] }], next: 'another' });
+    assert.deepEqual(await voices.json(), { voices: [{ value: 'Kore', name: 'Voice', gender: '', tags: ['en-US'] }], next: 'another' });
     const controller = new AbortController();
-    const result = await host.post('speak', { ...config, speech }, { signal: controller.signal });
+    const result = await host.post('speak', { ...config, speech, speechApi: 'generateContent' }, { signal: controller.signal });
     assert.equal(result.headers.get('Content-Type'), 'application/json');
     assert.match(result.headers.get('Cache-Control'), /no-transform/);
     const reader = result.body.getReader();
     assert.equal(new TextDecoder().decode((await reader.read()).value), frame);
     controller.abort();
     assert.equal(await closed, false);
+    assert.equal(host.requests.length, 2);
+});
+
+// A relay that supports /interactions must stream through the host; a relay that answers in the other
+// protocol must be reported as such after exactly one upstream request (no silent second, billed attempt).
+test('Gemini relay sends the chosen speech API once and reports a protocol mismatch without fallback', { timeout: 5000 }, async t => {
+    const speech = { text: '你好', style: '低声', model: 'custom-model', voice: 'Kore' };
+    const config = { baseUrl: baseUrl.replace('https:', 'http:'), apiKey: 'gemini-fixture-key' };
+    const sseFrame = 'data: {"event_type":"step.delta"}\n\n';
+    let answerWithJson = false;
+    let closeUpstream;
+    const closed = new Promise(resolve => { closeUpstream = resolve; });
+    const host = await fixture(t, async (req, res) => {
+        const url = new URL(req.url, baseUrl);
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        assert.equal(url.pathname, '/fixture/v1beta/interactions');
+        assert.equal(req.headers.authorization, 'Bearer ' + config.apiKey);
+        assert.equal(req.headers.accept, 'text/event-stream');
+        assert.equal(JSON.parse(Buffer.concat(chunks)).stream, true);
+        if (answerWithJson) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end('{"candidates":[]}');
+        }
+        res.on('close', () => closeUpstream(res.writableEnded));
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+        res.write(sseFrame);
+    }, 'gemini');
+
+    for (const speechApi of [undefined, 'auto', 'invalid']) {
+        assert.equal((await host.post('speak', { ...config, speech, speechApi })).status, 400);
+    }
+    assert.equal((await host.post('models', { ...config, pageToken: '', speechApi: 'interactions' })).status, 400);
+    assert.equal(host.requests.length, 0);
+
+    const controller = new AbortController();
+    const streamed = await host.post('speak', { ...config, speech, speechApi: 'interactions' }, { signal: controller.signal });
+    assert.equal(streamed.status, 200);
+    assert.equal(streamed.headers.get('Content-Type'), 'text/event-stream');
+    assert.match(streamed.headers.get('Cache-Control'), /no-transform/);
+    const reader = streamed.body.getReader();
+    assert.equal(new TextDecoder().decode((await reader.read()).value), sseFrame);
+    controller.abort();
+    assert.equal(await closed, false);
+
+    answerWithJson = true;
+    const mismatch = await host.post('speak', { ...config, speech, speechApi: 'interactions' });
+    assert.equal(mismatch.status, 502);
+    assert.deepEqual(await mismatch.json(), { code: 'gemini_speech_api_mismatch' });
     assert.equal(host.requests.length, 2);
 });

@@ -8,6 +8,10 @@
             <label class="key">API Key
                 <input id="key" type="password" autocomplete="off" spellcheck="false" disabled>
             </label>
+            <label class="speech-api">朗读接口
+                <select id="speech-api" aria-describedby="speech-api-hint" disabled></select>
+            </label>
+            <p id="speech-api-hint" class="connection-hint"></p>
             <div class="model-picker">
                 <label for="model">合成模型</label>
                 <input id="model" list="models" required spellcheck="false" autocomplete="off" placeholder="填写模型 ID" disabled>
@@ -18,6 +22,19 @@
             </div>
             <button id="save-connection" type="submit" disabled>保存连接</button>
         </form>
+</template>
+
+<template id="guide-setup">
+    <h3>第一次使用</h3>
+    <ol>
+        <li>在「连接设置」填 API Key，点「保存连接」。Google 官方的 Key 在 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> 获取；用第三方中转时，填中转的地址和 Key。</li>
+        <li>在「音色库」试听，把喜欢的音色收藏起来。</li>
+        <li>在「我的音色」设一个默认音色，供未指定音色的段落使用。</li>
+    </ol>
+</template>
+
+<template id="guide-directives">
+    <p>Gemini 会把情绪和语气提示当作朗读要求，可以直接写一句话，例如 <code>emotion=压低声音，带点委屈</code>。</p>
 </template>
 
 <template id="library">
@@ -34,11 +51,8 @@
                         <option value="en-GB">英式英语</option>
                         <option value="ja-JP">日语</option>
                     </select>
-                    <select id="gender" aria-label="在线音色性别">
+                    <select id="gender" aria-label="音色性别">
                         <option value="">不限性别</option>
-                        <option value="female">女声</option>
-                        <option value="male">男声</option>
-                        <option value="neutral">中性声</option>
                     </select>
                 </div>
             </form>

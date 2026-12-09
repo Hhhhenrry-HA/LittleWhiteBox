@@ -38,3 +38,9 @@
 .tts-common-settings [role="status"] { overflow-wrap: anywhere; }
 .tts-common-guide { margin-bottom: 1rem; }
 .tts-common-guide code { white-space: normal; overflow-wrap: anywhere; }
+.tts-common-guide ol { margin: .3rem 0 .65rem; padding-left: 1.4rem; color: var(--text-secondary, var(--muted)); }
+.tts-common-guide li + li { margin-top: .3rem; }
+.tts-common-guide a { color: var(--accent); }
+.tts-common-guide details { margin-top: 1.2rem; border-top: 1px solid var(--border, var(--rule, currentColor)); padding-top: .8rem; }
+.tts-common-guide summary { cursor: pointer; font-weight: 600; }
+.tts-common-guide details[open] summary { margin-bottom: .5rem; }

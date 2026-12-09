@@ -1,5 +1,6 @@
 import { COPY, PCM_RATE } from './api.js';
-import { isConfigured, resolveSpeaker, SETTINGS_KEY } from './config.js';
+import { isConfigured, resolveApiBase, resolveSpeaker, SETTINGS_KEY } from './config.js';
+import { resolveSpeechApi, SPEECH_APIS } from './protocol.js';
 import { describeError, synthesize } from './synthesis.js';
 import { replaceMessageVoiceMarkers } from '../../tts-message-markup.js';
 
@@ -9,6 +10,12 @@ export { buildCacheKey, describeError, normalizeEmotion, synthesize } from './sy
 export const settingsKey = SETTINGS_KEY;
 export const voicePatch = defaultVoice => ({ [settingsKey]: { defaultVoice } });
 export const speedPatch = speed => ({ [settingsKey]: { speed } });
+
+export function previewPcmSampleRate(config) {
+    const settings = config[settingsKey];
+    if (isConfigured(settings) &&
+        resolveSpeechApi(resolveApiBase(settings.baseUrl), settings.speechApi) === SPEECH_APIS.interactions) return PCM_RATE;
+}
 
 export function prepareSegments(segments, config) {
     if (!isConfigured(config[settingsKey])) return { playable: [], missing: [COPY.configure] };

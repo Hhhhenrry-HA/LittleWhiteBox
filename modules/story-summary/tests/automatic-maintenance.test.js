@@ -81,6 +81,7 @@ test('a continuation on the same floor schedules once; duplicate completion and 
     const tracker = createMessageSourceTracker(); tracker.reset(f.context);
     const complete = entry(['notifyStorySummaryAfterAi'], {
         getContext: () => f.context, messageSources: tracker, MODULE_ID: 'summary',
+        runContentChangeSync() {}, synchronizeCurrentSources() {},
         isStorySummaryEnabledForCurrentChat: () => true, getVectorConfig: () => ({ enabled: true }),
         rememberVectorMaintenance() {}, notifyAfterAiHint() {}, AUTO_L0_BACKFILL_DELAY_MS: 5000,
         scheduleAutoL0Backfill: (...args) => f.scheduler.schedule(...args),

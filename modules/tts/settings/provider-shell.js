@@ -49,6 +49,7 @@ const session = createSettingsSession((config, patch) => {
 });
 const showCommonSettings = mountCommonTtsSettings({
     reading: root('reading'), cache: root('cache'), guide: root('guide'),
+    guidePart: name => markup.getElementById(`guide-${name}`)?.content.cloneNode(true),
     save: session.save, readSpeed: config => backend.playbackPreferences(config).speed, speedPatch: backend.speedPatch,
 });
 

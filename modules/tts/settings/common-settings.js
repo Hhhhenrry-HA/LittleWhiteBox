@@ -15,12 +15,18 @@ const readingChecks = ['autoSpeak', 'showFloorButton', 'showFloatingButton', 're
 const ruleFields = ['skipRanges', 'readRanges'];
 const cacheFields = ['days', 'maxEntries', 'maxMB'];
 
-export function mountCommonTtsSettings({ reading, cache, guide, save, readSpeed, speedPatch }) {
+/** `guidePart(name)` returns a backend's own guide fragment for a `data-guide-slot`, or nothing. */
+export function mountCommonTtsSettings({ reading, cache, guide, guidePart = () => null, save, readSpeed, speedPatch }) {
     const templates = new DOMParser().parseFromString(markup, 'text/html');
     const clone = name => templates.getElementById(name).content.cloneNode(true);
     for (const [name, root] of Object.entries({ reading, cache, guide })) {
         root.classList.add('tts-common-settings');
-        root.prepend(clone(name));
+        root.append(clone(name));
+    }
+    for (const slot of guide.querySelectorAll('[data-guide-slot]')) {
+        const part = guidePart(slot.dataset.guideSlot);
+        if (part) slot.replaceWith(part);
+        else slot.remove();
     }
 
     const readForm = reading.querySelector('form');

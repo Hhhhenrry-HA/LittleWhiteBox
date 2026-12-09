@@ -1,6 +1,6 @@
 import { TTS_OPERATIONS } from '../../tts-relay-contract.js';
 import { errorResult, onlyKeys, readTtsCatalog, requestPublicTts, streamTtsResult } from '../../tts-relay-server.js';
-import { catalogRequest, GEMINI_ERRORS, matchesContentType, modelsRequest, parseCatalog, parseModels, resolveApiBase, speechContentType, speechRequest } from './protocol.js';
+import { catalogRequest, checkSpeechContentType, GEMINI_ERRORS, modelsRequest, parseCatalog, parseModels, resolveApiBase, SPEECH_APIS, SPEECH_CONTENT_TYPES, speechRequest } from './protocol.js';
 
 function validFilters(filters) {
     const keys = ['query', 'language', 'gender', 'pageToken'];
@@ -16,17 +16,21 @@ function validSpeech(speech) {
 export async function runGeminiService(operation, input, { signal }) {
     const search = operation === TTS_OPERATIONS.search;
     const list = operation === TTS_OPERATIONS.models;
-    if (!search && !list && operation !== TTS_OPERATIONS.speak) return errorResult(404, 'service_operation_unavailable');
-    if (!onlyKeys(input, ['baseUrl', 'apiKey', list ? 'pageToken' : search ? 'filters' : 'speech']) ||
+    const speak = operation === TTS_OPERATIONS.speak;
+    if (!search && !list && !speak) return errorResult(404, 'service_operation_unavailable');
+    const allowed = ['baseUrl', 'apiKey', list ? 'pageToken' : search ? 'filters' : 'speech', ...(speak ? ['speechApi'] : [])];
+    // Clients send a resolved protocol; the relay never picks one on their behalf.
+    if (!onlyKeys(input, allowed) ||
         typeof input.baseUrl !== 'string' || typeof input.apiKey !== 'string' || !/^[\x21-\x7e]*$/.test(input.apiKey) ||
+        (speak && ![SPEECH_APIS.generateContent, SPEECH_APIS.interactions].includes(input.speechApi)) ||
         !(list ? typeof input.pageToken === 'string' : search ? validFilters(input.filters) : validSpeech(input.speech))) {
         return errorResult(400, GEMINI_ERRORS.invalidRequest);
     }
     let base;
     try { base = resolveApiBase(input.baseUrl); }
     catch { return errorResult(400, GEMINI_ERRORS.invalidAddress); }
-    const { apiKey, filters, pageToken, speech } = input;
-    const request = list ? modelsRequest(base, apiKey, pageToken) : search ? catalogRequest(base, apiKey, filters) : speechRequest(base, apiKey, speech);
+    const { apiKey, filters, pageToken, speech, speechApi } = input;
+    const request = list ? modelsRequest(base, apiKey, pageToken) : search ? catalogRequest(base, apiKey, filters) : speechRequest(base, apiKey, speech, speechApi);
     const invalidPayload = list ? GEMINI_ERRORS.invalidModels : search ? GEMINI_ERRORS.invalidCatalog : GEMINI_ERRORS.invalidAudio;
     let upstream;
     try {
@@ -45,10 +49,10 @@ export async function runGeminiService(operation, input, { signal }) {
             return errorResult(502, invalidPayload);
         }
     }
-    const type = speechContentType(base);
-    if (!matchesContentType(upstream.headers['content-type'], type)) {
+    const received = checkSpeechContentType(upstream.headers['content-type'], speechApi);
+    if (received !== 'ok') {
         upstream.destroy();
-        return errorResult(502, invalidPayload);
+        return errorResult(502, received === 'mismatch' ? GEMINI_ERRORS.speechApiMismatch : invalidPayload);
     }
-    return streamTtsResult(upstream, type);
+    return streamTtsResult(upstream, SPEECH_CONTENT_TYPES[speechApi]);
 }

@@ -1066,6 +1066,7 @@ export async function selectRecallRuntimeL1Evidence(chatId, parents, options = {
             queryVector: options.queryVector,
             lexicalScores: options.lexicalScores,
             temporalCarrier: options.temporalCarrier,
+            blockedChunkIds: options.blockedChunkIds,
         },
     }, { timeoutMs: WORKER_TIMEOUT_MS, signal: options.signal || null });
     return response.selection;
