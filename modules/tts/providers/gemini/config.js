@@ -1,5 +1,5 @@
 import { CONNECTIONS } from '../../tts-relay-contract.js';
-import { OFFICIAL_URL, resolveApiBase } from './protocol.js';
+import { OFFICIAL_URL, isOfficial, resolveApiBase } from './protocol.js';
 export { OFFICIAL_URL, resolveApiBase };
 
 export const SETTINGS_KEY = 'gemini';
@@ -32,8 +32,8 @@ export function readTtsVoices(config) {
 export function isConfigured(settings) {
     if (!settings?.model) return false;
     try {
-        const base = resolveApiBase(settings.baseUrl, settings.connection === CONNECTIONS.server);
-        return Boolean(settings.apiKey || new URL(base).origin !== OFFICIAL_URL);
+        const base = resolveApiBase(settings.baseUrl);
+        return Boolean(settings.apiKey || !isOfficial(base));
     } catch { return false; }
 }
 

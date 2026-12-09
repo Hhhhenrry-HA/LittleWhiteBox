@@ -61,6 +61,7 @@ import { multimodalProviders } from './modules/draw/providers/multimodal/runtime
 import { createDrawPublicApi } from './modules/draw/shared/public-api.js';
 import { capturePublicGallery } from './modules/draw/shared/public-gallery.js';
 import { setupDrawGenerateInterceptor } from "./modules/draw/shared/draw-common.js";
+import { initSelectionImage, cleanupSelectionImage } from "./modules/draw/shared/selection-image.js";
 import { startGroupPresetWatcher, stopGroupPresetWatcher } from "./modules/draw/shared/character-group-presets-runtime.js";
 import { startImageJobRecovery, stopImageJobRecovery } from "./modules/draw/shared/image-job-recovery-runtime.js";
 import {
@@ -243,6 +244,7 @@ function migrateDrawProviderSettings(targetSettings) {
 }
 
 async function cleanupDrawProvider(provider = settings.drawProvider) {
+    cleanupSelectionImage();
     if (!isXiaobaixEnabled || normalizeDrawProvider(settings.drawProvider) === 'disabled') publicDrawApi.cancelAll();
     clearSharedImageRequestsRuntime();
     // 分组预设的聊天监听是三个画图 provider 共享的，只在这里统一停；切换 provider 时 init 会重新启动。
@@ -276,6 +278,7 @@ async function initActiveDrawProvider() {
     } finally {
         // 分组预设不依赖画图设置页能否初始化；切换完成后只为当前后端监听。
         if (isXiaobaixEnabled && provider === settings.drawProvider && provider !== 'disabled') {
+            if (getSelectionImageGenerator()) initSelectionImage();
             try { startGroupPresetWatcher(); } catch (e) { console.error('[LittleWhiteBox] 启动分组预设监听失败:', e); }
         }
     }
@@ -304,6 +307,11 @@ function getDrawProviderFacade(provider) {
         if (facade.isEnabled()) return facade;
     }
     return null;
+}
+
+function getSelectionImageGenerator() {
+    if (!isXiaobaixEnabled) return undefined;
+    return getDrawProviderFacade(normalizeDrawProvider(settings.drawProvider))?.generateSelectionImages;
 }
 
 function installDrawFacade() {
@@ -535,11 +543,11 @@ function installDrawFacade() {
             if (!isXiaobaixEnabled || provider === 'disabled') {
                 throw new Error('未启用画图后端');
             }
-            const facade = getDrawProviderFacade(provider);
-            if (typeof facade?.generateSelectionImages !== 'function') {
+            const generate = getSelectionImageGenerator();
+            if (!generate) {
                 throw new Error('当前画图后端暂不支持选段生图');
             }
-            return facade.generateSelectionImages(input || {});
+            return generate(input || {});
         },
     };
     observeBackgroundTask(clearExpiredGeneratedImageCacheRuntime(), { source: import.meta.url, operation: "installDrawFacade" });

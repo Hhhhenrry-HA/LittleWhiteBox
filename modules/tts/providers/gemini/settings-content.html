@@ -1,11 +1,7 @@
 <template id="connection">
         <h2>连接设置</h2>
         <form id="connection" class="connection connection-with-address">
-            <div class="address address-with-reset">
-                <label for="address">API 地址</label>
-                <button id="reset-address" class="plain" type="button" disabled>恢复官方地址</button>
-                <input id="address" type="url" spellcheck="false" autocomplete="off" disabled>
-            </div>
+            <div data-api-address></div>
             <label>请求方式
                 <select id="delivery" disabled></select>
             </label>

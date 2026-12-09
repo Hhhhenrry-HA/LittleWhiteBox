@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import { setImmediate as tick } from 'node:timers/promises';
 import test from 'node:test';
 import 'fake-indexeddb/auto';
 import { getTtsProvider, migrateTtsSelection } from '../providers/registry.js';
 import { readTtsConfig, mergeTtsConfig, settingsView } from '../tts-config.js';
 import { createDirectorySearch } from '../providers/fish/catalog.js';
 import { searchVoices } from '../providers/fish/api.js';
+import { splitFishText } from '../providers/fish/message-segments.js';
 import { favoritePatch, removeFavoritePatch } from '../providers/fish/config.js';
 import { getCacheEntry, setCacheEntry, updateCacheEntry } from '../tts-cache.js';
 
@@ -163,7 +165,7 @@ test('Fish sends a custom model to its third-party service but blocks unknown ID
     assert.equal(fetch.mock.calls[0].arguments[1].headers.model, model);
 });
 
-function prepareFloor(t, segments, { supported = true, cache = makeCache() } = {}) {
+async function prepareFloor(t, segments, { supported = true, cache = makeCache() } = {}) {
     const original = globalThis.MediaSource;
     globalThis.MediaSource = { isTypeSupported: format => supported && format === 'audio/mpeg' };
     t.after(() => {
@@ -175,18 +177,17 @@ function prepareFloor(t, segments, { supported = true, cache = makeCache() } = {
     const cfg = config();
     const { playable } = fish.prepareSegments(segments, cfg);
     const states = [];
-    fish.enqueueMessage({
+    await fish.enqueueMessage({
         segments: playable, messageId: 1, batchId: 1, config: cfg, cache, signal: controller.signal,
         player, updateState: state => states.push(state), updateQueueState: () => {},
     });
     return { player, controller, states };
 }
 
-// The full reply uses one request, and the first bytes must reach playback before EOF.
-// Only a finished download may be reused; the old cache key must still match (delay / duplicate billing).
-test('Fish streams a long floor before EOF then reuses the complete audio', async t => {
+// Short messages must start before EOF and reuse their recording (delay / duplicate billing).
+test('Fish streams a short floor before EOF then reuses the complete audio', async t => {
     mockDecoder(t);
-    const text = '长'.repeat(3000);
+    const text = '第一句。';
     const cache = makeCache();
     const calls = [];
     let server;
@@ -196,7 +197,7 @@ test('Fish streams a long floor before EOF then reuses the complete audio', asyn
             headers: { 'Content-Type': 'audio/mpeg' },
         });
     });
-    const { player } = prepareFloor(t, [{ text }], { cache });
+    const { player } = await prepareFloor(t, [{ text }], { cache });
     const first = player.queue.shift().streamFactory();
     assert.equal(fetch.mock.callCount(), 0);
     let received;
@@ -276,11 +277,11 @@ test('Fish validates old recordings once and removes only the damaged hit', asyn
 // Stopping an in-flight read must discard late bytes and must not write an incomplete cache entry.
 test('Fish stops a cancelled floor stream without writing or playing late audio', async t => {
     const cache = makeCache();
-    let server;
+    const servers = [];
     const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
-        start(controller) { server = controller; controller.enqueue(Buffer.from('first')); },
+        start(controller) { servers.push(controller); controller.enqueue(Buffer.from('first')); },
     }), { headers: { 'Content-Type': 'audio/mpeg' } }));
-    const { player, controller } = prepareFloor(t, [
+    const { player, controller } = await prepareFloor(t, [
         { text: '第一段。[voice:轻声:气泡文字。]' }, { text: '第二段', speaker: defaultSpeaker.name },
     ], { cache });
     assert.equal(player.queue[0].text, '第一段。气泡文字。');
@@ -291,12 +292,12 @@ test('Fish stops a cancelled floor stream without writing or playing late audio'
     const pending = first.start(chunk => { played.push(...chunk); received(); }, () => assert.fail('A stopped stream ended as success'));
     await receipt;
     controller.abort();
-    server.enqueue(Buffer.from('late'));
-    server.close();
+    for (const server of servers) { server.enqueue(Buffer.from('late')); server.close(); }
     await assert.rejects(pending, { name: 'AbortError' });
     await player.queue.shift().streamFactory().start(() => assert.fail('Cancelled audio played'), () => assert.fail('Cancelled audio ended'));
     assert.equal(Buffer.from(played).toString(), 'first');
-    assert.equal(fetch.mock.callCount(), 1);
+    assert.ok(fetch.mock.calls.every(({ arguments: [, init] }) => init.signal.aborted));
+    assert.equal(fetch.mock.callCount(), 2);
     assert.equal(cache.entries.size, 0);
 });
 
@@ -306,7 +307,7 @@ test('Fish aborts the remainder of a failed batch without retry or partial cache
     const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
         start(controller) { controller.error(new Error('connection lost')); },
     }), { headers: { 'Content-Type': 'audio/mpeg' } }));
-    const { player, states } = prepareFloor(t, [{ text: '一' }, { text: '二' }], { cache });
+    const { player, states } = await prepareFloor(t, Array.from('一二三四五六七八', text => ({ text })), { cache });
     const first = player.queue.shift().streamFactory();
     const otherFloor = { messageId: 2, batchId: 2 };
     player.queue.push(otherFloor);
@@ -317,14 +318,130 @@ test('Fish aborts the remainder of a failed batch without retry or partial cache
     assert.deepEqual(player.queue, [otherFloor]);
     assert.equal(states.at(-1).status, 'error');
     assert.equal(cache.entries.size, 0);
-    assert.equal(fetch.mock.callCount(), 1);
+    assert.equal(fetch.mock.callCount(), 5);
 });
 
 // An unsupported browser does not buy audio it cannot play.
-test('Fish never submits a floor request when MP3 stream playback is unsupported', t => {
+test('Fish never submits a floor request when MP3 stream playback is unsupported', async t => {
     const fetch = t.mock.method(globalThis, 'fetch');
-    const { player, states } = prepareFloor(t, [{ text: '我想朗读' }], { supported: false });
+    const { player, states } = await prepareFloor(t, [{ text: '我想朗读' }], { supported: false });
     assert.equal(states.at(-1).status, 'error');
     assert.equal(player.queue.length, 0);
     assert.equal(fetch.mock.callCount(), 0);
+});
+
+// A split must preserve the speaker's exact words (lost punctuation, broken emoji or wrong voice).
+test('Fish splits at complete sentences, then clauses and graphemes, without changing the source', () => {
+    const opening = '“' + '甲'.repeat(83) + '，温度为3.14？！”';
+    const rest = '乙'.repeat(150) + '。';
+    const text = opening + rest + '👩🏽‍💻'.repeat(100) + '。\n\n再见。';
+    const parts = splitFishText(text, true);
+    assert.equal(parts[0], opening);
+    assert.equal(parts.join(''), text);
+    assert.equal(parts.join('|').split('👩🏽‍💻').join('').includes('💻'), false);
+    const clause = '甲'.repeat(88) + '，';
+    assert.equal(splitFishText(clause + '乙'.repeat(500), true)[0], clause);
+    assert.deepEqual(splitFishText('短句。第二句！', true), ['短句。第二句！']);
+});
+
+// A slow opening must stream immediately. Out-of-order prefetch may not overtake it;
+// finished downloads alone must not advance the five-slot window or spend more money.
+test('Fish plays only in source order, rolls forward on playback, and reuses validated parts', async t => {
+    mockDecoder(t);
+    const cache = makeCache();
+    const rows = [];
+    t.mock.method(globalThis, 'fetch', async (_url, init) => {
+        const body = JSON.parse(init.body);
+        return new Response(new ReadableStream({ start(server) { rows.push({ ...body, server }); } }),
+            { headers: { 'Content-Type': 'audio/mpeg' } });
+    });
+    const segments = [{ text: Array.from('壹贰叁肆伍陆柒捌', ch => ch.repeat(200) + '。').join(''),
+        emotion: '轻声', context: '夜里', speaker: defaultSpeaker.name }, { text: '换人。', speaker: 'different' }];
+    const { player } = await prepareFloor(t, segments, { cache });
+    const texts = player.queue.map(item => item.text);
+    assert.equal(texts.join(''), segments.map(s => s.text).join(''));
+    const heard = [];
+    const play = stream => stream.start(bytes => heard.push(Buffer.from(bytes)), () => {});
+    const first = play(player.queue.shift().streamFactory());
+    await tick();
+    assert.equal(rows.length, 5);
+    for (let i = 4; i >= 1; i--) { rows[i].server.enqueue(mp3(String(i))); rows[i].server.close(); }
+    rows[0].server.enqueue(mp3('0'));
+    await tick();
+    assert.deepEqual(heard, [mp3('0')]);
+    assert.equal(rows.length, 5);
+    rows[0].server.close();
+    await first;
+    for (let i = 1; player.queue.length; i++) {
+        const playing = play(player.queue.shift().streamFactory());
+        await tick();
+        assert.equal(rows.length, Math.min(i + 5, texts.length));
+        if (i + 4 < texts.length) { rows[i + 4].server.enqueue(mp3(String(i + 4))); rows[i + 4].server.close(); }
+        await playing;
+    }
+    assert.deepEqual(heard, texts.map((_, i) => mp3(String(i))));
+    assert.deepEqual(rows.slice(0, -1).map(row => row.text), texts.slice(0, -1).map(text => '[轻声] [夜里] ' + text));
+    assert.equal(rows.at(-1).text, '换人。');
+    const replay = await prepareFloor(t, segments, { cache });
+    for (const item of replay.player.queue) await play(item.streamFactory());
+    assert.equal(rows.length, texts.length);
+});
+
+// A whole recording from before segmentation is still the same purchased audio.
+test('an existing full Fish recording is replayed without buying the pieces', async t => {
+    mockDecoder(t);
+    const cache = makeCache();
+    const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(mp3('already-paid'), { headers: { 'Content-Type': 'audio/mpeg' } }));
+    const text = '老录音。'.repeat(800);
+    await fish.synthesize(text, {}, config(), cache);
+    const { player } = await prepareFloor(t, [{ text }], { cache });
+    assert.equal(player.queue.length, 1);
+    await player.queue[0].streamFactory().start(bytes => assert.deepEqual(Buffer.from(bytes), mp3('already-paid')), () => {});
+    assert.equal(fetch.mock.callCount(), 1);
+});
+
+// If part two fails early, finish part one, report the fault at two, and never
+// play past it or charge for the next window (lost audio / wasted requests).
+test('a corrupt prefetched part cannot overtake or cancel an earlier healthy part', async t => {
+    mockDecoder(t);
+    const cache = makeCache();
+    const rows = [];
+    t.mock.method(globalThis, 'fetch', async (_url, { signal }) => new Response(new ReadableStream({
+        start(server) {
+            rows.push({ server, signal });
+            signal.addEventListener('abort', () => server.error(signal.reason), { once: true });
+        },
+    }), { headers: { 'Content-Type': 'audio/mpeg' } }));
+    const { player, states } = await prepareFloor(t, Array.from('甲乙丙丁戊己庚', text => ({ text })), { cache });
+    const heard = [];
+    const first = player.queue.shift().streamFactory().start(bytes => heard.push(Buffer.from(bytes)), () => {});
+    await tick();
+    rows[1].server.enqueue(waveHeader);
+    rows[1].server.close();
+    await tick();
+    assert.ok(rows.slice(2).every(row => row.signal.aborted));
+    assert.ok(!rows[0].signal.aborted);
+    rows[0].server.enqueue(mp3('first'));
+    rows[0].server.close();
+    await first;
+    const second = player.queue.shift().streamFactory();
+    await assert.rejects(second.start(() => assert.fail('Damaged prefetch reached the player'), () => assert.fail()), err => {
+        second.onError(err);
+        return true;
+    });
+    assert.deepEqual(heard, [mp3('first')]);
+    assert.equal(player.queue.length, 0);
+    assert.equal(states.at(-1).status, 'error');
+    assert.equal(rows.length, 5);
+    assert.equal(cache.entries.size, 1);
+});
+
+test('identical Fish parts in one prefetch window pay once but play at both positions', async t => {
+    mockDecoder(t);
+    const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(mp3('same'), { headers: { 'Content-Type': 'audio/mpeg' } }));
+    const { player } = await prepareFloor(t, [{ text: '回声。' }, { text: '回声。' }]);
+    const heard = [];
+    for (const item of player.queue) await item.streamFactory().start(bytes => heard.push(Buffer.from(bytes)), () => {});
+    assert.deepEqual(heard, [mp3('same'), mp3('same')]);
+    assert.equal(fetch.mock.callCount(), 1);
 });

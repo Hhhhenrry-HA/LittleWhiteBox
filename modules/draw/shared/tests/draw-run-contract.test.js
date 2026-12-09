@@ -5,6 +5,9 @@ import { PROVIDER_OPTIONS, resolveActiveProviderConfig } from '../../../agent-co
 import { prepareScenePlannerInput } from '../scene-planner.js';
 import { createDefaultLayout, createCustomBlock } from '../scene-planner-layout.js';
 import { createScenePlannerEnvelope } from '../draw-run-coordinator.js';
+import { prepareChatSceneSelection, selectionPlannerOptions } from '../scene-selection.js';
+import { insertScenePlacementsPreservingSlots } from '../scene-placement.js';
+import { hashSceneSource, normalizeMessageSceneSourceText } from '../scene-source.js';
 import { submitProviderDrawRun } from '../draw-run-production.js';
 import { DRAW_RUN_PLANNER_LAYOUT_CAPABILITY } from '../draw-run-client.js';
 import { createGenerationRecipe, compileOpenAi } from '../../providers/multimodal/compiler.js';
@@ -72,6 +75,47 @@ function envelopeFor(prepared, imageProvider = 'novelai') {
     return createScenePlannerEnvelope({ runId: 'run-contract-fixture', imageProvider, prepared,
         generationRecipe: recipeFor(imageProvider) });
 }
+
+test('background selection transfers only the selected manuscript to the model while its handoff anchors to the full floor', async () => {
+    const original = '门开了。\n[image:existing]\n\n> 窗外的雪停了。\n\n不交给模型的后文。';
+    const selected = prepareChatSceneSelection(original, {
+        selectionText: '门开了。\n\n窗外的雪停了。', expectedSourceText: original,
+    }, []);
+    const input = await prepareScenePlannerInput(selectionPlannerOptions(selected, {
+        executionTarget: 'server',
+        maxImages: 4, maxPlanImages: 20,
+        agentOptions: { providerConfig: resolveActiveProviderConfig({
+            provider: 'openai-compatible', model: 'offline-model', baseUrl: 'https://model.invalid', apiKey: 'offline-fixture',
+        }) },
+        expansionOptions: { runtime: {} },
+    }));
+    const sourceHash = hashSceneSource(normalizeMessageSceneSourceText(original));
+    for (const provider of ['sd-webui', 'comfyui']) {
+        const generationRecipe = recipeFor(provider);
+        if (provider === 'comfyui') generationRecipe.params.model = 'fixture.safetensors';
+        const envelope = validate(createScenePlannerEnvelope({ runId: 'background-selection', imageProvider: provider, prepared: input, generationRecipe })).envelope;
+        const result = { toolCalls: [{ name: 'submit_scene_plan', arguments: { images: [
+            { insert_after: 1, scene: 'open door, winter', characters: [] },
+        ] } }] };
+        const tasks = await runtime.executePreparedScenePlanner(envelope, { agentCaller: async ({ task }) => {
+            const materials = JSON.stringify([task.messages, task.tools]);
+            assert.ok(materials.includes('窗外的雪停了'));
+            assert.ok(!materials.includes('不交给模型的后文'));
+            return { result };
+        }, logger: () => {} });
+        const compiled = runtime.compileDrawRunImages(provider, tasks, envelope.generationRecipe);
+        const handoff = runtime.createDrawRunHandoff(envelope.runId, provider, envelope.sourceHash, compiled,
+            envelope.planner.validationContext.sceneSource.points);
+        assert.equal(handoff.sourceHash, sourceHash);
+        assert.equal(handoff.items.length, 1);
+        const placed = insertScenePlacementsPreservingSlots(original, [{
+            placement: { mode: 'source', sourceHash, offset: handoff.items[0].insertOffset }, content: '[image:selected]',
+        }], { block: true });
+        assert.ok(placed.includes('[image:existing]'));
+        assert.ok(placed.indexOf('窗外的雪停了。') < placed.indexOf('[image:selected]'));
+        assert.ok(placed.indexOf('[image:selected]') < placed.indexOf('不交给模型的后文。'));
+    }
+});
 
 test('background GPT Image floors keep the selected Responses calling model separate from the scene Agent', async () => {
     const settings = { ...createDefaultSettings('openai'), apiKey: 'offline-key', imageApi: 'responses', responsesModel: 'fixture-caller' };

@@ -24,10 +24,13 @@ async function listen(t, handler) {
 async function fixture(t, upstream, provider = 'fish') {
     const address = await listen(t, upstream);
     const requests = [];
-    t.mock.method(https, 'request', (url, options, callback) => {
+    const localRequest = http.request;
+    const route = (url, options, callback) => {
         requests.push({ url, options });
-        return http.request(address + url.pathname + url.search, { ...options, lookup: undefined }, callback);
-    });
+        return localRequest(address + url.pathname + url.search, { ...options, lookup: undefined }, callback);
+    };
+    t.mock.method(https, 'request', route);
+    t.mock.method(http, 'request', route);
     let references = 0;
     let release;
     const released = new Promise(resolve => { release = resolve; });
@@ -118,18 +121,19 @@ test('Gemini relay lists speech models with the current service key, using only 
     const host = await fixture(t, (req, res) => {
         const url = new URL(req.url, baseUrl);
         assert.equal(req.method, 'GET');
-        assert.equal(url.pathname, '/fixture/v1beta/models');
+        assert.equal(url.pathname, '/fixture/v1/models');
         assert.equal(url.searchParams.get('pageToken'), 'next');
-        assert.equal(req.headers['x-goog-api-key'], 'gemini-fixture-key');
+        assert.equal(req.headers.authorization, 'Bearer gemini-fixture-key');
         assert.equal(req.headers.cookie, undefined);
-        res.end(JSON.stringify({ models: [{ name: 'models/custom-tts' }, { name: 'models/text-only' }], nextPageToken: 'last' }));
+        res.end(JSON.stringify({ data: [{ id: 'custom-tts' }, { id: 'house-voice' }], nextPageToken: 'last' }));
     }, 'gemini');
-    const input = { baseUrl, apiKey: 'gemini-fixture-key', pageToken: 'next' };
+    const input = { baseUrl: baseUrl.replace('https:', 'http:'), apiKey: 'gemini-fixture-key', pageToken: 'next' };
     assert.equal((await host.post('models', input, { authenticated: false })).status, 403);
     assert.equal((await host.post('models', { ...input, baseUrl: 'https://127.0.0.1' })).status, 400);
     assert.equal(host.requests.length, 0);
     const result = await host.post('models', input);
-    assert.deepEqual(await result.json(), { models: ['custom-tts'], next: 'last' });
+    assert.deepEqual(await result.json(), { models: ['custom-tts', 'house-voice'], next: 'last' });
+    assert.equal(host.requests[0].url.protocol, 'http:');
     assert.equal(host.requests.length, 1);
 });
 
@@ -160,17 +164,17 @@ test('long Fish synthesis forwards the first bytes and stops the upstream connec
     assert.equal(host.requests.length, 1);
 });
 
-test('Gemini relay only sends the saved public endpoint and its key, preserving the directory cursor and the audio stream', { timeout: 5000 }, async t => {
+test('Gemini relay uses the public gateway studio endpoint and stops forwarding on cancellation', { timeout: 5000 }, async t => {
     const speech = { text: body.text, style: '低声', model: 'custom-model', voice: 'Kore' };
-    const config = { baseUrl: baseUrl + '/v1beta/', apiKey: 'gemini-fixture-key' };
+    const config = { baseUrl: baseUrl.replace('https:', 'http:') + '/v1/', apiKey: 'gemini-fixture-key' };
     const filters = { query: 'warm', gender: '', language: 'en-US', pageToken: 'next' };
-    const frame = 'data: {"event_type":"step.delta","delta":{"type":"audio","data":"AAA="}}\n\n';
+    const frame = '{"candidates":[';
     let closeUpstream;
     const closed = new Promise(resolve => { closeUpstream = resolve; });
     const host = await fixture(t, async (req, res) => {
         assert.equal(req.headers.cookie, undefined);
         assert.equal(req.headers['x-csrf-token'], undefined);
-        assert.equal(req.headers['x-goog-api-key'], config.apiKey);
+        assert.equal(req.headers.authorization, 'Bearer ' + config.apiKey);
         const url = new URL(req.url, baseUrl);
         if (url.pathname === '/fixture/v1beta/voices') {
             assert.equal(req.method, 'GET');
@@ -182,29 +186,25 @@ test('Gemini relay only sends the saved public endpoint and its key, preserving 
                 next_page_token: 'another',
             }));
         }
-        assert.equal(url.pathname, '/fixture/v1beta/interactions');
+        assert.equal(url.pathname, '/fixture/v1beta/models/custom-model:generateContent');
         const chunks = [];
         for await (const chunk of req) chunks.push(chunk);
         assert.deepEqual(JSON.parse(Buffer.concat(chunks)), {
-            model: 'custom-model',
-            input: [{ type: 'user_input', content: [{ type: 'text', text: body.text,
-                annotations: [{ type: 'speech_metadata', style: '低声' }] }] }],
-            response_format: { type: 'audio', mime_type: 'audio/l16', sample_rate: 24000 },
-            generation_config: { speech_config: [{ voice: 'Kore' }] },
-            stream: true, store: false,
+            contents: [{ role: 'user', parts: [{ text: '低声\n\n' + body.text }] }],
+            generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } },
         });
         res.on('close', () => closeUpstream(res.writableEnded));
-        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.write(frame);
     }, 'gemini');
-    assert.equal((await host.post('speak', { ...config, baseUrl: 'https://127.0.0.1', speech })).status, 400);
+    assert.equal((await host.post('speak', { ...config, baseUrl: 'http://127.0.0.1', speech })).status, 400);
     assert.equal((await host.post('speak', { ...config, speech: { ...speech, tools: [] } })).status, 400);
     assert.equal(host.requests.length, 0);
     const voices = await host.post('search', { ...config, filters });
     assert.deepEqual(await voices.json(), { voices: [{ value: 'Kore', name: 'Voice', tags: ['en-US'] }], next: 'another' });
     const controller = new AbortController();
     const result = await host.post('speak', { ...config, speech }, { signal: controller.signal });
-    assert.equal(result.headers.get('Content-Type'), 'text/event-stream');
+    assert.equal(result.headers.get('Content-Type'), 'application/json');
     assert.match(result.headers.get('Cache-Control'), /no-transform/);
     const reader = result.body.getReader();
     assert.equal(new TextDecoder().decode((await reader.read()).value), frame);

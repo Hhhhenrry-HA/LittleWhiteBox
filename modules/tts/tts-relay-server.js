@@ -1,4 +1,5 @@
 import https from 'node:https';
+import http from 'node:http';
 import { Buffer } from 'node:buffer';
 import { pinPublicAddress } from '../../shared/server/public-network.mjs';
 
@@ -20,13 +21,14 @@ export function streamTtsResult(stream, contentType) {
 export async function requestPublicTts({ url, method = 'GET', body, headers }, clientSignal, timeout) {
     const signal = AbortSignal.any([clientSignal, AbortSignal.timeout(timeout)]);
     const target = new URL(url);
-    if (target.protocol !== 'https:' || target.username || target.password) throw relayFailure('destination_not_public', 400);
+    if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) throw relayFailure('destination_not_public', 400);
     const lookup = await pinPublicAddress(target);
     signal.throwIfAborted();
     const outgoingHeaders = { ...headers, 'Accept-Encoding': 'identity' };
     if (body !== undefined) outgoingHeaders['Content-Length'] = Buffer.byteLength(body);
     const upstream = await new Promise((resolve, reject) => {
-        const outgoing = https.request(target, { method, headers: outgoingHeaders, signal, lookup, agent: false }, resolve);
+        const transport = target.protocol === 'http:' ? http : https;
+        const outgoing = transport.request(target, { method, headers: outgoingHeaders, signal, lookup, agent: false }, resolve);
         outgoing.on('error', reject);
         outgoing.end(body);
     });

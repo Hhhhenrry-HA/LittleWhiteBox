@@ -2,6 +2,8 @@
 // 本文件只负责捕获选区与展示状态；生图链路完全复用各 provider 的聊天槽位管线。
 
 import { observeAsyncCallback } from '../../../shared/common/async-errors.js';
+import { SCENE_SELECTION_COPY } from './scene-selection.js';
+import { DRAW_RUN_SUBMISSION_COPY } from './draw-capsule-copy.js';
 
 const BUTTON_ID = 'xb-selection-image-btn';
 const MIN_SELECTION_LENGTH = 8;
@@ -102,8 +104,9 @@ async function triggerGeneration(target) {
         const result = await facade.generateSelectionImage({
             messageId: target.mesid, selectionText: target.text, expectedSourceText: target.sourceText,
         });
-        const ok = Number(result?.success) > 0;
-        if (ok) window.toastr?.success(`选段配图完成（${result.success}/${result.total}）`);
+        if (result?.status === 'accepted' || result?.status === 'uncertain') {
+            window.toastr?.info(DRAW_RUN_SUBMISSION_COPY[result.status]);
+        } else if (Number(result?.success) > 0) window.toastr?.success(`选段配图完成（${result.success}/${result.total}）`);
         else window.toastr?.error('选段配图未生成任何图片');
     } catch (error) {
         if (error?.name !== 'AbortError' && error?.name !== 'StoppingException') {
@@ -111,9 +114,11 @@ async function triggerGeneration(target) {
             window.toastr?.error(error?.message || '选段生图失败');
         }
     } finally {
-        busyUntil = 0;
-        setBusy(button, false);
-        hideButton();
+        if (getButton() === button) {
+            busyUntil = 0;
+            setBusy(button, false);
+            hideButton();
+        }
     }
 }
 
@@ -166,7 +171,7 @@ function ensureButton() {
             return;
         }
         if (target.message.mes !== target.sourceText) {
-            window.toastr?.warning('正文已改变，请重新选中要配图的文字');
+            window.toastr?.warning(SCENE_SELECTION_COPY.sourceChanged);
             hideButton();
             return;
         }

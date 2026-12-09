@@ -1,6 +1,6 @@
 import { TTS_OPERATIONS } from '../../tts-relay-contract.js';
 import { errorResult, onlyKeys, readTtsCatalog, requestPublicTts, streamTtsResult } from '../../tts-relay-server.js';
-import { catalogRequest, EVENT_STREAM, GEMINI_ERRORS, isEventStream, modelsRequest, parseCatalog, parseModels, resolveApiBase, speechRequest } from './protocol.js';
+import { catalogRequest, GEMINI_ERRORS, matchesContentType, modelsRequest, parseCatalog, parseModels, resolveApiBase, speechContentType, speechRequest } from './protocol.js';
 
 function validFilters(filters) {
     const keys = ['query', 'language', 'gender', 'pageToken'];
@@ -23,7 +23,7 @@ export async function runGeminiService(operation, input, { signal }) {
         return errorResult(400, GEMINI_ERRORS.invalidRequest);
     }
     let base;
-    try { base = resolveApiBase(input.baseUrl, true); }
+    try { base = resolveApiBase(input.baseUrl); }
     catch { return errorResult(400, GEMINI_ERRORS.invalidAddress); }
     const { apiKey, filters, pageToken, speech } = input;
     const request = list ? modelsRequest(base, apiKey, pageToken) : search ? catalogRequest(base, apiKey, filters) : speechRequest(base, apiKey, speech);
@@ -45,9 +45,10 @@ export async function runGeminiService(operation, input, { signal }) {
             return errorResult(502, invalidPayload);
         }
     }
-    if (!isEventStream(upstream.headers['content-type'])) {
+    const type = speechContentType(base);
+    if (!matchesContentType(upstream.headers['content-type'], type)) {
         upstream.destroy();
         return errorResult(502, invalidPayload);
     }
-    return streamTtsResult(upstream, EVENT_STREAM);
+    return streamTtsResult(upstream, type);
 }

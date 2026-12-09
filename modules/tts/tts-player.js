@@ -354,7 +354,9 @@ export class TtsPlayer {
 
         audio.onended = () => {
             if (this.currentAudio !== audio || this._suspended) return;
-            this._stopCurrent(true);
+            // Normal EOF releases this audio element without cancelling the rest
+            // of a streaming read; clear/interruption and errors still abort it.
+            this._stopCurrent(!streamEnded);
             this.currentItem = null;
             this._notifyState('ended', item);
             this._playNext();

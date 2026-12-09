@@ -2,7 +2,8 @@ import { COPY as SERVICE, listSpeechModels, searchVoices } from './api.js';
 import { recommendedVoices } from './catalog.js';
 import { isConfigured, MODELS, OFFICIAL_URL, resolveApiBase } from './config.js';
 import { CONNECTIONS } from '../../tts-relay-contract.js';
-import { RELAY_COPY } from '../../tts-relay-client.js';
+import { isOfficial } from './protocol.js';
+import { mountApiAddress } from '../../settings/api-address.js';
 import markup from './settings-content.html?raw';
 
 export { markup };
@@ -16,8 +17,8 @@ const COPY = {
     online: count => `在线音色 · ${count}`,
     preview: '试听', favorite: '收藏', favorited: '已收藏', use: '设为默认', default: '默认朗读', remove: '移除',
     pullingModels: '正在拉取模型…',
-    chooseModel: '选择拉取到的语音模型',
-    noModels: '列表里没有标为 TTS 的模型，可以手填模型 ID。',
+    chooseModel: '选择模型',
+    noModels: '服务返回了空列表，可以手填模型 ID。',
     pullTimeout: '拉取模型超时，可以重试或手填模型 ID。',
     modelKeyRequired: '请先填写 Gemini API Key。',
 };
@@ -51,10 +52,10 @@ export function mount({ showView, report, preview, pending, save }) {
         modelStatus();
     }
 
-    function validateAddress({ baseUrl, connection }) {
-        try { return resolveApiBase(baseUrl, connection === CONNECTIONS.server); }
+    function validateAddress({ baseUrl }) {
+        try { return resolveApiBase(baseUrl); }
         catch {
-            $('address').setCustomValidity(RELAY_COPY.invalidAddress);
+            $('address').setCustomValidity(SERVICE.invalidAddress);
             $('address').reportValidity();
         }
     }
@@ -63,7 +64,7 @@ export function mount({ showView, report, preview, pending, save }) {
         const next = draft();
         const base = validateAddress(next);
         if (!base) return;
-        if (!next.apiKey && new URL(base).origin === OFFICIAL_URL) {
+        if (!next.apiKey && isOfficial(base)) {
             modelStatus(COPY.modelKeyRequired, true);
             $('key').focus();
             return;
@@ -229,25 +230,16 @@ export function mount({ showView, report, preview, pending, save }) {
         }
     }
 
-    $('address').placeholder = OFFICIAL_URL;
     $('delivery').append(new Option('浏览器直连', CONNECTIONS.direct), new Option('由酒馆发送', CONNECTIONS.server));
     for (const model of MODELS) $('models').append(new Option(model, model));
     window.addEventListener('pagehide', () => {
         directory?.abort();
         modelRequest?.abort();
     });
-    function editAddress() {
-        $('key').value = '';
+    mountApiAddress(OFFICIAL_URL, () => {
         $('address').setCustomValidity('');
         clearModels();
         renderControls();
-    }
-    $('address').addEventListener('input', editAddress);
-    $('reset-address').addEventListener('click', () => {
-        if (!$('address').value) return;
-        $('address').value = '';
-        editAddress();
-        $('address').focus();
     });
     $('key').addEventListener('input', () => { clearModels(); renderControls(); });
     $('model').addEventListener('input', () => renderControls());

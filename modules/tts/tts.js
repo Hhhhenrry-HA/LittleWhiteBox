@@ -888,6 +888,7 @@ async function handleIframeMessage(ev) {
             stopSettingsPreview();
             break;
         case 'xb-tts:clear-queue':
+            abortBatches();
             player.clear();
             break;
         case 'xb-tts:cache-action': {

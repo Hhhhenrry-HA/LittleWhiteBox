@@ -227,14 +227,14 @@ import { openImageFolder, saveImageToServer } from '../../shared/image-save.js';
 import { IMAGE_SAVE_COPY, setAutoSaveImages } from '../../shared/image-save-core.js';
 import { autoSaveDeliveredImage, imageFilePrefix } from '../../shared/image-autosave.js';
 import { replaceSceneSlotElements } from "../../shared/scene-slot-dom.js";
-import { createSceneSource, normalizeMessageSceneSourceText, resolveSceneSelection } from "../../shared/scene-source.js";
+import { createSceneSource, normalizeMessageSceneSourceText } from "../../shared/scene-source.js";
+import { planChatSceneSelection, prepareChatSceneSelection } from "../../shared/scene-selection.js";
 import { createDrawImageSlotRegex, stripDrawImageSlots } from "../../shared/image-marker-syntax.js";
-import { ScenePlacementError, bindScenePlanSource, assertSceneSourceUnchanged } from "../../shared/scene-placement.js";
+import { ScenePlacementError, bindScenePlanSource } from "../../shared/scene-placement.js";
 import { retryScenePlanning } from "../../shared/planner-retry.js";
 import { pickNeighborAfterRemoval, reorderPresetsByIds } from "../../shared/preset-order.js";
 import { submitPreparedChatImages, registerPreparedImageProvider } from "../../shared/prepared-chat-images.js";
 import { EASTER_EGG_TASK_KIND } from "../../shared/scene-plan-contract.js";
-import { initSelectionImage, cleanupSelectionImage } from '../../shared/selection-image.js';
 import { prepareImageInput } from '../../shared/prepared-image-input.js';
 import { acquireFloorImageJob, getFloorImageJob, getFloorImageJobs, getFloorImagePhase, getFloorImageState, releaseFloorImageJob, observeFloorImageJob, failFloorImageJob, clearFloorImageJobs, resolveFloorImageJobTarget, rebaseFloorImageJobsAfterSwipeDeletion } from '../../shared/floor-image-job.js';
 import { createImageRequestAttempt, imageHttpFailure, withImageRequestOutcome, ImageRequestOutcome } from '../../shared/image-request-outcome.js';
@@ -3416,28 +3416,18 @@ async function generateSelectionImages({
         const { ctx, message, messageId: liveId } = resolveFloorImageJobTarget(job, getContext());
         messageId = liveId;
         if (!message) throw new NovelDrawError('消息不存在', ErrorType.PARSE);
-        if (message.is_user) throw new NovelDrawError('只能为 AI 消息生成选段配图', ErrorType.PARSE);
+        if (message.is_user || message.is_system) throw new NovelDrawError('只能为 AI 消息生成选段配图', ErrorType.PARSE);
 
         const signal = job.controller.signal;
         const settings = cloneSettingsObject(getRuntimeSettings());
         const preset = cloneSettingsObject(getActiveParamsPreset());
         if (!preset) throw new NovelDrawError('无可用的 NovelAI 参数预设', ErrorType.PARSE);
 
-        const sourceText = message.mes;
-        if (expectedSourceText !== undefined && sourceText !== expectedSourceText) {
-            throw new NovelDrawError('正文已改变，请重新选中要配图的文字', ErrorType.PARSE);
-        }
-        const fullText = normalizeMessageSceneSourceText(sourceText);
         const filterRules = settings.messageFilterRules?.length
             ? settings.messageFilterRules
             : DEFAULT_MESSAGE_FILTER_RULES;
-        const { source: fullSource, placement } = resolveSceneSelection(fullText, selectionText, { filterRules });
-        if (!fullSource.content) throw new NovelDrawError('消息内容为空（可能被过滤规则清空）', ErrorType.PARSE);
-        if (!placement) throw new NovelDrawError('请重新选中正文后再生成配图', ErrorType.PARSE);
-
-        // 规划输入只用所选段落：正好 1 张、关闭彩蛋（末项彩蛋规则会把唯一一张标记为彩蛋）
-        const selectionSource = createSceneSource(String(selectionText || '').trim(), { filterRules });
-        if (!selectionSource.content) throw new NovelDrawError('所选段落内容为空', ErrorType.PARSE);
+        const selected = prepareChatSceneSelection(message.mes, { selectionText, expectedSourceText }, filterRules);
+        const { fullSource, selectionSource } = selected;
 
         const presentCharacters = detectNovelPresentCharacters(fullSource.content, settings);
         // 上镜锚点：与正文生成一致，从图片记录重建本聊天、目标楼层之前、当前分支的图。
@@ -3461,7 +3451,7 @@ async function generateSelectionImages({
         onStateChange?.('llm', toScenePlannerProgress());
         if (signal.aborted) throw new NovelDrawError('已取消', ErrorType.ABORTED);
 
-        let tasks = [];
+        let planned;
         try {
             const plannerOptions = await buildNovelScenePlannerOptions({
                 sceneSource: selectionSource,
@@ -3473,27 +3463,15 @@ async function generateSelectionImages({
                 continuityText,
                 continuityRecords,
             });
-            plannerOptions.maxImages = 1;
-            plannerOptions.easterEgg = false;
-            const live = resolveFloorImageJobTarget(job, getContext());
-            assertSceneSourceUnchanged(normalizeMessageSceneSourceText(live.message.mes), fullSource.sourceHash);
-            tasks = await generateAndParseScenePlan(plannerOptions);
+            planned = await planChatSceneSelection(selected, plannerOptions, job, getContext);
         } catch (e) {
             console.error('[NovelDraw] 选段配图场景分析失败:', e);
             if (signal.aborted) throw new NovelDrawError('已取消', ErrorType.ABORTED);
             throw e;
         }
 
-        if (signal.aborted) throw new NovelDrawError('已取消', ErrorType.ABORTED);
-        // 校验规划时的楼层、分支和正文，避免把配图插进后来切换的分支。
-        const target = resolveFloorImageJobTarget(job, getContext());
-        assertSceneSourceUnchanged(normalizeMessageSceneSourceText(target.message.mes), fullSource.sourceHash);
-        await maybeAutoLearnFromTasks(tasks, settings);
-        // 规划用的是选段文本，placement 要重锚到全消息正文的插图点上
-        tasks = tasks.map(task => ({ ...task, placement }));
-
-        return await runPreparedNovelSlots({ ...target, sourceText,
-            tasks, settings, preset, job, onStateChange, swipeIndex: job.swipeIndex });
+        await maybeAutoLearnFromTasks(planned.tasks, settings);
+        return await runPreparedNovelSlots({ ...planned, settings, preset, job, onStateChange });
     } catch (error) {
         failFloorImageJob(job, error);
         throw error;
@@ -5382,14 +5360,12 @@ export async function initNovelDraw() {
         loadSettings,
     };
 
-    initSelectionImage();
     window.registerModuleCleanup?.(MODULE_KEY, cleanupNovelDraw);
     console.log('[NovelDraw] 模块已初始化');
     return true;
 }
 
 export async function cleanupNovelDraw() {
-    cleanupSelectionImage();
     preparedImageDispose?.();
     preparedImageDispose = null;
     const cleanupGeneration = ++moduleLifecycleGeneration;

@@ -1,13 +1,14 @@
-import { MediaApiError } from '../../../../shared/media-api.js';
+import { invalidAudio, isRiff, wavSamples } from './audio.js';
 import { CONNECTIONS, TTS_OPERATIONS } from '../../tts-relay-contract.js';
 import { RELAY_COPY, relayHostMessage, requestTtsRelay } from '../../tts-relay-client.js';
-import { catalogRequest, GEMINI_ERRORS, GEMINI_SERVICE, isEventStream, modelsRequest, parseCatalog, parseModels, PCM_MIME, PCM_RATE, resolveApiBase, speechRequest } from './protocol.js';
+import { catalogRequest, GEMINI_ERRORS, GEMINI_SERVICE, JSON_AUDIO, matchesContentType, modelsRequest, parseCatalog, parseModels, PCM_MIME, PCM_RATE, resolveApiBase, speechContentType, speechRequest } from './protocol.js';
 
 export { PCM_RATE } from './protocol.js';
 export const COPY = {
     configure: '请先保存 Gemini 连接设置。',
     chooseVoice: '请先在 Gemini 语音设置里选一个默认音色。',
-    invalidAudio: 'Gemini 没有返回完整的流式音频。',
+    invalidAudio: 'Gemini 没有返回完整的语音。',
+    invalidAddress: '请输入有效的接口根地址。由酒馆发送时，请使用公网 HTTP 或 HTTPS 地址。',
     interrupted: 'Gemini 朗读提前结束。请检查服务的单次输出上限。',
     network: '连不上当前 Gemini 地址，请检查地址和网络。',
     unavailable: '当前服务没有提供 Gemini 音色库。仍可使用精选音色或按 ID 收藏。',
@@ -42,7 +43,7 @@ async function send(operation, base, connection, apiKey, payload, signal) {
         const missingCatalog = [404, 405, 501].includes(status);
         const message = code === GEMINI_ERRORS.upstream ? (missingCatalog && list ? COPY.modelsUnavailable : missingCatalog && search ? COPY.unavailable : upstream) :
             code === GEMINI_ERRORS.network ? RELAY_COPY.network :
-            code === GEMINI_ERRORS.invalidAddress ? RELAY_COPY.invalidAddress :
+            code === GEMINI_ERRORS.invalidAddress ? COPY.invalidAddress :
             code === GEMINI_ERRORS.invalidCatalog ? COPY.unavailable :
             code === GEMINI_ERRORS.invalidModels ? COPY.invalidModels :
             code === GEMINI_ERRORS.invalidAudio ? COPY.invalidAudio : relayHostMessage(status, code, COPY.failed(status));
@@ -53,7 +54,7 @@ async function send(operation, base, connection, apiKey, payload, signal) {
 
 export async function listSpeechModels(settings, signal) {
     const { connection, apiKey = '' } = settings;
-    const base = resolveApiBase(settings.baseUrl, connection === CONNECTIONS.server);
+    const base = resolveApiBase(settings.baseUrl);
     const models = new Set();
     const cursors = new Set();
     let next = '';
@@ -71,12 +72,14 @@ export async function listSpeechModels(settings, signal) {
             throw new Error(COPY.invalidModels, { cause: error });
         }
     } while (next);
-    return [...models];
+    // Relays can give voice models arbitrary aliases. Surface likely matches first, keep every ID selectable.
+    const priority = id => /tts/i.test(id) ? 0 : 1;
+    return [...models].sort((a, b) => priority(a) - priority(b));
 }
 
 export async function searchVoices(settings, { query, language, gender, pageToken }, signal) {
     const { connection, apiKey = '' } = settings;
-    const base = resolveApiBase(settings.baseUrl, connection === CONNECTIONS.server);
+    const base = resolveApiBase(settings.baseUrl);
     const payload = { query, language: language || '', gender: gender || '', pageToken: pageToken || '' };
     const response = await send(TTS_OPERATIONS.search, base, connection, apiKey, payload, signal);
     try {
@@ -86,10 +89,6 @@ export async function searchVoices(settings, { query, language, gender, pageToke
         signal?.throwIfAborted();
         throw new Error(COPY.unavailable, { cause: error });
     }
-}
-
-function invalidAudio() {
-    return new MediaApiError('invalid_result');
 }
 
 function matchesPcmType(value) {
@@ -109,12 +108,52 @@ function matchesPcmType(value) {
     return true;
 }
 
+function decodeAudio(data) {
+    if (typeof data !== 'string' || !data) throw invalidAudio();
+    try { return Uint8Array.from(atob(data), character => character.charCodeAt(0)); }
+    catch { throw invalidAudio(); }
+}
+
+async function readGeneratedAudio(response, signal) {
+    let result;
+    try { result = await response.json(); }
+    catch { signal?.throwIfAborted(); throw invalidAudio(); }
+    signal?.throwIfAborted();
+    const candidate = result?.candidates?.[0];
+    if (candidate?.finishReason !== 'STOP') throw new Error(COPY.interrupted);
+    if (!Array.isArray(candidate.content?.parts)) throw invalidAudio();
+    const chunks = [];
+    let byteLength = 0;
+    let wav;
+    for (const part of candidate.content.parts) {
+        if (!part?.inlineData || part.thought) continue;
+        const { mimeType, data } = part.inlineData;
+        const bytes = decodeAudio(data);
+        const isWav = isRiff(bytes);
+        const waveType = isWav && (mimeType === undefined || matchesContentType(mimeType, 'audio/wav'));
+        if (!waveType && !(mimeType && matchesPcmType(mimeType))) throw invalidAudio();
+        const samples = isWav ? wavSamples(bytes) : bytes;
+        if (isWav && !chunks.length) wav = bytes;
+        chunks.push(samples);
+        byteLength += samples.length;
+    }
+    if (!byteLength || byteLength % 2) throw invalidAudio();
+    return { chunks, byteLength, wav: chunks.length === 1 ? wav : undefined };
+}
+
 export async function requestSpeech({ base, apiKey, connection, speech }, { signal, onProgress }, onChunk) {
     onProgress?.({ state: 'generating' });
     const response = await send(TTS_OPERATIONS.speak, base, connection, apiKey, speech, signal);
-    if (!response.body || !isEventStream(response.headers.get('content-type'))) {
+    const contentType = speechContentType(base);
+    if (!response.body || !matchesContentType(response.headers.get('content-type'), contentType)) {
         await response.body?.cancel();
         throw invalidAudio();
+    }
+    if (contentType === JSON_AUDIO) {
+        const audio = await readGeneratedAudio(response, signal);
+        for (const bytes of audio.chunks) onChunk?.(bytes);
+        onProgress?.({ state: 'receiving', receivedBytes: audio.byteLength });
+        return audio;
     }
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -141,10 +180,7 @@ export async function requestSpeech({ base, apiKey, connection, speech }, { sign
             (sampleRate !== undefined && sampleRate !== PCM_RATE) ||
             (channels !== undefined && channels !== 1) || (uri && !data)) throw invalidAudio();
         if (!data) return;
-        if (typeof data !== 'string') throw invalidAudio();
-        let bytes;
-        try { bytes = Uint8Array.from(atob(data), character => character.charCodeAt(0)); }
-        catch { throw invalidAudio(); }
+        const bytes = decodeAudio(data);
         chunks.push(bytes);
         byteLength += bytes.length;
         onChunk?.(bytes);

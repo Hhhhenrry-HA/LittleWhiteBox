@@ -1,37 +1,37 @@
 import { resolveTtsBase } from '../../tts-relay-contract.js';
+import { extractModelListIds } from '../../../../shared/common/model-list.js';
 
 export const GEMINI_SERVICE = 'tts/gemini';
 export const OFFICIAL_URL = 'https://generativelanguage.googleapis.com';
 export const PCM_RATE = 24000;
 export const PCM_MIME = 'audio/l16';
 export const EVENT_STREAM = 'text/event-stream';
+export const JSON_AUDIO = 'application/json';
 export const GEMINI_ERRORS = Object.freeze({
     invalidRequest: 'gemini_invalid_request', invalidAddress: 'gemini_invalid_address',
     network: 'gemini_network', upstream: 'gemini_upstream',
     invalidAudio: 'gemini_invalid_audio', invalidCatalog: 'gemini_invalid_catalog', invalidModels: 'gemini_invalid_models',
 });
 
-export function resolveApiBase(value = '', viaServer = false) {
-    const base = resolveTtsBase(value, OFFICIAL_URL, viaServer);
+export function resolveApiBase(value = '') {
+    const base = resolveTtsBase(value, OFFICIAL_URL).replace(/\/v1$/, '');
     return base.endsWith('/v1beta') ? base : base + '/v1beta';
 }
 
-const auth = key => key ? { 'x-goog-api-key': key } : {};
+export const isOfficial = base => new URL(base).origin === OFFICIAL_URL;
+const auth = (base, key) => !key ? {} : isOfficial(base) ? { 'x-goog-api-key': key } : { Authorization: 'Bearer ' + key };
 
 export function modelsRequest(base, apiKey, pageToken) {
-    const params = new URLSearchParams({ pageSize: '100' });
-    if (pageToken) params.set('pageToken', pageToken);
-    return { url: base + '/models?' + params, method: 'GET', headers: auth(apiKey) };
+    const url = new URL(isOfficial(base) ? base + '/models' : base.replace(/\/v1beta$/, '/v1/models'));
+    if (isOfficial(base)) url.searchParams.set('pageSize', '100');
+    if (pageToken) url.searchParams.set('pageToken', pageToken);
+    return { url: url.href, method: 'GET', headers: auth(base, apiKey) };
 }
 
-export function parseModels({ models = [], nextPageToken: next = '' }) {
-    if (!Array.isArray(models) || typeof next !== 'string') throw new TypeError('Invalid Gemini model list');
-    // ListModels has no audio-output filter. Suggest IDs marked TTS; other aliases can be entered by hand.
-    const ids = models.flatMap(model => {
-        const name = typeof model?.name === 'string' ? model.name.replace(/^models\//, '') : '';
-        return /(?:^|[-_./])tts(?:$|[-_./])/i.test(name) ? [name] : [];
-    });
-    return { models: ids, next };
+export function parseModels(data) {
+    const next = data?.nextPageToken ?? '';
+    if ((!Array.isArray(data?.models) && !Array.isArray(data?.data)) || typeof next !== 'string') throw new TypeError('Invalid Gemini model list');
+    return { models: extractModelListIds(data), next };
 }
 
 export function catalogRequest(base, apiKey, { query, language, gender, pageToken }) {
@@ -40,7 +40,7 @@ export function catalogRequest(base, apiKey, { query, language, gender, pageToke
     if (language) params.set('language_code', language);
     if (gender) params.set('gender', gender);
     if (pageToken) params.set('page_token', pageToken);
-    return { url: base + '/voices?' + params, method: 'GET', headers: auth(apiKey) };
+    return { url: base + '/voices?' + params, method: 'GET', headers: auth(base, apiKey) };
 }
 
 export function parseCatalog({ voices = [], next_page_token: next = '' }) {
@@ -66,11 +66,23 @@ export function speechBody({ model, voice, text, style }) {
 }
 
 export function speechRequest(base, apiKey, speech) {
+    if (!isOfficial(base)) {
+        const { model, voice, text, style } = speech;
+        return {
+            url: base + '/models/' + encodeURIComponent(model) + ':generateContent', method: 'POST',
+            headers: { ...auth(base, apiKey), 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                contents: [{ role: 'user', parts: [{ text: style ? style + '\n\n' + text : text }] }],
+                generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
+            }),
+        };
+    }
     return {
         url: base + '/interactions', method: 'POST',
-        headers: { ...auth(apiKey), 'Content-Type': 'application/json', Accept: EVENT_STREAM },
+        headers: { ...auth(base, apiKey), 'Content-Type': 'application/json', Accept: EVENT_STREAM },
         body: JSON.stringify(speechBody(speech)),
     };
 }
 
-export const isEventStream = type => type?.split(';')[0].trim().toLowerCase() === EVENT_STREAM;
+export const speechContentType = base => isOfficial(base) ? EVENT_STREAM : JSON_AUDIO;
+export const matchesContentType = (header, type) => typeof header === 'string' && header.split(';')[0].trim().toLowerCase() === type;

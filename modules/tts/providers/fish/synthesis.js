@@ -76,11 +76,18 @@ async function validateRecording(entry, format, cache, signal) {
     }));
 }
 
+export function prepareMessageRequest({ text, voiceId, emotion, context }, config) {
+    return prepareRequest(text, { speaker: voiceId, emotion, contextTexts: context ? [context] : [] }, config, 'message');
+}
+
 export async function synthesize(text, options, config, cache, purpose = 'public', onChunk) {
-    const request = prepareRequest(text, options, config, purpose);
+    return synthesizeRequest(text, prepareRequest(text, options, config, purpose), options, cache, onChunk);
+}
+
+export async function synthesizeRequest(text, request, options, cache, onChunk, existing) {
     const { signal, onProgress } = options;
     signal?.throwIfAborted();
-    const cached = await cache.tryLoadLocalCache(request);
+    const cached = existing ?? await cache.tryLoadLocalCache(request);
     signal?.throwIfAborted();
     if (cached?.entry?.blob) {
         await validateRecording(cached.entry, request.body.format, cache, signal);

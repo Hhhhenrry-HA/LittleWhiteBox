@@ -18,16 +18,17 @@ const createCache = () => {
     };
 };
 const settings = { baseUrl: 'https://proxy.test/speech', apiKey: 'proxy-fixture', model: 'proxy-model' };
+const official = { ...settings, baseUrl: '' };
 
-test('Gemini model discovery follows pages on the chosen endpoint without changing the saved model', async t => {
+test('Google model discovery follows pages and preserves aliases without changing the saved model', async t => {
     const newSettings = {};
     normalizeSettings(newSettings);
     assert.equal(newSettings.model, 'gemini-3.8-flash-tts');
-    const saved = { ...settings, model: 'gemini-3.8-flash-lite-tts' };
+    const saved = { ...official, model: 'gemini-3.8-flash-lite-tts' };
     normalizeSettings(saved);
     const fetch = t.mock.method(globalThis, 'fetch', async (url, init) => {
         const endpoint = new URL(url);
-        assert.equal(endpoint.origin + endpoint.pathname, 'https://proxy.test/speech/v1beta/models');
+        assert.equal(endpoint.origin + endpoint.pathname, 'https://generativelanguage.googleapis.com/v1beta/models');
         assert.equal(init.method, 'GET');
         assert.equal(init.headers['x-goog-api-key'], saved.apiKey);
         assert.equal(init.redirect, 'error');
@@ -36,7 +37,7 @@ test('Gemini model discovery follows pages on the chosen endpoint without changi
             ? Response.json({ models: [{ name: 'models/studio-tts' }, { name: 'models/studio-tts-v2' }] })
             : Response.json({ models: [{ name: 'models/gemini-text' }, { name: 'models/studio-tts' }], nextPageToken: 'next' });
     });
-    assert.deepEqual(await listSpeechModels(saved), ['studio-tts', 'studio-tts-v2']);
+    assert.deepEqual(await listSpeechModels(saved), ['studio-tts', 'studio-tts-v2', 'gemini-text']);
     assert.equal(fetch.mock.callCount(), 2);
     assert.equal(new URL(fetch.mock.calls[1].arguments[0]).searchParams.get('pageToken'), 'next');
     assert.equal(saved.model, 'gemini-3.8-flash-lite-tts');
@@ -53,12 +54,12 @@ test('Gemini keeps custom paths and credentials scoped to the selected endpoint,
     assert.equal(result.voices[0].value, 'custom');
     const [url, options] = calls.mock.calls[0].arguments;
     assert.equal(url, 'https://proxy.test/speech/v1beta/voices?type=prebuilt&page_size=50&search=warm&language_code=en-US&page_token=next');
-    assert.equal(options.headers['x-goog-api-key'], settings.apiKey);
+    assert.equal(options.headers.Authorization, 'Bearer ' + settings.apiKey);
     assert.equal(options.redirect, 'error');
     assert.equal(options.cache, 'no-store');
 });
 
-test('3000 characters stream in one request; style is separate and completed WAV is reused only on the same service', async t => {
+test('official Gemini streams in one request; style stays separate and completed WAV is scoped to the account', async t => {
     let stream;
     const calls = t.mock.method(globalThis, 'fetch', async () => sse(new ReadableStream({
         start(controller) {
@@ -73,7 +74,7 @@ test('3000 characters stream in one request; style is separate and completed WAV
     const cache = createCache();
     let firstChunk;
     const chunk = new Promise(resolve => { firstChunk = resolve; });
-    const result = synthesize(text, options, { gemini: settings }, cache, 'message', firstChunk);
+    const result = synthesize(text, options, { gemini: official }, cache, 'message', firstChunk);
     assert.equal((await chunk).byteLength, 4);
     assert.equal(cache.entries.size, 0);
     stream.enqueue(encode(terminal('completed')));
@@ -81,17 +82,17 @@ test('3000 characters stream in one request; style is separate and completed WAV
     assert.equal(wav.type, 'audio/wav');
     assert.equal(Buffer.from(await wav.slice(0, 4).arrayBuffer()).toString(), 'RIFF');
     assert.equal(wav.size, 48);
-    assert.equal(await synthesize(text, options, { gemini: settings }, cache), wav);
+    assert.equal(await synthesize(text, options, { gemini: official }, cache), wav);
     assert.equal(calls.mock.callCount(), 1);
     const [url, init] = calls.mock.calls[0].arguments;
-    assert.equal(url, 'https://proxy.test/speech/v1beta/interactions');
+    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/interactions');
     const body = JSON.parse(init.body);
     assert.equal(body.model, 'proxy-model');
     assert.equal(body.stream, true);
     assert.deepEqual(body.input[0].content[0], { type: 'text', text, annotations: [{ type: 'speech_metadata', style: options.emotion }] });
     let nextChunk;
     const other = new Promise(resolve => { nextChunk = resolve; });
-    const second = synthesize(text, options, { gemini: { ...settings, baseUrl: 'https://proxy.test/other' } }, cache, 'message', nextChunk);
+    const second = synthesize(text, options, { gemini: { ...official, apiKey: 'another-account' } }, cache, 'message', nextChunk);
     await other;
     stream.enqueue(encode(terminal('completed')));
     await second;
@@ -110,7 +111,7 @@ test('Gemini does not cache interrupted, truncated or cancelled audio', async t 
     const cache = createCache();
     for (const exit of [() => request.close(), () => request.enqueue(encode(terminal('incomplete'))), controller => controller.abort()]) {
         const controller = new AbortController();
-        const result = synthesize('文本', { speaker: 'custom', signal: controller.signal }, { gemini: settings }, cache, 'message', () => exit(controller));
+        const result = synthesize('文本', { speaker: 'custom', signal: controller.signal }, { gemini: official }, cache, 'message', () => exit(controller));
         await assert.rejects(result);
         assert.equal(cache.entries.size, 0);
     }
@@ -128,10 +129,65 @@ test('Gemini rejects an incompatible audio declaration before playback or cachin
         { mime_type: 'audio/L16;rate=16000;channels=2' },
         { mime_type: 'audio/L16;rate=24000;channels=2', channels: 1 },
     ]) {
-        await assert.rejects(synthesize('文本', { speaker: 'custom' }, { gemini: settings }, cache, 'message',
+        await assert.rejects(synthesize('文本', { speaker: 'custom' }, { gemini: official }, cache, 'message',
             () => assert.fail('Incompatible audio reached playback')), { code: 'invalid_result' });
         assert.equal(cache.entries.size, 0);
     }
     declaration = { mime_type: 'audio/L16; Rate="24000"; Channels=1', sample_rate: 24000, channels: 1 };
-    assert.equal((await synthesize('文本', { speaker: 'custom' }, { gemini: settings }, cache)).type, 'audio/wav');
+    assert.equal((await synthesize('文本', { speaker: 'custom' }, { gemini: official }, cache)).type, 'audio/wav');
+});
+
+test('a New API root lists opaque IDs and speaks the selected ID using the studio wire format', async t => {
+    const gateway = { ...settings, baseUrl: 'http://relay.test:3000' };
+    const calls = t.mock.method(globalThis, 'fetch', async (url, init) => {
+        assert.equal(init.headers.Authorization, 'Bearer ' + settings.apiKey);
+        if (init.method === 'GET') {
+            assert.equal(url, gateway.baseUrl + '/v1/models');
+            return Response.json({ data: [{ id: 'studio/voice' }, { id: 'gemini-tts' }] });
+        }
+        assert.equal(url, gateway.baseUrl + '/v1beta/models/studio%2Fvoice:generateContent');
+        assert.deepEqual(JSON.parse(init.body), {
+            contents: [{ role: 'user', parts: [{ text: '你好' }] }],
+            generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } },
+        });
+        return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ inlineData: {
+            mimeType: 'audio/L16;rate=24000', data: 'AAABAA==',
+        } }] } }] });
+    });
+    const models = await listSpeechModels(gateway);
+    assert.ok(models.includes('gemini-tts'));
+    assert.ok(models.includes('studio/voice'));
+    const cache = createCache();
+    const options = { speaker: 'Kore', model: 'studio/voice' };
+    const wav = await synthesize('你好', options, { gemini: gateway }, cache);
+    const differentModel = { ...options, model: 'other' };
+    assert.notEqual(buildCacheKey({ base: gateway.baseUrl, apiKey: '', speech: { ...options, text: '你好' } }),
+        buildCacheKey({ base: gateway.baseUrl, apiKey: '', speech: { ...differentModel, text: '你好' } }));
+    assert.equal(wav.size, 48);
+    assert.equal(calls.mock.callCount(), 2);
+});
+
+test('gateway WAV playback and replay preserve the file but never play metadata or cache broken audio', async t => {
+    // 2 PCM samples and a trailing RIFF metadata chunk, as in the studio recording.
+    const wav = Buffer.from('524946463400000057415645666d74201000000001000100c05d000080bb0000020010006461746104000000000001004332504104000000feedabcd', 'hex');
+    let data = wav;
+    let finishReason = 'STOP';
+    const calls = t.mock.method(globalThis, 'fetch', async () => Response.json({ candidates: [{ finishReason, content: { parts: [
+        { inlineData: { mimeType: 'audio/wav', data: data.toString('base64') } },
+    ] } }] }));
+    const cache = createCache();
+    const play = (text, chunk) => synthesize(text, { speaker: 'Kore' }, { gemini: settings }, cache, 'message', chunk);
+    for (let i = 0; i < 2; i++) {
+        const output = [];
+        const result = await play('你好', bytes => output.push(...bytes));
+        assert.deepEqual(output, [0, 0, 1, 0]);
+        assert.deepEqual(Buffer.from(await result.arrayBuffer()), wav);
+    }
+    assert.equal(calls.mock.callCount(), 1);
+    for (const [reason, bytes] of [['MAX_TOKENS', wav], ['STOP', wav.subarray(0, 46)]]) {
+        finishReason = reason;
+        data = bytes;
+        await assert.rejects(play('坏音频', () => assert.fail('Broken audio reached playback')));
+        assert.equal(cache.entries.size, 1);
+    }
 });

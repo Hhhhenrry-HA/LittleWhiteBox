@@ -1,7 +1,8 @@
 import { FISH_COPY, searchVoices } from './api.js';
 import { createDirectorySearch, recommendedVoices } from './catalog.js';
 import { CONNECTIONS, favoritePatch, removeFavoritePatch } from './config.js';
-import { MODELS, resolveApiBase, validModel } from './protocol.js';
+import { MODELS, OFFICIAL_URL, resolveApiBase, validModel } from './protocol.js';
+import { mountApiAddress } from '../../settings/api-address.js';
 import markup from './settings-content.html?raw';
 
 export { markup };
@@ -137,7 +138,7 @@ export function mount({ showView, report, preview, pending, save }) {
             $('key').value = settings.apiKey;
             $('model').value = settings.model;
         }
-        for (const id of ['address', 'delivery', 'key', 'model']) $(id).disabled = !settings || pending() === 'connection';
+        for (const id of ['address', 'delivery', 'key', 'model', 'reset-address']) $(id).disabled = !settings || pending() === 'connection';
         $('save-connection').disabled = Boolean(pending()) || !connectionChanged();
     }
 
@@ -203,11 +204,7 @@ export function mount({ showView, report, preview, pending, save }) {
     $('key').addEventListener('input', () => renderControls());
     $('model').addEventListener('input', () => renderControls());
     $('delivery').addEventListener('change', () => renderControls());
-    $('address').addEventListener('input', () => {
-        const saved = settings;
-        if ($('address').value.trim() !== saved.baseUrl && $('key').value === saved.apiKey) $('key').value = '';
-        renderControls();
-    });
+    mountApiAddress(OFFICIAL_URL, () => renderControls());
     $('connection').addEventListener('submit', event => {
         event.preventDefault();
         if (!connectionChanged()) return;

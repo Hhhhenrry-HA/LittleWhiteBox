@@ -40,6 +40,13 @@
             </div>
         </footer>
     </main>
+    <template id="api-address-field">
+        <div class="address address-with-reset">
+            <label for="address">API 地址</label>
+            <button id="reset-address" class="plain" type="button" disabled>恢复官方地址</button>
+            <input id="address" type="url" spellcheck="false" autocomplete="off" disabled>
+        </div>
+    </template>
     <script type="module">
         import { loadBuildEntry, reportBuildFailure } from '../../../core/build-assets.js';
         loadBuildEntry('apps/tts-provider-settings').catch(reportBuildFailure);

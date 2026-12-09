@@ -28,6 +28,7 @@ import { createModuleEvents, event_types } from "../../../../core/event-manager.
 import { ComfyDrawStorage } from "../../../../core/server-storage.js";
 import { generateAndParseScenePlan, prepareScenePlannerInput } from "../../shared/scene-planner.js";
 import { createSceneSource, normalizeMessageSceneSourceText } from "../../shared/scene-source.js";
+import { planChatSceneSelection, prepareChatSceneSelection, selectionPlannerOptions } from "../../shared/scene-selection.js";
 import { stripDrawImageSlots } from "../../shared/image-marker-syntax.js";
 import { bindScenePlanSource } from "../../shared/scene-placement.js";
 import { retryScenePlanning } from "../../shared/planner-retry.js";
@@ -4080,6 +4081,7 @@ async function buildComfyScenePlannerOptions({
     onStateChange,
     providerSettings,
     sharedSettings,
+    selection,
 }) {
     await loadSharedDrawSettings();
 
@@ -4091,7 +4093,8 @@ async function buildComfyScenePlannerOptions({
     const filterRules = sharedDrawSettings.messageFilterRules?.length
         ? sharedDrawSettings.messageFilterRules
         : DEFAULT_MESSAGE_FILTER_RULES;
-    const sceneSource = createSceneSource(sourceText, { filterRules });
+    const selected = selection && prepareChatSceneSelection(message.mes, selection, filterRules);
+    const sceneSource = selected ? selected.fullSource : createSceneSource(sourceText, { filterRules });
     if (!sceneSource.content) throw new Error('消息内容为空（可能被过滤规则清空）');
 
     const presentCharacters = detectPresentCharacters(sceneSource.content, characterLibraryFromSettings(sharedDrawSettings));
@@ -4112,6 +4115,7 @@ async function buildComfyScenePlannerOptions({
     const promptPreset = getActivePromptPreset(comfySettings) || DEFAULT_PROMPT_CONFIG;
     return {
         sceneSource,
+        selected,
         plannerOptions: {
             sceneSource,
             presentCharacters,
@@ -4722,6 +4726,10 @@ async function runPreparedComfySlots(input) {
     }
 }
 
+function generateSelectionImages({ messageId, selectionText, expectedSourceText, onStateChange }) {
+    return generateAndInsertImages({ messageId, onStateChange }, { selectionText, expectedSourceText });
+}
+
 export async function generateAndInsertImages({
     messageId,
     promptOverride = '',
@@ -4729,7 +4737,7 @@ export async function generateAndInsertImages({
     paramsOverride = {},
     onStateChange,
     automatic = false,
-} = {}) {
+} = {}, selection) {
     let resolvedMessageId = Number.isFinite(Number(messageId)) ? Number(messageId) : findLastAIMessageId();
     if (resolvedMessageId < 0) throw new Error('未找到可出图的 AI 消息');
 
@@ -4744,7 +4752,7 @@ export async function generateAndInsertImages({
         await loadSharedDrawSettings();
         const { ctx, message, messageId: liveId } = resolveFloorImageJobTarget(job, getContext());
         resolvedMessageId = liveId;
-        if (!message || message.is_user) throw new Error('消息不存在或不是 AI 消息');
+        if (!message || message.is_user || (selection && message.is_system)) throw new Error('消息不存在或不是 AI 消息');
 
         const comfySettings = cloneSettingsObject(getSettings());
         const sharedSettingsSnapshot = cloneSettingsObject(getSharedDrawSettings());
@@ -4758,14 +4766,16 @@ export async function generateAndInsertImages({
                 signal,
                 preparePlanner: async ({ maxPlanImages }) => {
                     job.phase = 'llm';
-                    const { plannerOptions } = await buildComfyScenePlannerOptions({
+                    const { selected, plannerOptions } = await buildComfyScenePlannerOptions({
                         message,
                         signal,
                         onStateChange,
                         providerSettings: comfySettings,
                         sharedSettings: sharedSettingsSnapshot,
+                        selection,
                     });
-                    return prepareScenePlannerInput({ ...plannerOptions, maxPlanImages, executionTarget: 'server' });
+                    const options = selected ? selectionPlannerOptions(selected, plannerOptions) : { ...plannerOptions, maxPlanImages };
+                    return prepareScenePlannerInput({ ...options, executionTarget: 'server' });
                 },
                 createGenerationRecipe: prepared => createComfyGenerationRecipe({
                     settings: comfySettings,
@@ -4785,6 +4795,13 @@ export async function generateAndInsertImages({
 
         job.phase = 'llm';
         onStateChange?.('llm', toScenePlannerProgress());
+        if (selection) {
+            const { selected, plannerOptions } = await buildComfyScenePlannerOptions({
+                message, signal, onStateChange, providerSettings: comfySettings, sharedSettings: sharedSettingsSnapshot, selection,
+            });
+            const planned = await planChatSceneSelection(selected, plannerOptions, job, getContext);
+            return await runPreparedComfySlots({ ...planned, settings: comfySettings, job, onStateChange });
+        }
         // 规划期间正文若被改动，按最新正文重新规划（指数退避，次数同 Agent 重试设置）。
         const { tasks } = await retryScenePlanning(async (retryNumber) => {
             // 换了楼层/分支就不再重试：这里会抛出原有的“原文或分支已变化”。
@@ -4938,6 +4955,7 @@ export async function initComfyDraw() {
         generateComfyImage,
         generateImagesFromText,
         generateAndInsertImages,
+        generateSelectionImages,
         getEffectiveParams,
         abortGeneration,
         isEnabled: () => moduleInitialized,

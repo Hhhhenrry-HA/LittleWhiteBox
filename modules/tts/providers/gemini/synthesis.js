@@ -1,12 +1,11 @@
 import { MediaApiError, requireFields } from '../../../../shared/media-api.js';
 import { sha256 } from '../../../../libs/js-sha256.mjs';
-import { COPY, PCM_RATE, requestSpeech } from './api.js';
+import { COPY, requestSpeech } from './api.js';
 import { isConfigured, playbackPreferences, resolveApiBase, SETTINGS_KEY } from './config.js';
-import { CONNECTIONS } from '../../tts-relay-contract.js';
 import { speechBody } from './protocol.js';
+import { makeWav, wavSamples } from './audio.js';
 
 const fields = ['speaker', 'model', 'format', 'speed', 'language', 'emotion', 'contextTexts', 'signal', 'onProgress'];
-const WAV_HEADER_SIZE = 44;
 export const normalizeEmotion = value => typeof value === 'string' ? value.trim() : '';
 export const describeError = error => error.code === 'invalid_result' ? COPY.invalidAudio : error.message;
 
@@ -34,26 +33,14 @@ function prepareRequest(text, options, config, purpose) {
         speed === 1 ? '' : `Speak at ${speed}× normal pace.`].map(normalizeEmotion).filter(Boolean).join('\n');
     const { connection, apiKey = '' } = settings;
     return {
-        base: resolveApiBase(settings.baseUrl, connection === CONNECTIONS.server), apiKey, connection,
+        base: resolveApiBase(settings.baseUrl), apiKey, connection,
         speech: { model: model.trim(), voice: speaker.trim(), text, style },
     };
 }
 
 export function buildCacheKey({ base, apiKey, speech }) {
+    // Retain the existing key for the same endpoint, account, model, voice, text and style.
     return `tts:gemini:${sha256(JSON.stringify([base, sha256(apiKey), speechBody(speech)]))}`;
-}
-
-function makeWav({ chunks, byteLength }) {
-    const header = new ArrayBuffer(WAV_HEADER_SIZE);
-    const view = new DataView(header);
-    for (const [offset, value] of [[0, 0x52494646], [8, 0x57415645], [12, 0x666d7420], [36, 0x64617461]]) {
-        view.setUint32(offset, value);
-    }
-    for (const [offset, value] of [[4, byteLength + 36], [16, 16], [24, PCM_RATE], [28, PCM_RATE * 2], [40, byteLength]]) {
-        view.setUint32(offset, value, true);
-    }
-    for (const [offset, value] of [[20, 1], [22, 1], [32, 2], [34, 16]]) view.setUint16(offset, value, true);
-    return new Blob([header, ...chunks], { type: 'audio/wav' });
 }
 
 export async function synthesize(text, options, config, cache, purpose = 'public', onChunk) {
@@ -66,9 +53,9 @@ export async function synthesize(text, options, config, cache, purpose = 'public
         const audio = cached.entry.blob;
         onProgress?.({ state: 'cached' });
         if (onChunk) {
-            const bytes = await audio.slice(WAV_HEADER_SIZE).arrayBuffer();
+            const bytes = await audio.arrayBuffer();
             signal?.throwIfAborted();
-            onChunk(new Uint8Array(bytes));
+            onChunk(wavSamples(new Uint8Array(bytes)));
         }
         return audio;
     }
