@@ -367,12 +367,6 @@ function normalizeImages(images, options = {}) {
         const chars = image.characters.map((character, characterIndex) => (
             normalizeCharacter(character, `${path}.characters[${characterIndex}]`, presentCharacters, centerMode, resolvedForms)
         ));
-        if (easterEgg && imageIndex === images.length - 1) {
-            const manuscript = String(sceneSource?.content || '').toLowerCase();
-            if (!chars.some((character, index) => resolvedForms[index] || manuscript.includes(character.name.toLowerCase()))) {
-                failSchema(`${path}.characters`, '彩蛋图至少包含一位正文登场角色', image.characters);
-            }
-        }
         // 整图正向提示词的追加位：可选字段，编译器拼在所有角色之后（整条提示词最末尾）。
         // 不进 REQUIRED_IMAGE_FIELDS、不影响 maxCharactersPerImage；未提交时不出键（无感知）。
         const postPrompt = optionalString(image, 'post_prompt', path);
@@ -398,7 +392,14 @@ function normalizeImages(images, options = {}) {
     // 彩蛋开关只由代码裁决：不依赖模型自觉标记，images 末项固定视为彩蛋，
     // 模型漏写或多写都不会改变这个归属。
     if (easterEgg) {
-        tasks[tasks.length - 1].kind = EASTER_EGG_TASK_KIND;
+        const bonus = tasks.at(-1);
+        // 正文用代词时，规划器给正文图里的人取的称呼也能用于彩蛋。
+        const depicted = new Set(tasks.slice(0, -1).flatMap(task => task.chars.map(character => character.name.toLowerCase())));
+        const manuscript = String(sceneSource?.content || '').toLowerCase();
+        if (!bonus.chars.some(({ name }, i) => bonus.resolvedForms[i] || depicted.has(name.toLowerCase()) || manuscript.includes(name.toLowerCase()))) {
+            failSchema(`images[${tasks.length - 1}].characters`, '彩蛋图至少包含一位正文登场角色', images.at(-1).characters);
+        }
+        bonus.kind = EASTER_EGG_TASK_KIND;
     }
 
     return tasks;

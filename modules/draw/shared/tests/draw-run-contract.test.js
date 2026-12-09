@@ -128,9 +128,11 @@ test('background NovelAI accepts Vibe selections and retains them through valida
 // Acceptance: the extra paid request uses the selected recipe and keeps its
 // ownership and title when delivered through the backend to a chat slot.
 test('NovelAI bonus drawing survives the built backend, the image request, and chat/gallery delivery', async t => {
+    const source = '我把伞递给她，她笑着接了过去。';
+    const character = { name: '黑发女孩', appear: 'black hair' };
     const prepared = await prepareScenePlannerInput({
         messageText: source, maxImages: 1, maxPlanImages: 2, maxCharactersPerImage: 1,
-        easterEgg: true, presentCharacters: [{ name: 'Robin', appearance: 'black hair' }],
+        easterEgg: true, plannerRetry: { maxRetries: 0 },
         agentOptions: { providerConfig: resolveActiveProviderConfig({
             provider: 'openai-compatible', model: 'offline-model', baseUrl: 'https://model.invalid', apiKey: 'offline-fixture',
         }) },
@@ -144,8 +146,8 @@ test('NovelAI bonus drawing survives the built backend, the image request, and c
     };
     const accepted = validate(createScenePlannerEnvelope({ runId, imageProvider: 'novelai', prepared, generationRecipe })).envelope;
     const result = { toolCalls: [{ name: 'submit_scene_plan', arguments: { images: [
-        { insert_after: 1, scene: 'seaside', characters: [] },
-        { insert_after: 1, scene: 'ocean festival', title: 'Ocean festival', characters: [{ name: 'Robin' }] },
+        { insert_after: 1, scene: 'holding an umbrella', characters: [character] },
+        { insert_after: 1, scene: 'ocean festival', title: 'Ocean festival', characters: [character] },
     ] } }] };
     const tasks = await runtime.executePreparedScenePlanner(accepted, { agentCaller: async () => ({ result }), logger: () => {} });
     const compiled = runtime.compileDrawRunImages('novelai', tasks, accepted.generationRecipe);
