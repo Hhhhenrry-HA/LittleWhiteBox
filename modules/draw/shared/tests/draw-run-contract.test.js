@@ -130,8 +130,9 @@ test('background NovelAI accepts Vibe selections and retains them through valida
 test('NovelAI bonus drawing survives the built backend, the image request, and chat/gallery delivery', async t => {
     const source = '我把伞递给她，她笑着接了过去。';
     const character = { name: '黑发女孩', appear: 'black hair' };
+    const companions = Array.from({ length: 10 }, (_, i) => ({ name: `同伴${i}`, appear: `costume ${i}` }));
     const prepared = await prepareScenePlannerInput({
-        messageText: source, maxImages: 1, maxPlanImages: 2, maxCharactersPerImage: 1,
+        messageText: source, maxImages: 1, maxPlanImages: 2, maxCharactersPerImage: 0,
         easterEgg: true, plannerRetry: { maxRetries: 0 },
         agentOptions: { providerConfig: resolveActiveProviderConfig({
             provider: 'openai-compatible', model: 'offline-model', baseUrl: 'https://model.invalid', apiKey: 'offline-fixture',
@@ -140,25 +141,31 @@ test('NovelAI bonus drawing survives the built backend, the image request, and c
     });
     const runId = 'bonus-run-fixture';
     const generationRecipe = { ...recipeFor('novelai'), presetId: 'story', seeds: [1, 2],
-        easterEggOverride: { presetId: 'bonus', seed: 543, params: { model: 'nai-diffusion-4-5-full' },
+        easterEggOverride: { presetId: 'bonus', seed: 543, params: { model: 'nai-diffusion-5-full' },
             positivePrefix: 'watercolor', negativePrefix: '', overrideSize: 'default',
             preferCharacterReference: false, vibeReferences: [] },
     };
     const accepted = validate(createScenePlannerEnvelope({ runId, imageProvider: 'novelai', prepared, generationRecipe })).envelope;
     const result = { toolCalls: [{ name: 'submit_scene_plan', arguments: { images: [
-        { insert_after: 1, scene: 'holding an umbrella', characters: [character] },
-        { insert_after: 1, scene: 'ocean festival', title: 'Ocean festival', characters: [character] },
+        { insert_after: 1, scene: 'holding an umbrella', characters: [character, ...companions] },
+        { insert_after: 1, scene: 'ocean festival', title: 'Ocean festival', characters: [
+            { ...character, name: '撑伞的女孩' }, ...companions.map((c, i) => ({ ...c, name: `游客${i}` })),
+        ] },
     ] } }] };
     const tasks = await runtime.executePreparedScenePlanner(accepted, { agentCaller: async () => ({ result }), logger: () => {} });
     const compiled = runtime.compileDrawRunImages('novelai', tasks, accepted.generationRecipe);
     const direct = prepareImageInput('novelai', tasks, generationRecipe);
     assert.deepEqual(direct.compiledBatch.items, compiled.items);
     assert.equal(compiled.items[0].request.payload.model, 'nai-diffusion-4-full');
-    assert.equal(compiled.items[1].request.payload.model, 'nai-diffusion-4-5-full');
+    assert.equal(compiled.items[1].request.payload.model, 'nai-diffusion-5-full');
+    assert.equal(compiled.items[0].request.payload.parameters.characterPrompts.length, 11);
+    assert.equal(compiled.items[1].request.payload.parameters.characterPrompts.length, 10);
+    assert.deepEqual(direct.metadata[1].continuityChars.map(c => c.name), tasks[1].chars.slice(0, 10).map(c => c.name));
     assert.equal(compiled.items[1].request.payload.parameters.seed, 543);
     const following = prepareImageInput('novelai', tasks, { ...generationRecipe, easterEggOverride: undefined });
     assert.equal(following.metadata[1].presetId, 'story');
     assert.equal(following.metadata[1].easterEgg, true);
+    assert.equal(following.requests[1].characterPrompts.length, 11);
 
     const sourceHash = accepted.sourceHash;
     const handoff = normalizeDrawRunHandoff({ id: runId, provider: 'novelai', state: 'dispatched', sourceHash,
@@ -190,7 +197,7 @@ test('NovelAI bonus drawing survives the built backend, the image request, and c
         },
     });
     assert.equal(delivered.success, 2);
-    assert.deepEqual(purchased, ['nai-diffusion-4-full', 'nai-diffusion-4-5-full']);
+    assert.deepEqual(purchased, ['nai-diffusion-4-full', 'nai-diffusion-5-full']);
     assert.ok(byIndex.every(item => h.messages[0].mes.includes(`[image:${item.slotId}]`)));
     // The host owns the eventual chat save for prepared placements.
     await h.ctx.saveChat();

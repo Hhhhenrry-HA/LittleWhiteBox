@@ -13,7 +13,7 @@ import { IMAGE_SAVE_LABEL_HTML } from './image-save-ui.js';
 import { saveImageToServer, getImageFolderName as getChatCharacterName } from './image-save.js';
 import { normalizeMediaUrl } from './media-url.js';
 import { parseBase64Image, base64ToBlob } from './preview-image-url.js';
-import { GALLERY_METADATA_INDEX, withGalleryMetadata, galleryMetadataFromKey } from './gallery-metadata.js';
+import { GALLERY_METADATA_INDEX, BONUS_HISTORY_INDEX, bonusHistoryKey, withGalleryMetadata, galleryMetadataFromKey } from './gallery-metadata.js';
 import { createGalleryImageWindow } from './gallery-image-window.js';
 import { getSafeViewportStyles, observeViewport } from '../../../shared/common/viewport.js';
 import { getImageChatIdentity } from './chat-image-persistence.js';
@@ -33,7 +33,7 @@ const deleteCurrentGalleryImageEvent = observeAsyncCallback(deleteCurrentGallery
 const DB_NAME = 'xb_novel_draw_previews';
 const DB_STORE = 'previews';
 const DB_SELECTIONS_STORE = 'selections';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 const CACHE_TTL = 5 * 60 * 1000;
 const PREVIEW_CACHE_LIMIT = 64;
 const PREVIEW_OBJECT_URL_LIMIT = 128;
@@ -404,12 +404,16 @@ export async function openDB() {
             // Released v1-v3 rows have inline base64. Upgrade one row at a time;
             // an aborted upgrade leaves the original database intact.
             const previews = e.target.transaction.objectStore(DB_STORE);
-            if (!previews.indexNames.contains(GALLERY_METADATA_INDEX)) {
-                previews.createIndex(GALLERY_METADATA_INDEX, GALLERY_METADATA_INDEX);
+            const needsGalleryKeys = !previews.indexNames.contains(GALLERY_METADATA_INDEX);
+            if (needsGalleryKeys) previews.createIndex(GALLERY_METADATA_INDEX, GALLERY_METADATA_INDEX);
+            previews.createIndex(BONUS_HISTORY_INDEX, BONUS_HISTORY_INDEX);
+            if (e.oldVersion > 0) {
                 previews.openCursor().onsuccess = event => {
                     const cursor = event.target.result;
                     if (!cursor) return;
-                    cursor.update(withGalleryMetadata(cursor.value));
+                    const record = cursor.value;
+                    // v4 images already have gallery keys; only backfill successful bonus rows.
+                    if (needsGalleryKeys || bonusHistoryKey(record)) cursor.update(withGalleryMetadata(record));
                     cursor.continue();
                 };
             }
@@ -1941,28 +1945,20 @@ export async function getRecentEasterEggTitles({ chatId, beforeMessageId = null,
     const hasBefore = beforeMessageId != null && Number.isFinite(before);
     return new Promise((resolve, reject) => {
         try {
-            const latestByTitle = new Map();
+            const titles = new Set();
             const tx = database.transaction(DB_STORE, 'readonly');
-            const request = tx.objectStore(DB_STORE).index('chatId').openCursor(wantedChatId);
+            const range = IDBKeyRange.bound([wantedChatId], [wantedChatId, []]);
+            const request = tx.objectStore(DB_STORE).index(BONUS_HISTORY_INDEX).openKeyCursor(range, 'prev');
             request.onsuccess = () => {
                 const cursor = request.result;
                 if (!cursor) return;
-                const record = cursor.value;
-                cursor.continue();
-                if (!record || record.status !== 'success') return;
-                if (record.easterEgg !== true) return;
-                const messageId = Number(record.messageId);
-                if (hasBefore && Number.isFinite(messageId) && messageId >= before) return;
-                const title = String(record.title || '').trim();
-                if (!title) return;
-                const timestamp = Number(record.timestamp) || 0;
-                if (!latestByTitle.has(title) || timestamp > latestByTitle.get(title)) latestByTitle.set(title, timestamp);
+                const [, , floor, title] = cursor.key;
+                if (!(hasBefore && Number(floor) >= before)) titles.add(title);
+                if (titles.size < Math.max(1, limit)) cursor.continue();
             };
             request.onerror = () => reject(request.error);
-            tx.oncomplete = () => resolve([...latestByTitle]
-                .sort((a, b) => b[1] - a[1])
-                .slice(0, Math.max(1, limit))
-                .map(([title]) => title));
+            tx.onabort = () => reject(tx.error);
+            tx.oncomplete = () => resolve([...titles]);
         } catch (e) {
             reject(e);
         }

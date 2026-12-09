@@ -324,7 +324,9 @@ function findSelectionEnd(content, selection) {
     const projectedNeedle = needle.split('').filter(char => !noise.test(char)).join('');
     if (!projectedNeedle) return -1;
     const offsets = [];
-    const projected = content.split('').filter((char, index) => {
+    // The browser displays blockquotes without the line prefixes. Keep raw indices.
+    const visible = content.replace(/^ {0,3}(?:>[ \t]?)+/gm, prefix => ' '.repeat(prefix.length));
+    const projected = visible.split('').filter((char, index) => {
         if (noise.test(char)) return false;
         offsets.push(index);
         return true;

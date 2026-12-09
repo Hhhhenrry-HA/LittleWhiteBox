@@ -3969,7 +3969,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/novelai/compiler.js",
       "relativePath": "modules/draw/providers/novelai/compiler.js",
       "extension": ".js",
-      "sizeBytes": 15740
+      "sizeBytes": 16653
     },
     {
       "source": "littlewhitebox",
@@ -4039,7 +4039,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/novelai/novel-draw.js",
       "relativePath": "modules/draw/providers/novelai/novel-draw.js",
       "extension": ".js",
-      "sizeBytes": 270648
+      "sizeBytes": 270796
     },
     {
       "source": "littlewhitebox",
@@ -5082,7 +5082,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/gallery-cache.js",
       "relativePath": "modules/draw/shared/gallery-cache.js",
       "extension": ".js",
-      "sizeBytes": 91975
+      "sizeBytes": 91913
     },
     {
       "source": "littlewhitebox",
@@ -5103,7 +5103,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/gallery-metadata.js",
       "relativePath": "modules/draw/shared/gallery-metadata.js",
       "extension": ".js",
-      "sizeBytes": 1033
+      "sizeBytes": 1548
     },
     {
       "source": "littlewhitebox",
@@ -5649,7 +5649,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/scene-plan-contract.js",
       "relativePath": "modules/draw/shared/scene-plan-contract.js",
       "extension": ".js",
-      "sizeBytes": 22634
+      "sizeBytes": 22214
     },
     {
       "source": "littlewhitebox",
@@ -5789,7 +5789,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/scene-source.js",
       "relativePath": "modules/draw/shared/scene-source.js",
       "extension": ".js",
-      "sizeBytes": 14703
+      "sizeBytes": 14887
     },
     {
       "source": "littlewhitebox",
@@ -6153,7 +6153,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/tests/draw-run-contract.test.js",
       "relativePath": "modules/draw/shared/tests/draw-run-contract.test.js",
       "extension": ".js",
-      "sizeBytes": 17893
+      "sizeBytes": 18503
     },
     {
       "source": "littlewhitebox",
@@ -6237,7 +6237,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/tests/gallery-metadata.test.js",
       "relativePath": "modules/draw/shared/tests/gallery-metadata.test.js",
       "extension": ".js",
-      "sizeBytes": 3250
+      "sizeBytes": 5803
     },
     {
       "source": "littlewhitebox",
@@ -6265,7 +6265,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/tests/helpers/draw-journey.js",
       "relativePath": "modules/draw/shared/tests/helpers/draw-journey.js",
       "extension": ".js",
-      "sizeBytes": 7393
+      "sizeBytes": 7443
     },
     {
       "source": "littlewhitebox",
@@ -6608,7 +6608,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/tests/scene-planner-layout-request.test.js",
       "relativePath": "modules/draw/shared/tests/scene-planner-layout-request.test.js",
       "extension": ".js",
-      "sizeBytes": 24133
+      "sizeBytes": 24017
     },
     {
       "source": "littlewhitebox",
@@ -6636,7 +6636,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/tests/scene-source-filtering.test.js",
       "relativePath": "modules/draw/shared/tests/scene-source-filtering.test.js",
       "extension": ".js",
-      "sizeBytes": 8223
+      "sizeBytes": 8893
     },
     {
       "source": "littlewhitebox",
@@ -22764,7 +22764,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/plugin-entry.js",
       "relativePath": "plugin-entry.js",
       "extension": ".js",
-      "sizeBytes": 62610
+      "sizeBytes": 62297
     },
     {
       "source": "littlewhitebox",

@@ -61,7 +61,6 @@ import { multimodalProviders } from './modules/draw/providers/multimodal/runtime
 import { createDrawPublicApi } from './modules/draw/shared/public-api.js';
 import { capturePublicGallery } from './modules/draw/shared/public-gallery.js';
 import { setupDrawGenerateInterceptor } from "./modules/draw/shared/draw-common.js";
-import { initSelectionImage, cleanupSelectionImage } from "./modules/draw/shared/selection-image.js";
 import { startGroupPresetWatcher, stopGroupPresetWatcher } from "./modules/draw/shared/character-group-presets-runtime.js";
 import { startImageJobRecovery, stopImageJobRecovery } from "./modules/draw/shared/image-job-recovery-runtime.js";
 import {
@@ -636,12 +635,6 @@ async function initDrawFeatures() {
         registerModuleCleanup('chatMessageImages', cleanupChatMessageImages);
     } catch (e) {
         console.error('[LittleWhiteBox] 初始化聊天图片失败:', e);
-    }
-    try {
-        initSelectionImage();
-        registerModuleCleanup('selectionImage', cleanupSelectionImage);
-    } catch (e) {
-        console.error('[LittleWhiteBox] 初始化选段生图失败:', e);
     }
 }
 

@@ -288,11 +288,25 @@ export function resolveNovelTaskRecipe(task, recipe) {
         : recipe;
 }
 
+// Scene characters are already ordered by importance. Limit only the bonus
+// image to its own model's capacity, including reference selection and redraw.
+function fitBonusCast(task, taskRecipe) {
+    if (task.kind !== EASTER_EGG_TASK_KIND) return task;
+    const limit = getNovelModelCapability(taskRecipe.params?.model ?? taskRecipe.defaultParams?.model).maxCharactersPerImage;
+    if (!limit || !(task.chars?.length > limit || task.characterPrompts?.length > limit)) return task;
+    return { ...task,
+        ...(task.chars ? { chars: task.chars.slice(0, limit) } : {}),
+        ...(task.resolvedForms ? { resolvedForms: task.resolvedForms.slice(0, limit) } : {}),
+        ...(task.characterPrompts ? { characterPrompts: task.characterPrompts.slice(0, limit) } : {}),
+    };
+}
+
 export function getSelectedNovelReferenceFiles(tasks, recipe) {
     const knownById = new Map((recipe.knownCharacters || []).map(character => [character.id, character]));
-    return [...new Set(tasks.map(task => selectImageReferences(
-        withLibraryIdentity(task), knownById, resolveNovelTaskRecipe(task, recipe),
-    ).characterReferenceFile).filter(Boolean))];
+    return [...new Set(tasks.map(task => {
+        const taskRecipe = resolveNovelTaskRecipe(task, recipe);
+        return selectImageReferences(withLibraryIdentity(fitBonusCast(task, taskRecipe)), knownById, taskRecipe).characterReferenceFile;
+    }).filter(Boolean))];
 }
 
 export function compile(scenePlan, generationRecipe) {
@@ -315,9 +329,10 @@ export function compile(scenePlan, generationRecipe) {
         throw new TypeError('NovelAI generationRecipe.autoLearnMode 无效');
     }
     const knownById = new Map((recipe.knownCharacters || []).map(character => [character.id, character]));
-    const prepared = tasks.map((task, index) => {
+    const prepared = tasks.map((input, index) => {
+        const taskRecipe = resolveNovelTaskRecipe(input, recipe);
+        const task = fitBonusCast(input, taskRecipe);
         const easterEgg = task.kind === EASTER_EGG_TASK_KIND;
-        const taskRecipe = resolveNovelTaskRecipe(task, recipe);
         const seed = easterEgg ? recipe.easterEggOverride?.seed ?? recipe.seeds[index] : recipe.seeds[index];
         const promptData = compileNovelPromptForTask(task, taskRecipe);
         const continuityChars = withLibraryIdentity(task);

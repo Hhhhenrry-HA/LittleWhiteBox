@@ -393,10 +393,7 @@ function normalizeImages(images, options = {}) {
     // 模型漏写或多写都不会改变这个归属。
     if (easterEgg) {
         const bonus = tasks.at(-1);
-        // 正文用代词时，规划器给正文图里的人取的称呼也能用于彩蛋。
-        const depicted = new Set(tasks.slice(0, -1).flatMap(task => task.chars.map(character => character.name.toLowerCase())));
-        const manuscript = String(sceneSource?.content || '').toLowerCase();
-        if (!bonus.chars.some(({ name }, i) => bonus.resolvedForms[i] || depicted.has(name.toLowerCase()) || manuscript.includes(name.toLowerCase()))) {
+        if (!bonus.chars.length) {
             failSchema(`images[${tasks.length - 1}].characters`, '彩蛋图至少包含一位正文登场角色', images.at(-1).characters);
         }
         bonus.kind = EASTER_EGG_TASK_KIND;

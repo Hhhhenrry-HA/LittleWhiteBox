@@ -14,6 +14,14 @@ test('a selected paragraph inserts into the raw floor after hidden reasoning and
     assert.equal(resolveSceneSelection(original, '不存在的选段').placement, null);
 });
 
+test('selection spanning narration and nested quotes inserts after the visible selection and preserves literal greater-than', () => {
+    const source = '黑发女孩抬起头。\n> 她**轻声**说。\n> > 雨停了。\n他看了看窗外。';
+    const { placement } = resolveSceneSelection(source, '黑发女孩抬起头。\n她轻声说。\n雨停了。');
+    assert.equal(insertScenePlacementsPreservingSlots(source, [{ placement, content: '[image:q]' }], { block: true }),
+        source.replace('雨停了。\n', '雨停了。\n[image:q]\n'));
+    assert.equal(resolveSceneSelection('数值 A > B 才成立。', '数值 A B 才成立。').placement, null);
+});
+
 // Filtering regression: a tag mentioned inside a hidden block was paired with a
 // later closing tag, removing the intervening story from planning.
 test('a tag mention inside a hidden block cannot swallow the story or shift its placement offsets', () => {

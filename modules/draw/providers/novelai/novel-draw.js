@@ -234,6 +234,7 @@ import { retryScenePlanning } from "../../shared/planner-retry.js";
 import { pickNeighborAfterRemoval, reorderPresetsByIds } from "../../shared/preset-order.js";
 import { submitPreparedChatImages, registerPreparedImageProvider } from "../../shared/prepared-chat-images.js";
 import { EASTER_EGG_TASK_KIND } from "../../shared/scene-plan-contract.js";
+import { initSelectionImage, cleanupSelectionImage } from '../../shared/selection-image.js';
 import { prepareImageInput } from '../../shared/prepared-image-input.js';
 import { acquireFloorImageJob, getFloorImageJob, getFloorImageJobs, getFloorImagePhase, getFloorImageState, releaseFloorImageJob, observeFloorImageJob, failFloorImageJob, clearFloorImageJobs, resolveFloorImageJobTarget, rebaseFloorImageJobsAfterSwipeDeletion } from '../../shared/floor-image-job.js';
 import { createImageRequestAttempt, imageHttpFailure, withImageRequestOutcome, ImageRequestOutcome } from '../../shared/image-request-outcome.js';
@@ -5381,12 +5382,14 @@ export async function initNovelDraw() {
         loadSettings,
     };
 
+    initSelectionImage();
     window.registerModuleCleanup?.(MODULE_KEY, cleanupNovelDraw);
     console.log('[NovelDraw] 模块已初始化');
     return true;
 }
 
 export async function cleanupNovelDraw() {
+    cleanupSelectionImage();
     preparedImageDispose?.();
     preparedImageDispose = null;
     const cleanupGeneration = ++moduleLifecycleGeneration;
