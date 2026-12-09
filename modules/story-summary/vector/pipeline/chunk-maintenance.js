@@ -8,9 +8,9 @@ import { getMeta, hasStoredChunksAfterFloor } from '../storage/chunk-store.js';
 export async function maintainChunks(options) {
     let incremental = { built: 0, chunks: [] };
     try {
-        const { lastChunkFloor } = await getMeta(options.targetChatId);
+        const { lastChunkFloor, legacyHeld } = await getMeta(options.targetChatId);
         const storedBeyondProgress = await hasStoredChunksAfterFloor(options.targetChatId, lastChunkFloor, options.chatSnapshot.length);
-        if (!storedBeyondProgress) {
+        if (!storedBeyondProgress && !legacyHeld?.chunks?.length) {
             incremental = await buildIncrementalChunks(options);
             if (!incremental.success) return incremental;
         }

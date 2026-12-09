@@ -11,6 +11,8 @@ import { registerToToolbar, removeFromToolbar } from '../../widgets/message-tool
 
 const FLOAT_POS_KEY = 'xb_tts_float_pos';
 const INITIAL_RENDER_LIMIT = 1;
+const PLAY_LABEL = '播放';
+const RETRY_LABEL = '继续重试';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 状态
@@ -149,6 +151,14 @@ const STYLES = `
 
 .xb-tts-btn:active {
     transform: scale(0.92);
+}
+
+.xb-tts-btn[data-retry] {
+    width: auto;
+    padding: 0 8px;
+    border-radius: 14px;
+    color: var(--error);
+    white-space: nowrap;
 }
 
 .xb-tts-auto-dot {
@@ -705,7 +715,7 @@ function createCapsuleElement(mode) {
 
     const playBtn = document.createElement('button');
     playBtn.className = 'xb-tts-btn play-btn';
-    playBtn.title = '播放';
+    playBtn.title = PLAY_LABEL;
     playBtn.textContent = '▶';
     const autoDot = document.createElement('span');
     autoDot.className = 'xb-tts-auto-dot';
@@ -717,7 +727,7 @@ function createCapsuleElement(mode) {
     info.appendChild(createWaveElement());
     const statusText = document.createElement('span');
     statusText.className = 'xb-tts-status';
-    statusText.textContent = '播放';
+    statusText.textContent = PLAY_LABEL;
     info.appendChild(statusText);
     const badge = document.createElement('span');
     badge.className = 'xb-tts-badge';
@@ -1165,10 +1175,11 @@ function updatePanelStateCore($cache, el, state) {
     let statusText = '';
     let playIcon = '▶';
     let showStop = false;
+    const retry = status === 'error' && Boolean(state.retry);
 
     switch (status) {
         case 'idle':
-            statusText = '播放';
+            statusText = PLAY_LABEL;
             break;
         case 'sending':
         case 'queued':
@@ -1196,12 +1207,17 @@ function updatePanelStateCore($cache, el, state) {
             statusText = '受阻';
             break;
         case 'error':
-            statusText = (state.error || '失败').slice(0, 8);
-            playIcon = '↻';
+            if (retry) playIcon = RETRY_LABEL;
+            else {
+                statusText = (state.error || '失败').slice(0, 8);
+                playIcon = '↻';
+            }
             break;
     }
 
     if ($cache.playBtn) {
+        $cache.playBtn.toggleAttribute('data-retry', retry);
+        $cache.playBtn.title = retry ? [RETRY_LABEL, state.error].filter(Boolean).join('：') : PLAY_LABEL;
         const existingDot = $cache.playBtn.querySelector('.xb-tts-auto-dot');
         $cache.playBtn.textContent = playIcon;
         if (existingDot) {
@@ -1366,7 +1382,7 @@ export function resetFloatingState() {
     floatingEl.dataset.status = 'idle';
     floatingEl.dataset.hasQueue = 'false';
 
-    if ($floatingCache.statusText) $floatingCache.statusText.textContent = '播放';
+    if ($floatingCache.statusText) $floatingCache.statusText.textContent = PLAY_LABEL;
     if ($floatingCache.badge) $floatingCache.badge.textContent = '0/0';
     if ($floatingCache.progressInner) $floatingCache.progressInner.style.width = '0%';
     if ($floatingCache.progressRange) {
@@ -1378,6 +1394,8 @@ export function resetFloatingState() {
     if ($floatingCache.usageText) $floatingCache.usageText.textContent = '-字';
 
     if ($floatingCache.playBtn) {
+        $floatingCache.playBtn.removeAttribute('data-retry');
+        $floatingCache.playBtn.title = PLAY_LABEL;
         const dot = $floatingCache.playBtn.querySelector('.xb-tts-auto-dot');
         $floatingCache.playBtn.textContent = '▶';
         if (dot) $floatingCache.playBtn.appendChild(dot);

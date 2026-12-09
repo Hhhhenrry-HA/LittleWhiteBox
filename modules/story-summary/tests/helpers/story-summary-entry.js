@@ -4,6 +4,8 @@ import { parse } from 'acorn';
 import { observeBackgroundTask } from '../../../../shared/common/async-errors.js';
 import { MEMORY_CHAT_MESSAGES } from '../../maintenance/chat-contract.js';
 import { SUMMARY_TRANSFER_COPY } from '../../transfer-copy.js';
+import { pendingChunkBoundary } from '../../data/source-read.js';
+import { removesSuffix } from '../../data/source-operation.js';
 import { countOwnedHidden, HIDE_OWNERSHIP_CLAIMED_KEY } from '../../hide-state.js';
 
 // Execute production entrypoints with explicit boundary dependencies. Never
@@ -14,7 +16,8 @@ const declarations = parse(source, { sourceType: 'module', ecmaVersion: 'latest'
     .map(node => node.type === 'ExportNamedDeclaration' ? node.declaration : node)
     .filter(Boolean);
 export function entry(names, dependencies) {
-    const context = vm.createContext({ observeBackgroundTask, MEMORY_CHAT_MESSAGES, SUMMARY_TRANSFER_COPY,
+    const context = vm.createContext({ observeBackgroundTask, MEMORY_CHAT_MESSAGES, SUMMARY_TRANSFER_COPY, pendingChunkBoundary, removesSuffix,
+        getVectorConfig: () => ({ enabled: false }), prepareOwnerCache: async () => {},
         countOwnedHidden, HIDE_OWNERSHIP_CLAIMED_KEY, ...dependencies });
     vm.runInContext(declarations.filter(node => node.type === 'FunctionDeclaration' ? names.includes(node.id.name)
         : node.type === 'VariableDeclaration' && node.declarations.some(item => names.includes(item.id.name)))

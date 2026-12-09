@@ -4795,7 +4795,7 @@
 		};
 	}
 	async function pa(t, e, n = {}) {
-		const r = Vr(n.queryVector), i = new Map((n.lexicalScores || []).map((g) => [g.chunkId, Number(g.score) || 0])), o = new Set(n.blockedChunkIds), a = /* @__PURE__ */ new Map(), u = /* @__PURE__ */ new Set(), s = /* @__PURE__ */ new Set(), c = /* @__PURE__ */ new Map(), h = [], l = [], d = {
+		const r = Vr(n.queryVector), i = new Map((n.lexicalScores || []).map((g) => [g.chunkId, Number(g.score) || 0])), o = new Set(n.blockedFloors), a = /* @__PURE__ */ new Map(), u = /* @__PURE__ */ new Set(), s = /* @__PURE__ */ new Set(), c = /* @__PURE__ */ new Map(), h = [], l = [], d = {
 			parents: 0,
 			floors: 0,
 			sourceCandidates: 0,
@@ -4825,10 +4825,10 @@
 		const b = new Set((n.sourceTurns || []).flatMap((g) => [g.floor, g.contextFloor].filter(Number.isInteger)));
 		let p = 0;
 		for (const [g, x] of e.chunksByFloor) {
-			if (await v(), Number.isInteger(n.hiddenThrough) && g > n.hiddenThrough || !b.has(g) && !m.some((D) => g >= D.start && g <= D.end)) continue;
+			if (await v(), g >= (n.blockedFromFloor ?? Infinity) || o.has(g) || Number.isInteger(n.hiddenThrough) && g > n.hiddenThrough || !b.has(g) && !m.some((D) => g >= D.start && g <= D.end)) continue;
 			const k = [];
 			for (const D of x) {
-				if (o.has(D.chunkId) || !String(D.text || "").trim()) continue;
+				if (!String(D.text || "").trim()) continue;
 				const B = Vr(e.chunkVectorsById.get(D.chunkId)?.vector), j = B && (!r || B.length === r.length) ? B : null;
 				d[j ? "vectorHits" : "missingVectors"]++;
 				const z = la(D, n.temporalCarrier);

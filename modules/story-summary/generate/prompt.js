@@ -5,7 +5,7 @@
 // 本模块只构建注入文本，不写入 extension_prompts。
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { getContext } from "../../../../../../extensions.js";
+import { getContext } from '../data/memory-context.js';
 import { xbLog } from "../../../core/debug-core.js";
 import { getPublishedSummaryStore as getSummaryStore, getFacts } from "../data/store.js";
 import { isRelationFact } from "../data/fact-predicates.js";
@@ -432,9 +432,8 @@ function groupL0ByFloor(l0List) {
  * @param {number} recentEnd
  * @returns {object[]}
  */
-function getRecentWindowL0Atoms(recentStart, recentEnd) {
+function getRecentWindowL0Atoms(recentStart, recentEnd, atoms = getStateAtoms() || []) {
     if (!Number.isFinite(recentStart) || !Number.isFinite(recentEnd) || recentEnd < recentStart) return [];
-    const atoms = getStateAtoms() || [];
     const out = [];
     for (const atom of atoms) {
         const floor = atom?.floor;
@@ -784,7 +783,7 @@ function buildNonVectorPrompt(store) {
     const sections = [];
 
     // [Constraints] L3 Facts (structured: people/world)
-    const allFacts = getFacts().filter(f => !f.retracted);
+    const allFacts = getFacts(store);
     const nonVectorPeopleDict = buildConstraintPeopleDict(
         { events: data.events || [] },
         []
@@ -1036,7 +1035,7 @@ async function buildVectorPrompt(store, recallResult, allEvents, focusCharacters
 
     const T_Constraint_Start = performance.now();
 
-    const allFacts = getFacts();
+    const allFacts = getFacts(store);
     const knownCharacters = getKnownCharacters(store);
     const filteredConstraints = filterConstraintsByRelevance(
         allFacts,
@@ -1449,7 +1448,7 @@ async function buildVectorPrompt(store, recallResult, allEvents, focusCharacters
     const recentEnd = hiddenThrough;
 
     if (recentEnd >= recentStart) {
-        const recentAllL0 = getRecentWindowL0Atoms(recentStart, recentEnd);
+        const recentAllL0 = getRecentWindowL0Atoms(recentStart, recentEnd, options.sourceRead?.atoms);
         const recentL0 = recentAllL0
             .filter(l0 => !usedEvidenceIds.has(l0EvidenceId(l0)))
             .filter(l0 => l0.floor >= recentStart && l0.floor <= recentEnd);
@@ -1734,7 +1733,7 @@ export async function buildVectorPromptText(excludeLastAi = false, options = {})
             recallResult?.focusCharacters || [],
             meta,
             recallResult?.metrics || null,
-            { captureEvidenceTrace },
+            { captureEvidenceTrace, sourceRead },
         );
         if (signal?.aborted) {
             return finish('', '召回已取消');

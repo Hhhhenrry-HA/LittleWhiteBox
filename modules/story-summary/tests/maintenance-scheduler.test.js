@@ -22,6 +22,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 const host = globalThis.__maintenanceSchedulerTest = {};
 const shims = {
     'extensions.js': 'export const getContext=()=>globalThis.__maintenanceSchedulerTest.context;',
+    'memory-context.js': 'export const getContext=()=>globalThis.__maintenanceSchedulerTest.context;',
     'script.js': 'export let chat_metadata=globalThis.__maintenanceSchedulerTest.metadata; export function reload(){chat_metadata=globalThis.__maintenanceSchedulerTest.metadata;} export const getRequestHeaders=()=>({});',
     'modules/story-summary/data/store.js': 'export const getSummaryStore=()=>globalThis.__maintenanceSchedulerTest.metadata.extensions.LittleWhiteBox.storySummary;',
     'modules/story-summary/data/config.js': 'export const getSummaryPanelConfig=()=>globalThis.__maintenanceSchedulerTest.config;',

@@ -5,28 +5,33 @@ import { buildCacheKey, describeError, prepareMessageRequest, synthesizeRequest 
 const WINDOW = 5;
 const planning = new WeakMap();
 
-async function plan({ segments, config, cache, signal }) {
-    const blocks = await Promise.all(segments.map(async (segment, index) => {
+async function plan({ segments, config, cache, signal, retry }) {
+    if (retry) return retry.parts.map(part => ({
+        ...part, request: prepareMessageRequest({ ...segments[part.sourceIndex], text: part.text }, config),
+    }));
+    const blocks = await Promise.all(segments.map(async (segment, sourceIndex) => {
         const request = prepareMessageRequest(segment, config);
-        const texts = splitFishText(segment.text, index === 0);
-        if (texts.length === 1) return [{ text: segment.text, request }];
+        const texts = splitFishText(segment.text, sourceIndex === 0);
+        const whole = { sourceIndex, text: segment.text, request };
+        if (texts.length === 1) return [whole];
         // The same recording may already exist as a whole (older messages or the
         // public synthesis API). Never buy the pieces when the user owns the audio.
         const existing = await cache.tryLoadLocalCache(request);
         signal.throwIfAborted();
-        if (existing?.entry?.blob) return [{ text: segment.text, request, existing }];
-        return texts.map(text => ({ text, request: prepareMessageRequest({ ...segment, text }, config) }));
+        if (existing?.entry?.blob) return [{ ...whole, existing }];
+        return texts.map(text => ({ sourceIndex, text, request: prepareMessageRequest({ ...segment, text }, config) }));
     }));
     return blocks.flat();
 }
 
-function enqueueParts(parts, { player, messageId, batchId, cache, signal, updateState, updateQueueState }) {
+function enqueueParts(parts, { player, messageId, batchId, cache, signal, retry, updateState, updateQueueState }) {
     const batch = new AbortController();
     const batchSignal = AbortSignal.any([signal, batch.signal]);
     const slots = new Map();
     const running = new Map();
     let failedAt = parts.length;
     let next = 0;
+    const startIndex = retry?.startIndex ?? 0;
 
     function launch(index) {
         const { text, request, existing } = parts[index];
@@ -69,10 +74,12 @@ function enqueueParts(parts, { player, messageId, batchId, cache, signal, update
         })();
     }
 
-    updateState({ totalSegments: parts.length, currentSegment: 0, status: 'sending', error: '', cached: false });
+    updateState({ totalSegments: startIndex + parts.length, currentSegment: startIndex, status: 'sending', error: '', cached: false });
     for (const [index, { text }] of parts.entries()) {
+        if (batchSignal.aborted) break;
+        const segmentIndex = startIndex + index;
         player.enqueue({
-            id: `msg-${messageId}-batch-${batchId}-seg-${index}`, messageId, segmentIndex: index, batchId, text,
+            id: `msg-${messageId}-batch-${batchId}-seg-${segmentIndex}`, messageId, segmentIndex, batchId, text,
             streamFactory: () => ({
                 mimeType: MP3_MIME,
                 abort: () => batch.abort(),
@@ -97,8 +104,12 @@ function enqueueParts(parts, { player, messageId, batchId, cache, signal, update
                     batch.abort();
                     if (signal.aborted) return;
                     player.queue = player.queue.filter(item => item.messageId !== messageId || item.batchId !== batchId);
-                    updateState({ status: 'error', error: error instanceof Error && !(error instanceof DOMException)
-                        ? describeError(error) : FISH_COPY.invalidAudio });
+                    updateState({
+                        status: 'error', currentSegment: segmentIndex + 1,
+                        error: error instanceof Error && !(error instanceof DOMException) ? describeError(error) : FISH_COPY.invalidAudio,
+                        // Keep the unplayed text and its boundaries, not the old request, account or audio.
+                        retry: { startIndex: segmentIndex, parts: parts.slice(index).map(({ sourceIndex, text }) => ({ sourceIndex, text })) },
+                    });
                 },
             }),
         });

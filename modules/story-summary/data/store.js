@@ -1,7 +1,7 @@
 // Story Summary - Store
 // 大总结以一份 JSON 保存 events、characters、arcs、facts 等；L3 Facts 是召回时的投影名称，不是另一份总结存储。
 
-import { getContext } from "../../../../../../extensions.js";
+import { getContext } from './memory-context.js';
 import { chat_metadata } from "../../../../../../../script.js";
 import { EXT_ID } from "../../../core/constants.js";
 import { xbLog } from "../../../core/debug-core.js";
@@ -298,10 +298,9 @@ export function getPublishedSummaryStore() {
     return getPublishedSummaryMemory().storySummary;
 }
 
-export function addSummarySnapshot(store, previousEndMesId, endMesId, undo, policy, source = null) {
+export function addSummarySnapshot(store, previousEndMesId, endMesId, undo, policy) {
     store.summaryHistory ||= [];
     const batch = createSummaryBatch(previousEndMesId, endMesId, undo, policy);
-    if (source) batch.source = source;
     store.summaryHistory.push(batch);
 }
 
@@ -691,7 +690,7 @@ export async function rollbackSummaryIfNeeded({ changedFromFloor = null, invalid
     }
     const rollback = await executeRollback(chatId, store, target, {
         previous, next, invalidate, resolvesSourceInvalidity: true, preserveAnchors: !!sourceChange,
-        validate: assertSourceOwner,
+        validate: assertSourceOwner, sourceOperationId: sourceChange?.operationId,
     });
     if (rollback.status === 'failed' && stillOwns() && getMemoryCommitState() !== 'unconfirmed') {
         const blocked = structuredClone(previous);
@@ -782,12 +781,21 @@ export async function executeRollback(chatId, store, targetEndMesId, options = {
         else delete draft.pendingImportBoundary;
     } else delete draft.pendingImportBoundary;
     draft.updatedAt = Date.now();
+    const receipt = options.sourceOperationId && draft.sourceOperations?.find(op => op.id === options.sourceOperationId);
+    if (receipt) {
+        // Commit the L2 undo and its exact cache work in the same host save.
+        // The cache transaction consumes this even following a crash.
+        if (targetEndMesId < 0 && !draft.json) receipt.retiredEvents = 'all';
+        else if (deletedEventIds.length) receipt.retiredEvents = deletedEventIds;
+    }
     try {
         // Both runtime boundaries are now either resolved or represented in draft.
         await commitSummaryMemory(chatId, next, { previous, validate: options.validate, resolvesSourceInvalidity: true, invalidate: async () => {
             await options.invalidate?.();
-            if (targetEndMesId < 0 && !draft.json) await clearEventVectors(chatId);
-            else if (deletedEventIds.length) await deleteEventVectorsByIds(chatId, deletedEventIds);
+            if (!receipt) {
+                if (targetEndMesId < 0 && !draft.json) await clearEventVectors(chatId);
+                else if (deletedEventIds.length) await deleteEventVectorsByIds(chatId, deletedEventIds);
+            }
             if (!options.preserveAnchors && impact.atomIds.length) await deleteStateVectorsByIds(chatId, impact.atomIds);
         } });
     } catch (error) {
@@ -856,8 +864,7 @@ export async function clearSummaryData(chatId) {
 // facts 数据读取（供提示词装配和召回使用）
 // ═══════════════════════════════════════════════════════════════════════════
 
-export function getFacts() {
-    const store = getPublishedSummaryStore();
+export function getFacts(store = getPublishedSummaryStore()) {
     return (store?.json?.facts || []).filter(f => !f.retracted);
 }
 

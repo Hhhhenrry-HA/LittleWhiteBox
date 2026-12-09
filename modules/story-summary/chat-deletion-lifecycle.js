@@ -7,7 +7,7 @@ import { hasStoredEmbeddings, forgetStoredEmbeddings } from './vector/runtime/em
 const MODULE_ID = 'storySummary:chat-deletion';
 const DELETION_CHECK_FAILED = 'Could not verify deleted chat before clearing embedding receipts';
 
-async function forgetDeletedChatReceipts(chatId, isGroup) {
+async function forgetDeletedChat(chatId, isGroup, onChatDeleted, cacheIds) {
     // Host 1.14/1.18 deletion events contain only a filename. The selected chat
     // may already have changed, and named deletion can target an inactive owner.
     const context = getContext();
@@ -18,8 +18,8 @@ async function forgetDeletedChatReceipts(chatId, isGroup) {
             identities: [getChatIdentity({ ...context, chatId, groupId: null, characterId })],
             body: { is_group: false, avatar_url: character.avatar },
         }));
-    for (const target of targets) target.identities = target.identities.filter(hasStoredEmbeddings);
-    await Promise.all(targets.filter(target => target.identities.length).map(async ({ identities, body }) => {
+    for (const target of targets) target.identities = target.identities.filter(id => cacheIds.has(id) || hasStoredEmbeddings(id));
+    const missing = (await Promise.all(targets.filter(target => target.identities.length).map(async ({ identities, body }) => {
         // This read-only host endpoint distinguishes missing files (404) from
         // empty/corrupt existing files and server failures. Group chat files are
         // shared by filename; character chat files are scoped by avatar.
@@ -28,22 +28,30 @@ async function forgetDeletedChatReceipts(chatId, isGroup) {
             body: JSON.stringify({ ...body, file: `${chatId}.jsonl`, exportfilename: `${chatId}.jsonl`, format: 'jsonl' }),
         });
         await response.body?.cancel();
-        if (response.status === 404) {
-            for (const identity of identities) forgetStoredEmbeddings(identity);
-        } else if (!response.ok) {
+        if (response.status === 404) return identities;
+        if (!response.ok) {
             throw new Error(`${DELETION_CHECK_FAILED}: HTTP ${response.status}`);
         }
-    }));
+        return [];
+    }))).flat();
+    if (missing.length === 1) {
+        await onChatDeleted(missing[0]);
+        forgetStoredEmbeddings(missing[0]);
+    }
 }
 
-export function initChatDeletionLifecycle(onChatDeleted) {
+export function initChatDeletionLifecycle(onChatDeleted, getOwnerIds, onRename) {
     const deletionEvents = createModuleEvents(MODULE_ID);
-    const deleted = (chatId, isGroup) => Promise.all([
-        onChatDeleted(chatId),
-        forgetDeletedChatReceipts(chatId, isGroup),
-    ]);
+    const deleted = async (chatId, isGroup) => forgetDeletedChat(chatId, isGroup, onChatDeleted, await getOwnerIds());
+    const renamed = ({ avatarId, groupId, oldFileName, newFileName }) => {
+        if (!oldFileName || !newFileName || (!avatarId && groupId == null)) return;
+        const owner = filename => getChatIdentity({ groupId, characterId: 0, characters: [{ avatar: avatarId }],
+            chatId: filename.replace(/\.jsonl$/, '') });
+        return onRename(owner(oldFileName), owner(newFileName));
+    };
     const register = () => {
         if (deletionEvents.count()) return;
+        if (event_types.CHAT_RENAMED) deletionEvents.on(event_types.CHAT_RENAMED, renamed);
         deletionEvents.on(event_types.CHAT_DELETED, chatId => deleted(chatId, false));
         deletionEvents.on(event_types.GROUP_CHAT_DELETED, chatId => deleted(chatId, true));
         window.registerModuleCleanup?.(MODULE_ID, () => deletionEvents.cleanup());

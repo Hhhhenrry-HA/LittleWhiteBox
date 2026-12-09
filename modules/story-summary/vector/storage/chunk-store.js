@@ -15,6 +15,8 @@ import {
     clearRecallRuntime,
 } from '../runtime/runtime.js';
 import { assertFiniteVector } from './vector-validation.js';
+import { chunkIdFloor } from '../utils/chunk-id.js';
+export { makeChunkId } from '../utils/chunk-id.js';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 工具函数
@@ -26,10 +28,6 @@ export function float32ToBuffer(arr) {
 
 export function bufferToFloat32(buffer) {
     return new Float32Array(buffer);
-}
-
-export function makeChunkId(floor, chunkIdx) {
-    return `c-${floor}-${chunkIdx}`;
 }
 
 export function hashText(text) {
@@ -45,7 +43,12 @@ export function hashText(text) {
 // ═══════════════════════════════════════════════════════════════════════════
 
 export async function getMeta(chatId) {
-    return await metaTable.get(chatId) || {
+    const meta = await metaTable.get(chatId);
+    if (meta?.legacyHeld) {
+        const held = meta.legacyHeld;
+        return { ...meta, legacyHeld: Object.fromEntries(['chunks', 'states', 'events'].map(kind => [kind, held[kind].map(row => row.id)])) };
+    }
+    return meta || {
         chatId,
         fingerprint: null,
         lastChunkFloor: -1,
@@ -106,9 +109,13 @@ export async function getAllChunks(chatId) {
 
 export async function hasStoredChunksAfterFloor(chatId, floor, chatLength) {
     if (floor + 1 >= chatLength) return false;
-    return await chunksTable.where('[chatId+floor]')
+    if (await chunksTable.where('[chatId+floor]')
         .between([chatId, floor + 1], [chatId, chatLength], true, false)
-        .count() > 0;
+        .count()) return true;
+    // The material can be missing while its paid vector survives. Consult
+    // keys only, never load the embedding payload to decide whether to build.
+    const keys = await chunkVectorsTable.where('chatId').equals(chatId).primaryKeys();
+    return keys.some(([, id]) => { const at = chunkIdFloor(id); return at > floor && at < chatLength; });
 }
 
 export async function getChunksByFloors(chatId, floors) {

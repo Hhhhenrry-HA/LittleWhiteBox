@@ -347,6 +347,8 @@ function getSpeakTextFromMessage(message) {
 // ============ 队列管理 ============
 
 function clearMessageFromQueue(messageId) {
+    const state = messageStateMap.get(messageId);
+    if (state) delete state.retry;
     pendingBatches.get(messageId)?.abort();
     pendingBatches.delete(messageId);
     backend?.clearMessage?.(messageId);
@@ -430,8 +432,10 @@ async function speakMessage(messageId, { mode = 'manual' } = {}) {
     ensureTtsPanel(messageEl, messageId, handleMessagePlayClick);
 
     const speakText = getSpeakTextFromMessage(message);
+    const state = ensureMessageState(messageId);
+    const retry = mode === 'manual' && state.retry?.source === speakText ? state.retry.cursor : undefined;
+    delete state.retry;
     if (!speakText.trim()) {
-        const state = ensureMessageState(messageId);
         state.status = 'idle';
         state.text = '';
         state.currentSegment = 0;
@@ -442,7 +446,6 @@ async function speakMessage(messageId, { mode = 'manual' } = {}) {
 
     const segments = parseTtsSegments(speakText);
     if (!segments.length) {
-        const state = ensureMessageState(messageId);
         state.status = 'idle';
         state.currentSegment = 0;
         state.totalSegments = 0;
@@ -454,7 +457,6 @@ async function speakMessage(messageId, { mode = 'manual' } = {}) {
     if (missing.length) {
         const reason = missing.join('；');
         if (!playable.length) {
-            const state = ensureMessageState(messageId);
             Object.assign(state, { status: 'error', error: reason });
             updateTtsPanel(messageId, state);
             return;
@@ -474,12 +476,12 @@ async function speakMessage(messageId, { mode = 'manual' } = {}) {
     pendingBatches.set(messageId, controller);
     try {
         await backend.enqueueMessage({
-            messageId, batchId, segments: playable, config, player, cache: cacheForCurrentRun(), signal: controller.signal,
+            messageId, batchId, segments: playable, config, player, cache: cacheForCurrentRun(), signal: controller.signal, retry,
             updateQueueState: createProtectedStateUpdater(messageId),
-            updateState: updates => {
+            updateState: ({ retry: cursor, ...updates }) => {
                 if (controller.signal.aborted) return;
-                const state = ensureMessageState(messageId);
                 Object.assign(state, updates);
+                if (cursor) state.retry = { source: speakText, cursor };
                 updateTtsPanel(messageId, state);
             },
         });

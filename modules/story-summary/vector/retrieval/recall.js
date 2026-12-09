@@ -23,7 +23,7 @@ import { getEngineFingerprint, embed } from '../utils/embedder.js';
 import { xbLog } from '../../../../core/debug-core.js';
 import { throwIfSignalAborted } from '../../../../shared/common/abort-utils.js';
 import { embedRecallQuery } from './query-embedding.js';
-import { getContext } from '../../../../../../../extensions.js';
+import { getContext } from '../../data/memory-context.js';
 import {
     buildQueryBundle,
     describeQueryFocusOwnership,
@@ -1780,7 +1780,7 @@ export async function recallMemory(allEvents, vectorConfig, options = {}) {
             sourceTurns,
             sourceEvents: eventHits.filter(item => item?._evidenceEligible === true),
             lexicalScores: lexicalResult.chunkScores,
-            blockedChunkIds: sourceRead?.blockedChunkIds,
+            blockedFromFloor: sourceRead?.blockedFromFloor, blockedFloors: sourceRead?.blockedFloors,
             temporalCarrier,
             signal,
         };

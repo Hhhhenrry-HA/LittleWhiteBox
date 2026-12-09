@@ -14,7 +14,7 @@ function prepare(chat, reusedMemory = null) {
         createRecallDiagnostics: () => ({}),
         recallReuse: { prepare: () => ({ ticket: null, memory: reusedMemory }) },
         getVectorConfig: () => ({ enabled: false }),
-        messageSources: { isLoaded: () => true, capture() {}, isCurrent: () => true },
+        messageSources: { isLoaded: () => true, captureRead: () => () => true },
         getSummaryStore: () => storySummary,
         getPublishedSummaryMemory: () => ({ storySummary, stateAtoms: [], l0Index: { byFloor: {} } }),
         getAllChunks: async () => [],

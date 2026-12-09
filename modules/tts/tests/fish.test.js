@@ -165,7 +165,7 @@ test('Fish sends a custom model to its third-party service but blocks unknown ID
     assert.equal(fetch.mock.calls[0].arguments[1].headers.model, model);
 });
 
-async function prepareFloor(t, segments, { supported = true, cache = makeCache() } = {}) {
+async function prepareFloor(t, segments, { supported = true, cache = makeCache(), retry } = {}) {
     const original = globalThis.MediaSource;
     globalThis.MediaSource = { isTypeSupported: format => supported && format === 'audio/mpeg' };
     t.after(() => {
@@ -178,7 +178,7 @@ async function prepareFloor(t, segments, { supported = true, cache = makeCache()
     const { playable } = fish.prepareSegments(segments, cfg);
     const states = [];
     await fish.enqueueMessage({
-        segments: playable, messageId: 1, batchId: 1, config: cfg, cache, signal: controller.signal,
+        segments: playable, messageId: 1, batchId: 1, config: cfg, cache, signal: controller.signal, retry,
         player, updateState: state => states.push(state), updateQueueState: () => {},
     });
     return { player, controller, states };
@@ -319,6 +319,57 @@ test('Fish aborts the remainder of a failed batch without retry or partial cache
     assert.equal(states.at(-1).status, 'error');
     assert.equal(cache.entries.size, 0);
     assert.equal(fetch.mock.callCount(), 5);
+});
+
+// A manual retry starts at the first unfinished part, reuses completed prefetches,
+// and keeps the same position if the network drops again (duplicate audio/charges).
+test('Fish retries the interrupted part without replaying earlier parts or rebuying later cached audio', async t => {
+    mockDecoder(t);
+    const cache = makeCache();
+    const segments = [{ text: Array.from('甲乙丙丁', word => word.repeat(220) + '。').join('') }];
+    const requests = [];
+    let interrupt;
+    let failingText;
+    let fail = true;
+    t.mock.method(globalThis, 'fetch', async (_url, { body }) => {
+        const { text } = JSON.parse(body);
+        requests.push(text);
+        const attempt = text === failingText && fail ? new ReadableStream({
+            start(controller) {
+                controller.enqueue(mp3('partial'));
+                interrupt = () => controller.error(new TypeError('network disconnected'));
+            },
+        }) : mp3(text);
+        return new Response(attempt, { headers: { 'Content-Type': 'audio/mpeg' } });
+    });
+    let floor = await prepareFloor(t, segments, { cache });
+    const texts = floor.player.queue.map(item => item.text);
+    failingText = texts[1];
+    const heard = [];
+    const play = item => item.streamFactory().start(bytes => heard.push(Buffer.from(bytes)), () => {});
+    await play(floor.player.queue.shift());
+    await tick();
+    assert.equal(cache.entries.size, texts.length - 1);
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const item = floor.player.queue.shift();
+        assert.equal(item.segmentIndex, 1);
+        const stream = item.streamFactory();
+        const pending = stream.start(bytes => heard.push(Buffer.from(bytes)), () => assert.fail('Incomplete audio reported success'));
+        await tick();
+        interrupt();
+        await assert.rejects(pending, error => { stream.onError(error); return true; });
+        assert.equal(floor.player.queue.length, 0);
+        const count = requests.length;
+        await tick();
+        assert.equal(requests.length, count);
+        assert.equal(cache.entries.size, texts.length - 1);
+        fail = attempt === 0;
+        floor = await prepareFloor(t, segments, { cache, retry: floor.states.at(-1).retry });
+    }
+    assert.deepEqual(floor.player.queue.map(item => item.segmentIndex), texts.slice(1).map((_, index) => index + 1));
+    for (const item of floor.player.queue) await play(item);
+    assert.deepEqual(requests, [...texts, failingText, failingText]);
+    assert.deepEqual(heard, [mp3(texts[0]), mp3('partial'), mp3('partial'), ...texts.slice(1).map(mp3)]);
 });
 
 // An unsupported browser does not buy audio it cannot play.

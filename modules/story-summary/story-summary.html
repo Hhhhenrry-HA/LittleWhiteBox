@@ -234,7 +234,7 @@
                                     <option value="200">200</option>
                                 </select>
                             </div><div class="settings-field">
-                                <label for="trigger-delay-floors" title="保留最近 N 层不纳入总结，手动与自动一致；0 = 总结到最新">最近几楼暂不总结</label>
+                                <label for="trigger-delay-floors" title="锚点、原文向量和剧情总结都等这么多楼再生成。填 0 就处理到最新楼。">最近几楼暂不生成记忆</label>
                                 <input type="number" id="trigger-delay-floors" min="0" max="30" step="1" value="2">
                             </div></details><details class="settings-section summary-group"><summary>隐藏楼层<small class="workspace-scope">全局</small></summary><label class="archive-setting"><span>隐藏已总结楼层 · <strong id="summarized-count">0</strong> 楼</span><input type="checkbox" id="hide-summarized"></label><label class="archive-setting"><span>保留最近楼层</span><input type="number" id="keep-visible-count" min="0" max="50" value="3"></label><div id="container-vector-boundary" class="vector-boundary-container">
                 <label class="archive-setting" id="lbl-vector-boundary" title="开：按向量处理的最新进度隐藏；关：按剧情总结的最新进度隐藏。"><span>按向量进度隐藏</span><input type="checkbox" id="use-vector-boundary" checked></label>

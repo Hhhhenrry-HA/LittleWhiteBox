@@ -27,7 +27,7 @@ function fixture() {
         chat_metadata: {}, EXT_ID: 'LittleWhiteBox',
         getPendingMemoryCommit: () => state.pending || null,
         getHideUiSettings: () => ({ hideSummarized: false, keepVisibleCount: 0 }),
-        getPublishedSummaryStore: () => null,
+        getSourceBoundSummary: () => null,
         isSummarySourceValid: () => false,
         getVectorConfig: () => ({ enabled: false }),
         assertMemoryWritable: () => {},

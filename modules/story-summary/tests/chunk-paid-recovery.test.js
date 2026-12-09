@@ -26,8 +26,9 @@ after(() => {
 const host = globalThis.__chunkPaidRecoveryTest = { context: {} };
 const shims = {
     'extensions.js': 'export const getContext=()=>globalThis.__chunkPaidRecoveryTest.context;',
+    'memory-context.js': 'export const getContext=()=>globalThis.__chunkPaidRecoveryTest.context;',
     'debug-core.js': 'export const xbLog={info(){},warn(){},error(){},debug(){}};',
-    'config.js': 'export const getTextFilterRules=()=>[];',
+    'config.js': 'export const getTextFilterRules=()=>[]; export const getSummaryPanelConfig=()=>({trigger:{delayFloors:0}});',
     'runtime.js': 'export const applyRecallRuntimeMutationBestEffort=()=>{}; export const clearRecallRuntime=async()=>{};',
     'siliconflow.js': 'export const embed=(texts,options)=>globalThis.__chunkPaidRecoveryTest.embed(texts,options);',
 };

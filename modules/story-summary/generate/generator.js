@@ -1,9 +1,8 @@
 // Story Summary - Generator
 // 调用 LLM 生成总结
 
-import { getContext } from "../../../../../../extensions.js";
+import { getContext } from '../data/memory-context.js';
 import { xbLog } from "../../../core/debug-core.js";
-import { digestSummarySources } from '../data/source-digest.js';
 import {
     addSummarySnapshot,
     getFacts,
@@ -153,7 +152,6 @@ export async function runSummaryGeneration(mesId, config, callbacks = {}, runtim
         return { success: true, noContent: true };
     }
 
-    const source = { floors: slice.sourceFloors, digest: digestSummarySources(getContext().chat, slice.sourceFloors) };
     onProgress?.({ stage: 'request', range: { from: slice.endMesId - slice.count + 2, to: slice.endMesId + 1 } });
 
     onStatus?.(`正在总结 ${slice.range}（${slice.count}楼新内容）...`);
@@ -253,7 +251,7 @@ export async function runSummaryGeneration(mesId, config, callbacks = {}, runtim
     next.storySummary.json = merged;
     delete next.storySummary.pendingImportBoundary;
     next.storySummary.updatedAt = Date.now();
-    addSummarySnapshot(next.storySummary, lastSummarized, slice.endMesId, mergeResult.undo, memoryPolicy(filterRules), source);
+    addSummarySnapshot(next.storySummary, lastSummarized, slice.endMesId, mergeResult.undo, memoryPolicy(filterRules));
 
     onProgress?.({ stage: 'saving' });
     try {

@@ -11,7 +11,7 @@ import { requestFloors, getMemoryToolProjection } from './generate/placement-hos
 // 4) Prompt 注入：extension_prompts + IN_CHAT + depth（动态计算，最小为2）
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { getContext } from "../../../../../extensions.js";
+import { getContext } from './data/memory-context.js';
 import { loadSharedAgentSettings, saveSharedAgentSettings } from '../agent-core/settings-repository.js';
 import { pullModelsForProvider } from '../agent-core/model-list.js';
 import {
@@ -88,7 +88,7 @@ import {
     extractRelationshipsFromFacts,
 } from "./data/store.js";
 import { commitSummaryMemory, readSummaryMemory, readPublishedSummaryMemory, getPublishedSummaryMemory, assertMemoryWritable, getMemoryCommitState, getPendingMemoryCommit, waitForMemoryCommit } from './data/memory-commit.js';
-import { readMemorySources, projectSummarySources } from './data/source-read.js';
+import { readMemorySources, projectSummarySources, pendingChunkBoundary } from './data/source-read.js';
 import { usesStoryRecall } from './generate/recall-policy.js';
 import { prepareImportedSummary, readSummaryPackageData, SUMMARY_MEMORY_PACKAGE } from './data/summary-import.js';
 import { createFactIdAllocator } from './data/fact-identity.js';
@@ -103,6 +103,7 @@ import { projectStoryCharacters } from "./prompt-characters.js";
 import { getAutoSummaryPlan } from './generate/summary-trigger.js';
 import { buildEventVectorText, selectMissingEventVectorPairs } from './vector/pipeline/event-vector-input.js';
 import { createHideStateController, countOwnedHidden, HIDE_OWNERSHIP_CLAIMED_KEY } from './hide-state.js';
+import { removesSuffix } from './data/source-operation.js';
 
 // prompt text builder
 import {
@@ -126,7 +127,7 @@ import { createSummaryGenerationCancelledError, isSummaryGenerationCancelledErro
 
 // vector service
 import { getEngineFingerprint } from "./vector/utils/embedder.js";
-import { embedForStorage, acknowledgeStoredEmbeddings, retryStoredEmbeddings, forgetStoredEmbeddings } from './vector/runtime/embedding-receipts.js';
+import { embedForStorage, acknowledgeStoredEmbeddings, retryStoredEmbeddings, forgetStoredEmbeddings, hasOriginalEmbeddingReceipts, renameStoredEmbeddings } from './vector/runtime/embedding-receipts.js';
 import { testL0Service } from "./vector/llm/llm-service.js";
 import { testRerankService } from "./vector/llm/reranker.js";
 import { buildVectorIntegrityIssues } from "./vector/integrity-policy.js";
@@ -153,10 +154,13 @@ import {
     saveChunks,
     saveChunkVectors,
     getStorageStats,
-    getAllChunks,
 } from "./vector/storage/chunk-store.js";
 
 import { getChunkBuildStatus } from "./vector/pipeline/chunk-builder.js";
+import { cachedOwnerIds, renameOwnerCache } from './vector/storage/owner-lifecycle.js';
+import { displayChatOwner, renameOwnerBackup } from './vector/storage/vector-io.js';
+import { adoptLegacyCache } from './vector/storage/legacy-owner.js';
+import { getMemorySourceEnd } from './data/memory-source-end.js';
 import { runVectorMaintenance } from "./vector/pipeline/vector-workflow.js";
 import { isL0FloorDeferred } from './vector/pipeline/l0-eligibility.js';
 import { createVectorMaintenanceScheduler } from './vector/pipeline/maintenance-scheduler.js';
@@ -209,7 +213,7 @@ import {
     waitForVectorWrites,
 } from "./vector/runtime/maintenance-coordinator.js";
 
-import { invalidateLexicalIndex, warmupIndex, addEventDocuments, addChunkDocuments, clearChunkDocuments, removeEventDocuments, removeDocumentsByFloor, removeDocumentsFromFloor, replaceEventDocuments } from "./vector/retrieval/lexical-index.js";
+import { invalidateLexicalIndex, warmupIndex, addEventDocuments, addChunkDocuments, clearChunkDocuments, removeEventDocuments, removeDocumentsByFloor, replaceEventDocuments } from "./vector/retrieval/lexical-index.js";
 import { trackVectorActivity } from './vector/runtime/vector-activity.js';
 import { checkVectorCacheConsistency, recordVectorCacheDiagnostic } from './vector/storage/package/service.js';
 import { orphanVectorIds } from './vector/utils/vector-source.js';
@@ -487,7 +491,7 @@ const vectorMaintenanceScheduler = createVectorMaintenanceScheduler({
     getContext,
     isStale: isChatStale,
     getQuietWaitMs: getBackgroundQuietWaitMs,
-    waitForReady: waitForAfterAiReady,
+    waitForReady: (owner, signal) => getContext()?.chatId === owner && waitForAfterAiReady(getContext().hostChatId, signal),
     run: maybeRunDelayedVectorMaintenance,
 });
 let vectorIntegrityTimer = null;
@@ -992,7 +996,8 @@ async function generateVectorsNow(vectorCfg, targetChatId, writeSession) {
         const { chatId, chat } = getContext();
         if (!chatId || !chat?.length) return;
         const chatSnapshot = [...chat];
-        const atoms = structuredClone(getStateAtoms());
+        const endFloor = getMemorySourceEnd(chatSnapshot);
+        const atoms = structuredClone(getStateAtoms().filter(atom => atom.floor <= endFloor));
         const sourceEvents = structuredClone(getSummaryStore()?.json?.events || []);
         const isTargetActive = () => getContext()?.chatId === targetChatId && activeChatId === targetChatId;
 
@@ -1017,7 +1022,7 @@ async function generateVectorsNow(vectorCfg, targetChatId, writeSession) {
             clearChunkDocuments(chatId);
             await clearEventVectors(chatId);
             await clearStateVectors(chatId);
-            await updateMeta(chatId, { lastChunkFloor: -1, fingerprint });
+            await updateMeta(chatId, { lastChunkFloor: -1, fingerprint, legacyChecked: true, legacyHeld: null });
         });
         if (isCancelled()) return;
 
@@ -1077,7 +1082,7 @@ async function generateVectorsNow(vectorCfg, targetChatId, writeSession) {
         if (isCancelled() || !isTargetActive()) return;
 
         const allChunks = [];
-        for (let floor = 0; floor < chatSnapshot.length; floor++) {
+        for (let floor = 0; floor <= endFloor; floor++) {
             if (isCancelled()) break;
 
             const message = chatSnapshot[floor];
@@ -1162,7 +1167,7 @@ async function generateVectorsNow(vectorCfg, targetChatId, writeSession) {
 
         // Full rebuild completed: vector boundary should match latest floor.
         if (isCancelled() || !isTargetActive()) return;
-        await writeSession.commit(() => updateMeta(chatId, { lastChunkFloor: chatSnapshot.length - 1 }));
+        await writeSession.commit(() => updateMeta(chatId, { lastChunkFloor: endFloor }));
         await recordVectorCacheDiagnostic('after-rebuild', { targetChatId, signal: operationSignal });
 
         await sendVectorStatsToFrame();
@@ -1337,7 +1342,7 @@ async function handleClearVectors() {
                     clearChunkDocuments(targetChatId);
                     await clearStateVectors(targetChatId);
                     // Reset boundary and fingerprint together for the next incremental build.
-                    await updateMeta(targetChatId, { lastChunkFloor: -1, fingerprint: null });
+                    await updateMeta(targetChatId, { lastChunkFloor: -1, fingerprint: null, legacyChecked: true, legacyHeld: null });
                     forgetStoredEmbeddings(receiptChatId);
                 });
                 return true;
@@ -1594,6 +1599,30 @@ async function maybeRunDelayedVectorMaintenance(scheduledChatId = null) {
     }
 }
 
+let legacyPreparation;
+async function prepareOwnerCache() {
+    const context = getContext();
+    if (!context.hostChatId || !context.chat?.length || !messageSources.isLoaded(context)) return;
+    const { chatId, chatMetadata } = context;
+    if (getPublishedSummaryMemory().storySummary.sourceOperations?.length) return;
+    if (legacyPreparation?.chatId === chatId && legacyPreparation.metadata === chatMetadata
+        && (!legacyPreparation.pending || legacyPreparation.length === context.chat.length)) return legacyPreparation.promise;
+    const entry = { chatId, metadata: chatMetadata, length: context.chat.length, pending: true };
+    const assertCurrent = () => {
+        const current = getContext();
+        if (current.chatId !== chatId || current.chatMetadata !== chatMetadata || !messageSources.isLoaded(current)) throw createAbortError();
+    };
+    entry.promise = adoptLegacyCache(context, getPublishedSummaryMemory(), assertCurrent).then(async result => {
+        entry.pending = !!result?.pending;
+        if (result?.copied) { await clearRecallRuntime(chatId); assertCurrent(); invalidateLexicalIndex(); }
+    }).catch(error => {
+        if (legacyPreparation === entry) legacyPreparation = null;
+        throw error;
+    });
+    legacyPreparation = entry;
+    return entry.promise;
+}
+
 async function warmupActiveVectorCache(assertCurrent = () => {}) {
     assertCurrent();
     if (!isStorySummaryEnabledForCurrentChat()) return;
@@ -1610,6 +1639,8 @@ async function warmupActiveVectorCache(assertCurrent = () => {}) {
         return;
     }
     if (!chatId) return;
+    await prepareOwnerCache();
+    assertCurrent();
     // The runtime owns session-scoped vectors; this does not create a resident cache.
     const result = await warmRecallRuntime(chatId, { reason: 'active-chat-warmup' });
     assertCurrent();
@@ -1701,9 +1732,10 @@ function buildEventLexicalSignature(event) {
     return `${event?.title || ""} ${participants} ${event?.summary || ""}`.trim();
 }
 
-async function collectMissingEventVectorPairs(chatId, events, fingerprint) {
+async function collectMissingEventVectorPairs(chatId, events, fingerprint, heldIds) {
     const existingVectors = await getEventVectorDescriptors(chatId);
-    return selectMissingEventVectorPairs(events, existingVectors, fingerprint);
+    const held = new Set(heldIds);
+    return selectMissingEventVectorPairs(events.filter(event => !held.has(event.id)), existingVectors, fingerprint);
 }
 
 async function autoVectorizeMissingEventsNow(store, execution, writeSession) {
@@ -1725,7 +1757,7 @@ async function autoVectorizeMissingEventsInner(store, execution, writeSession, a
     assertSummaryExecutionActive(execution);
     if (meta?.fingerprint && meta.fingerprint !== fingerprint) return;
 
-    const pairs = await collectMissingEventVectorPairs(chatId, events, fingerprint);
+    const pairs = await collectMissingEventVectorPairs(chatId, events, fingerprint, meta?.legacyHeld?.events);
     activity.update({ total: pairs.length, state: 'embedding' });
     assertSummaryExecutionActive(execution);
 
@@ -1811,7 +1843,8 @@ async function repairMissingEventVectorsInner(targetChatId, writeSession, onProg
             const currentIds = new Set((getSummaryStore()?.json?.events || []).map(event => event.id));
             await deleteEventVectorsByIds(targetChatId, obsoleteIds.filter(id => !currentIds.has(id)));
         });
-        const pairs = selectMissingEventVectorPairs(events, descriptors, fingerprint);
+        const held = new Set(meta?.legacyHeld?.events);
+        const pairs = selectMissingEventVectorPairs(events.filter(event => !held.has(event.id)), descriptors, fingerprint);
         activity.update({ total: pairs.length, state: 'embedding' });
         onProgress?.(0, pairs.length);
         if (!pairs.length) return { success: true, repaired: 0 };
@@ -2137,7 +2170,7 @@ async function checkVectorIntegrity(options = {}) {
     }
     let missingEventPairs = [];
     if (!meta.fingerprint || meta.fingerprint === fingerprint) {
-        missingEventPairs = await collectMissingEventVectorPairs(chatId, sourceEvents, fingerprint);
+        missingEventPairs = await collectMissingEventVectorPairs(chatId, sourceEvents, fingerprint, meta?.legacyHeld?.events);
     }
     if (!isCurrent()) {
         reschedule();
@@ -2463,10 +2496,10 @@ function buildFramePayload(store) {
 }
 
 function downloadSummaryMemoryPackage() {
-    const { chatId } = getContext();
+    const { chatId, hostChatId } = getContext();
     if (!chatId) throw new Error(SUMMARY_TRANSFER_COPY.noChat);
     const payload = buildSummaryExportPackage(getSummaryStore());
-    const name = String(chatId).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 80);
+    const name = String(hostChatId || chatId).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 80);
     const timestamp = payload.exportedAt.replace(/[:.]/g, '-');
     const filename = `memory_${name}_${timestamp}.json`;
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }));
@@ -2766,7 +2799,7 @@ async function importSummaryMemoryPackage(rawText, targetChatId = '', targetChat
     const next = prepareImportedSummary(previous, importedJson, (chat?.length || 0) - 1);
     const sourceBasis = messageSources.capture(getContext());
     await commitSummaryMemory(chatId, next, { previous, resolvesSourceInvalidity: true, validate: assertImportActive, invalidate: async () => {
-        await updateMeta(chatId, { lastChunkFloor: -1, fingerprint: null });
+        await updateMeta(chatId, { lastChunkFloor: -1, fingerprint: null, legacyChecked: true, legacyHeld: null });
         await clearAllChunks(chatId);
         await clearEventVectors(chatId);
         await clearStateVectors(chatId);
@@ -2965,7 +2998,7 @@ const hideState = createHideStateController({
     getState: () => {
         const context = getContext();
         const ui = getHideUiSettings();
-        const store = getPublishedSummaryStore();
+        const store = getSourceBoundSummary();
         return {
             chatId: context.chatId,
             chat: context.chat,
@@ -2978,7 +3011,8 @@ const hideState = createHideStateController({
             keepVisibleCount: ui.keepVisibleCount,
         };
     },
-    readVectorBoundary: async chatId => (await getMeta(chatId)).lastChunkFloor,
+    readVectorBoundary: async chatId => Math.min((await getMeta(chatId)).lastChunkFloor,
+        pendingChunkBoundary(getPublishedSummaryStore(), getContext().chat.length)),
     renderMessage: (id, hidden) => {
         const element = document.querySelector(`#chat .mes[mesid="${id}"]`);
         if (element) element.setAttribute('is_system', String(hidden));
@@ -4010,6 +4044,10 @@ async function handleChatChanged(scheduledChatId = getContext()?.chatId || '', {
     if (isChatStale(scheduledChatId) || getChatIdentity(getContext()) !== identity || !messageSources.isLoaded(getContext())) return;
 
     const store = getSummaryStore();
+    if (store?.sourceOperations?.length) {
+        await synchronizeCurrentSources(scheduledChatId);
+        if (isChatStale(scheduledChatId) || getSummaryStore() !== store) return;
+    }
 
     await applyHideState();
     // Waiting for a commit may outlive this chat or a same-ID metadata reload.
@@ -4047,23 +4085,21 @@ function handleMessageDeleted(chatId, remaining, reloading) {
     return synchronizeCurrentSources(chatId, 'delete', null, { remaining, reloading });
 }
 function handleMessageSwiped(chatId, floor) { return synchronizeCurrentSources(chatId, 'swipe', Number(floor)); }
-function handleMessageUpdated(chatId, floor) { return synchronizeCurrentSources(chatId, 'edit', Number(floor)); }
 
 async function synchronizeCurrentSources(chatId, kind = 'observed', floor = null, evidence = {}) {
     if (isChatStale(chatId) || !isStorySummaryEnabledForCurrentChat()) return { status: 'stale' };
     const identity = getChatIdentity(getContext());
     const change = retainSourceChange(messageSources, getContext(), { kind, floor, ...evidence });
     if (!messageSources.isLoaded(getContext())) return { status: 'deferred' };
-    if (!change) return { status: 'unchanged' };
-    if (change.historyFromFloor !== null) {
-        cancelPendingHide({ resetProjection: kind !== 'edit' });
+    if (!change && !getPublishedSummaryMemory().storySummary.sourceOperations?.length) return { status: 'unchanged' };
+    if (change?.historyFromFloor != null) {
+        cancelPendingHide();
         cancelEmbeddingWriteTasks('Chat content changed');
     }
-    for (const changedFloor of change.anchorFloors) rememberVectorMaintenance(chatId, changedFloor, 'source_changed');
+    for (const changedFloor of change?.anchorFloors || []) rememberVectorMaintenance(chatId, changedFloor, 'source_changed');
     // retainSourceChange already retired live anchors; only background cache work queues.
-    // Reply replacement/continuation preserves an adopted round; historical edits do not.
-    if (kind === 'edit') recallReuse.invalidate();
-    else recallReuse.historyChanged(getContext(), change.historyFromFloor);
+    // Explicit replacements advance recall's source boundary; ordinary edits do not enter this writer.
+    if (change) recallReuse.historyChanged(getContext(), change.historyFromFloor);
     const outcome = await runVectorWriteTask(
         { chatId, kind: 'source-sync', scope: VECTOR_WRITE_SCOPES.CONSISTENCY },
         () => synchronizeSourceCaches(messageSources, getContext(), {
@@ -4076,15 +4112,11 @@ async function synchronizeCurrentSources(chatId, kind = 'observed', floor = null
     if (isChatStale(chatId) || getChatIdentity(getContext()) !== identity) return { status: 'stale' };
     // The write may have committed before a newer edit made its source snapshot
     // stale. Publish those real cache changes even while retaining the next job.
-    if (['not_needed', 'rolled_back'].includes(outcome?.result?.status)) {
-        if (outcome.change.fromFloor !== null) removeDocumentsFromFloor(outcome.change.fromFloor, chatId);
-        for (const editedFloor of outcome.change.bodyFloors) {
-            if (outcome.change.fromFloor === null || editedFloor < outcome.change.fromFloor) removeDocumentsByFloor(editedFloor, chatId);
-        }
-        if (outcome.result.status === 'rolled_back') {
-            replaceEventDocuments(getPublishedSummaryStore()?.json?.events || [], chatId);
-        }
-        scheduleLexicalWarmup();
+    const operations = outcome?.change?.operations;
+    if (outcome?.status === 'recovered' || operations?.some(op => op.move && !removesSuffix(op.move))) invalidateLexicalIndex();
+    else if (operations?.length) {
+        removeDocumentsByFloor(operations.flatMap(op => op.move?.removed ?? [op.floor]), chatId);
+        if (outcome.result?.status === 'rolled_back') replaceEventDocuments(getPublishedSummaryStore()?.json?.events || [], chatId);
     }
     if (!outcome || outcome.status === 'stale') {
         scheduleAutoL0Backfill(AUTO_L0_BACKFILL_DELAY_MS, chatId);
@@ -4092,11 +4124,11 @@ async function synchronizeCurrentSources(chatId, kind = 'observed', floor = null
     }
     if (outcome.status === 'deferred') return outcome;
     if (outcome.status === 'failed') {
-        await clearHideState();
+        await applyHideState();
         const error = { code: outcome.result?.reason, uncertain: getMemoryCommitState() === 'unconfirmed' };
         throw Object.assign(new Error(memorySaveError(error)), error);
     }
-    if (outcome.status === 'unchanged') return outcome;
+    if (!outcome.change) return outcome;
     scheduleAutoL0Backfill(AUTO_L0_BACKFILL_DELAY_MS, chatId);
     await applyHideState({ full: outcome.change.fromFloor !== null || outcome.change.editedFloors.length !== 1,
         messageId: outcome.change.editedFloors[0] });
@@ -4144,6 +4176,7 @@ async function ensureCurrentSources(signal, { requireSummary = true, recover = t
         const error = { code: getSummaryStore()?.summaryInvalid ? 'summary_history_invalid' : 'source_boundary_invalid' };
         throw Object.assign(new Error(memorySaveError(error)), error);
     }
+    if (getVectorConfig()?.enabled) await prepareOwnerCache();
     await ensureHideOwnership(signal);
 }
 
@@ -4306,12 +4339,10 @@ async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagn
     if (!chatLen) return finish('empty_chat');
     if (!messageSources.isLoaded(context)) return finish('loading_chat');
 
-    const sourceSnapshot = messageSources.capture(context);
+    const ownsRead = messageSources.captureRead(context);
     getSummaryStore();
-    const { storySummary, stateAtoms, l0Index } = getPublishedSummaryMemory();
-    const chunks = await getAllChunks(chatId);
-    if (signal?.aborted || !messageSources.isCurrent(sourceSnapshot, getContext())) return finish('source_changed');
-    const sourceRead = readMemorySources({ chat, store: storySummary, atoms: stateAtoms, byFloor: l0Index.byFloor, chunks });
+    const { storySummary, stateAtoms } = getPublishedSummaryMemory();
+    const sourceRead = readMemorySources({ chat, store: storySummary, atoms: stateAtoms });
     if (sourceRead.changed) recallReuse.invalidate();
     const reuse = recallReuse.prepare(context, type, sourceRead.store?.json ?? null);
     reuseTicket = reuse.ticket;
@@ -4327,7 +4358,10 @@ async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagn
     // Single-chat regenerate has already removed the old answer in the host.
     const excludeLastAi = type === 'swipe';
     const vectorCfg = getVectorConfig();
-    if (vectorCfg?.enabled) await ensureHideOwnership(signal);
+    if (vectorCfg?.enabled) {
+        await prepareOwnerCache();
+        await ensureHideOwnership(signal);
+    }
 
     // ★ 最后一道关卡：向量启用时，同步等待分词器就绪
     if (vectorCfg?.enabled && !isTokenizerReady()) {
@@ -4355,7 +4389,7 @@ async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagn
     if (vectorCfg?.enabled) {
         const meta = chatId ? await getMeta(chatId) : null;
         if (signal?.aborted) return finish('aborted_after_boundary_read');
-        boundary = Math.min(meta?.lastChunkFloor ?? -1, chatLen - 1);
+        boundary = Math.min(meta?.lastChunkFloor ?? -1, pendingChunkBoundary(storySummary, chatLen));
         if (boundary < 0) boundary = store?.lastSummarizedMesId ?? -1;
     } else {
         boundary = store?.lastSummarizedMesId ?? -1;
@@ -4392,7 +4426,7 @@ async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagn
         text = buildNonVectorPromptText(store) || "";
     }
     timing.buildPrompt = Math.round(performance.now() - T_BuildPrompt);
-    if (!messageSources.isCurrent(sourceSnapshot, getContext())) return finish('source_changed');
+    if (!ownsRead(getContext())) return finish('source_changed');
 
     // 获取用户配置的 role
     const cfg = getSummaryPanelConfig();
@@ -4549,6 +4583,7 @@ function handleGenerationAfterCommands(type, params, isDryRun) {
     // 新 Generate 只作废旧计算，不碰上一轮 Prompt；Prompt 的唯一清理点
     // 仍是上面的 generate interceptor。
     cancelActiveRecall('superseded');
+    messageSources.beginGeneration(getContext(), type);
     recallSourceSignal = params?.signal || null;
     if (isStorySummaryEnabledForCurrentChat()) requestFloors.begin(getContext(), recallSourceSignal);
 
@@ -4595,7 +4630,7 @@ function runContentChangeSync(handler, ...args) {
         // 派生数据同步失败时边界不可信。所有正文变更统一恢复原文，
         // 且异步失败绝不能落到已经切换的新聊天上。
         if (!isChatStale(chatId) && getChatIdentity(getContext()) === identity) {
-            await clearHideState();
+            await applyHideState();
             reportMemorySaveFailure(error);
         }
         xbLog.error(MODULE_ID, "正文变更同步失败", error);
@@ -4624,7 +4659,8 @@ function notifyStorySummaryAfterAi(data, source) {
 
     if (source !== 'character_message_rendered') {
         if (!messageSources.observeCompletion(context, messageId)) return;
-        runContentChangeSync(synchronizeCurrentSources);
+        const before = messageSources.takeContinuation(context, messageId);
+        runContentChangeSync(synchronizeCurrentSources, before ? 'continue' : 'observed', messageId, { before });
     }
 
     // A continuation changes the same floor while send_date stays unchanged.
@@ -4637,7 +4673,7 @@ function notifyStorySummaryAfterAi(data, source) {
     }
 
     notifyAfterAiHint({
-        chatId,
+        chatId: context.hostChatId,
         messageId,
         source,
         kind: MODULE_ID,
@@ -4649,7 +4685,7 @@ function registerAfterAiGateHandler() {
     if (afterAiGateDispose) return;
     afterAiGateDispose = registerAfterAiHandler(MODULE_ID, async ({ chatId, messageId }) => {
         if (!isStorySummaryEnabledForCurrentChat()) return;
-        if (activeChatId !== chatId) return;
+        if (getContext()?.hostChatId !== chatId || activeChatId !== getContext().chatId) return;
         scheduleWithChatGuard(handleMessageReceived, 0, messageId);
     });
 }
@@ -4745,13 +4781,10 @@ async function registerEvents() {
     events.on(event_types.MESSAGE_SWIPED, (messageId) => runContentChangeSync(handleMessageSwiped, messageId));
     events.on(event_types.MESSAGE_SWIPE_DELETED, (data) => {
         if (!isStorySummaryEnabledForCurrentChat()) return;
-        messageSources.observeSwipeDeleted(getContext(), data);
-        return runContentChangeSync(synchronizeCurrentSources);
+        return runContentChangeSync(handleMessageSwiped, data.messageId);
     });
-    // 只绑 MESSAGE_EDITED。宿主真实编辑（script.js messageEditDone、/messageupdate 等）
-    // 一定先发 MESSAGE_EDITED 再发 MESSAGE_UPDATED；而"打开编辑器又取消"只发 MESSAGE_UPDATED
-    // （script.js closeMessageEditor）。绑 MESSAGE_UPDATED 会让取消编辑也裁掉后续 L0/L1。
-    events.on(event_types.MESSAGE_EDITED, (messageId) => runContentChangeSync(handleMessageUpdated, messageId));
+    // An edit updates the starting text for a future swipe, without scheduling any memory work.
+    events.on(event_types.MESSAGE_EDITED, floor => messageSources.retain(getContext(), { kind: 'edit', floor }));
     events.on(event_types.USER_MESSAGE_RENDERED, (data) => setTimeout(() => handleMessageRendered(data), 50));
     events.on(event_types.CHARACTER_MESSAGE_RENDERED, (data) => {
         notifyStorySummaryAfterAi(data, "character_message_rendered");
@@ -4885,8 +4918,6 @@ async function deactivateCurrentChatStorySummary() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 async function handleChatDeleted(chatId) {
-    // Host deletion events carry only a filename, not its character/group owner.
-    // Keep page-lifetime diagnostic history; a filename cannot identify its records.
     logRecallRuntimeCheckpoint("chatDeleted:clear-runtime", `chat=${chatId || "-"}`);
     clearWarningCooldownsForChat(chatId);
     // Drain existing writes before deleting their cache, including when summary
@@ -5032,8 +5063,7 @@ function showBackupManagerModal() {
             label.style.cssText = isNarrowViewport
                 ? 'grid-column:1 / -1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#333'
                 : 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#333';
-            label.title = f.chatId || f.filename;
-            label.textContent = f.chatId || f.filename;
+            label.title = label.textContent = displayChatOwner(f.chatId) || f.filename;
 
             const size = document.createElement('span');
             size.style.cssText = 'white-space:nowrap;color:#555';
@@ -5142,6 +5172,17 @@ async function initializeStorySummary() {
 }
 
 jQuery(() => {
-    initChatDeletionLifecycle(handleChatDeleted);
+    initChatDeletionLifecycle(handleChatDeleted, async () => {
+        const ids = await cachedOwnerIds();
+        for (const row of await fetchManifest()) if (row.chatId) ids.add(row.chatId);
+        return ids;
+    }, async (from, to) => {
+        await waitForVectorWrites();
+        const formerOwners = await renameOwnerCache(from, to, hasOriginalEmbeddingReceipts(from));
+        renameStoredEmbeddings(from, to, formerOwners);
+        await renameOwnerBackup(from, to);
+        legacyPreparation = null;
+        invalidateLexicalIndex();
+    });
     initializeStorySummary().catch(reportStartupFailure);
 });

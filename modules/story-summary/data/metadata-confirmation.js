@@ -19,7 +19,7 @@ export function createMetadataConfirmation(context, headers, fetcher = fetch) {
     const character = context.characters?.[context.characterId];
     const group = context.groupId != null;
     const endpoint = group ? '/api/chats/group/get' : '/api/chats/get';
-    const body = group ? { id: context.chatId } : {
+    const body = group ? { id: context.hostChatId ?? context.chatId } : {
         ch_name: character?.name, file_name: character?.chat, avatar_url: character?.avatar,
     };
     if (!context.chatId || (!group && (!body.file_name || !body.avatar_url))) {

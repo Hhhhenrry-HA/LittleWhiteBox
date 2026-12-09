@@ -1,11 +1,12 @@
-import { getContext } from '../../../../../../extensions.js';
+import { getContext } from './memory-context.js';
 import { chat_metadata, getRequestHeaders } from '../../../../../../../script.js';
 import { EXT_ID } from '../../../core/constants.js';
 import { sameMemory } from '../maintenance/domain.js';
 import { createMetadataConfirmation, MetadataConfirmationError, METADATA_CONFIRMATION_TIMEOUT_MS } from './metadata-confirmation.js';
 import { invalidateChangedMaintenance } from '../maintenance/ranges.js';
 import { invalidateMemoryAnchors, invalidateMemoryAnchorsAtFloors } from './anchor-invalidation.js';
-import { preserveLegacySummarySources } from './source-digest.js';
+import { stageSourceOperation } from './source-operation.js';
+import { observeSourceSave } from './source-save-receipt.js';
 import { createAbortError, throwIfSignalAborted, runWithAbortDeadline } from '../../../shared/common/abort-utils.js';
 
 const FIELDS = ['storySummary', 'stateAtoms', 'l0Index'];
@@ -30,6 +31,15 @@ export function rememberLoadedMemory() {
     const owner = extension();
     if (!confirmedSnapshots.has(owner)) confirmedSnapshots.set(owner,
         structuredClone(Object.fromEntries(FIELDS.map(key => [key, owner[key]]))));
+}
+
+export function hasSavedSourceOperation(ids) {
+    return confirmedSnapshots.get(extension())?.storySummary?.sourceOperations?.some(op => ids.has(op.id)) === true;
+}
+
+export function hasSavedSourceBatch(ops) {
+    const saved = confirmedSnapshots.get(extension())?.storySummary?.sourceOperations || [];
+    return ops.every(op => saved.some(item => item.id === op.id && sameMemory(item, op)));
 }
 
 export function hasUnconfirmedAnchorRetirement() {
@@ -104,6 +114,22 @@ export function getPublishedSummaryMemory() {
 
 export function readPublishedSummaryMemory() { return structuredClone(getPublishedSummaryMemory()); }
 
+// The database receipt already owns persistence. Only retire those queue
+// entries, without copying anchors or rebuilding the maintenance history.
+export function acknowledgeSourceOperations(chatId, processed, validate) {
+    assertMemoryWritable(chatId);
+    validate();
+    const owner = extension();
+    const clear = store => {
+        const remaining = store.sourceOperations?.filter(op => !processed.has(op.id));
+        if (remaining?.length) store.sourceOperations = remaining;
+        else delete store.sourceOperations;
+    };
+    clear(owner.storySummary);
+    const current = transactions.get(owner);
+    if (current?.status === 'source_invalid') clear(current.previous.storySummary);
+}
+
 function assertMemoryOwner(chatId, owner) {
     if (!chatId || getContext()?.chatId !== chatId || owner && chat_metadata.extensions?.[EXT_ID] !== owner) {
         throw new MetadataConfirmationError('summary_chat_changed_before_save');
@@ -126,10 +152,10 @@ function install(owner, snapshot, { clone = true } = {}) {
     owner.l0Index = copy.l0Index;
 }
 
-function applyRetirement(memory, { fromFloor, floors, reason, at, previousBody }) {
-    const result = fromFloor == null ? invalidateMemoryAnchorsAtFloors(memory, floors, reason, at)
+function applyRetirement(memory, { fromFloor, floors, reason, at, operation }) {
+    if (operation) return { next: stageSourceOperation(memory, operation) };
+    return fromFloor == null ? invalidateMemoryAnchorsAtFloors(memory, floors, reason, at)
         : invalidateMemoryAnchors(memory, fromFloor, reason, at);
-    return { ...result, next: preserveLegacySummarySources(result.next, previousBody) };
 }
 
 function applyRetirements(snapshot, transaction) {
@@ -138,15 +164,15 @@ function applyRetirements(snapshot, transaction) {
 }
 
 /** Automatic source changes are visible before any asynchronous cache work or host save. */
-export function retireSummaryMemorySources(chatId, { fromFloor = null, floors = [], reason = 'source_changed', previousBody = {} } = {}) {
+export function retireSummaryMemorySources(chatId, { fromFloor = null, floors = [], reason = 'source_changed', operation } = {}) {
     assertMemoryOwner(chatId);
     const owner = extension();
     const transaction = transactions.get(owner);
-    const retirement = { fromFloor, floors: [...floors], reason, at: Date.now(), previousBody };
+    const retirement = { fromFloor, floors: [...floors], reason, at: Date.now(), operation };
     if (transaction && ['saving', 'unconfirmed'].includes(transaction.status)) {
         const retirements = transaction.retirements ||= [];
         if (!retirements.some(item => item.fromFloor === fromFloor && item.reason === reason
-            && sameMemory(item.floors, floors) && sameMemory(item.previousBody, previousBody))) {
+            && sameMemory(item.floors, floors) && item.operation?.id === operation?.id)) {
             retirements.push(retirement);
         }
     }
@@ -196,9 +222,10 @@ export async function commitSummaryMemory(chatId, next, { previous = readSummary
     if (!sameMemory(baseline, previous)) throw new MetadataConfirmationError('metadata_draft_conflict');
     if (typeof context.saveMetadata !== 'function') throw new MetadataConfirmationError('summary_metadata_save_unavailable');
     const confirm = createMetadataConfirmation(context, getRequestHeaders);
-    const expected = structuredClone(next);
+    const alreadyPublished = next === previous && !invalidate && FIELDS.every(key => owner[key] != null);
+    const expected = alreadyPublished ? baseline : structuredClone(next);
     if (!FIELDS.every(key => Object.hasOwn(expected, key))) throw new MetadataConfirmationError('metadata_incomplete_draft');
-    invalidateChangedMaintenance(previous, expected, { maintenanceWrite });
+    if (!alreadyPublished) invalidateChangedMaintenance(previous, expected, { maintenanceWrite });
     const assertBaseline = () => {
         if (getContext()?.chatId !== chatId || extension() !== owner || !sameMemory(project(owner), applyRetirements(baseline, transactions.get(owner)))) {
             throw new MetadataConfirmationError('metadata_draft_conflict');
@@ -229,9 +256,9 @@ export async function commitSummaryMemory(chatId, next, { previous = readSummary
             throw new MetadataConfirmationError('metadata_source_changed');
         }
     };
-    const confirmAndPublish = async (timeoutMs = METADATA_CONFIRMATION_TIMEOUT_MS) => {
+    const confirmAndPublish = async (timeoutMs = METADATA_CONFIRMATION_TIMEOUT_MS, accepted = false) => {
         assertNotSuperseded();
-        const persisted = await confirm(expected, rawPrevious, confirmedSnapshots.get(owner), { timeoutMs, savePending: () => !saveSettled, normalize: current });
+        const persisted = accepted ? expected : await confirm(expected, rawPrevious, confirmedSnapshots.get(owner), { timeoutMs, savePending: () => !saveSettled, normalize: current });
         assertNotSuperseded();
         if (!sameMemory(project(owner), current(expected))) throw new MetadataConfirmationError('metadata_save_conflict', true);
         const sourceBoundariesPersisted = (sourceInvalidFloor == null || (expected.storySummary.sourceInvalidFromFloor ?? Infinity) <= sourceInvalidFloor)
@@ -248,25 +275,28 @@ export async function commitSummaryMemory(chatId, next, { previous = readSummary
         try { await invalidate?.(); }
         catch (error) { error.code ||= 'memory_cache_invalidation_failed'; throw error; }
         assertBaseline();
-        install(owner, current(expected));
+        if (!alreadyPublished) install(owner, current(expected));
         staged = true;
         let saveError;
         // The host owns this save; timing out our wait cannot cancel or replay it.
         const deadline = Date.now() + METADATA_CONFIRMATION_TIMEOUT_MS;
         // Invoke before yielding: SillyTavern's method reads the active chat, not
         // the context object it was obtained from.
+        const receipt = expected.storySummary?.sourceOperations?.length ? observeSourceSave(context, expected) : null;
         const saving = (async () => {
             try { await context.saveMetadata(); }
             catch (error) { saveError = error; }
             finally { saveSettled = true; }
+            return await receipt?.accepted();
         })();
+        let accepted;
         try {
-            await runWithAbortDeadline(() => saving, { timeoutMs: Math.max(1, deadline - Date.now()) });
+            accepted = await runWithAbortDeadline(() => saving, { timeoutMs: Math.max(1, deadline - Date.now()) });
         } catch (error) {
             throw new MetadataConfirmationError('metadata_save_unconfirmed', true,
                 Object.assign(new Error('metadata_save_timeout'), { code: 'metadata_save_timeout', cause: saveError || error }));
-        }
-        try { return await confirmAndPublish(Math.max(1, deadline - Date.now())); }
+        } finally { receipt?.close(); }
+        try { return await confirmAndPublish(Math.max(1, deadline - Date.now()), accepted === true); }
         catch (error) { if (saveError) error.cause ||= saveError; throw error; }
     } catch (error) {
         if (staged && (error.uncertain || !sameMemory(project(owner), current(expected)))) {

@@ -1,249 +1,137 @@
+import { createIdentifier } from '../../../shared/common/identifier.js';
 import { getChatIdentity } from './chat-identity.js';
-import { digestSummarySources } from './source-digest.js';
 
-const selection = message => ({ swipe_id: message?.swipe_id ?? 0, swipeCount: message?.swipes?.length ?? 0,
-    swipeText: message?.swipes?.[message?.swipe_id ?? 0] });
-const read = message => ({ message, mes: message?.mes, name: message?.name, is_user: message?.is_user, ...selection(message) });
-const sameInput = (source, message) => !!source && source.mes === message?.mes
-    && source.name === message?.name && source.is_user === message?.is_user;
-const sameSelection = (source, message) => {
-    const current = selection(message);
-    // Removing an unselected candidate can renumber the active branch without
-    // changing its source. Removing the active candidate can keep its index.
-    if (current.swipeCount < source.swipeCount) return source.swipeText === current.swipeText && sameInput(source, message);
-    return source.swipe_id === current.swipe_id;
-};
-const sameSource = (source, message) => sameInput(source, message) && sameSelection(source, message);
-const equal = (source, message) => source?.message === message && sameSource(source, message);
-const firstFloor = (a, b) => a === null ? b : b === null ? a : Math.min(a, b);
-const unionFloors = (a, b) => [...new Set([...a, ...b])].sort((a, b) => a - b);
+const read = message => ({ message, mes: message.mes, name: message.name, is_user: message.is_user });
+const sameText = (source, message) => source && message && source.mes === message.mes
+    && source.name === message.name && source.is_user === message.is_user;
+const samePositions = (before, chat) => before.every((s, i) => s.message === chat[i]);
+const earliest = (a, b) => a == null ? b : b == null ? a : Math.min(a, b);
 
-// Two distinct facts: completed AI notifications, and successfully retired sources.
-// Both are page-local. Notification deduplication can never confirm cache safety.
+// A delete notification reports a count, not an index. Only the same live
+// message objects, in the same order, identify the deleted positions.
+function matchDeletion(before, chat, remaining) {
+    if (!Number.isInteger(remaining) || remaining !== chat.length || remaining >= before.length) return null;
+    const removed = [], dependent = [];
+    let j = 0;
+    for (let i = 0; i < before.length; i++) {
+        if (before[i].message !== chat[j]) { removed.push(i); continue; }
+        // Only the first survivor after a gap can have a different prompt.
+        // All other survivors cost one reference comparison, not a text read.
+        if (removed.at(-1) === i - 1 && !before[i].is_user && (before[i - 1]?.is_user ? before[i - 1].message : null)
+            !== (chat[j - 1]?.is_user ? chat[j - 1] : null)) dependent.push(i);
+        j++;
+    }
+    return j === remaining ? { removed, dependent, length: before.length } : null;
+}
+
 export function createMessageSourceTracker() {
-    let owner = null;
-    let sources = [];
-    let generation = 0;
-    let completions = new WeakMap();
-    let emptyLoaded = false;
-    let metadata;
-    // Only unfinished consistency work survives an owner switch. The baseline
-    // is borrowed, not copied again; success or chat deletion releases it.
+    let owner, metadata, baseline = [], generation = 0, completed = new WeakMap(), continuing;
     const pending = new Map();
-    const sameOwner = context => owner !== null && getChatIdentity(context) === owner
-        && context.chatMetadata === metadata && Array.isArray(context.chat);
-    const matches = (baseline, chat) => baseline.length === chat.length
-        && baseline.every((source, floor) => sameSource(source, chat[floor]));
-    const samePositions = (baseline, chat) => baseline.every((source, floor) => source.message === chat[floor]);
-    function isLoaded(context) {
-        if (!sameOwner(context)) return false;
-        const { chat } = context;
-        const before = pending.get(owner)?.after || sources;
-        if (!chat.length) return emptyLoaded || before.length === 0 && !!pending.get(owner);
-        if (chat.length < before.length) return false;
-        // Loaded messages have live identities. An array of parsed replacements
-        // (even a nonempty prefix) becomes a baseline at CHAT_CHANGED.
-        return !before.length || before.some(source => chat.includes(source.message));
-    }
-    const capture = context => ({ owner: getChatIdentity(context), generation, sources: context.chat.map(read) });
-    const isCurrent = (snapshot, context) => snapshot?.owner === owner && getChatIdentity(context) === owner
-        && isLoaded(context) && snapshot.generation === generation && snapshot.sources.length === context.chat.length
-        && snapshot.sources.every((source, floor) => equal(source, context.chat[floor]));
-    // Consume each native deletion at its notification boundary, not by count:
-    // an intervening candidate addition can leave the total unchanged.
-    // Deletion renumbers surviving branches, not their acknowledged prose.
-    // A removed branch has no live index, even if its replacement has identical text.
-    function rebaseDeletedSwipe(source, message, swipeId) {
-        if (source?.message !== message) return source;
-        return { ...source, swipeCount: message.swipes.length,
-            swipe_id: source.swipe_id === swipeId ? -1 : source.swipe_id - Number(source.swipe_id > swipeId) };
-    }
-    function deletionStart(before, chat, remaining) {
-        if (!Number.isInteger(remaining) || remaining !== chat.length || remaining >= before.length) return null;
-        let index = 0;
-        for (const message of chat) {
-            while (index < before.length && before[index].message !== message) index++;
-            if (index++ >= before.length) return null;
-        }
-        let floor = 0;
-        while (floor < remaining && before[floor].message === chat[floor]) floor++;
-        return floor;
-    }
-    function inspect(context, { kind = 'observed', floor: eventFloor = null, remaining, reloading = false } = {}) {
-        const { chat } = context;
-        if (!sameOwner(context)) return null;
-        const entry = pending.get(owner);
-        const deletedFrom = kind === 'delete' && !reloading
-            ? deletionStart(entry?.after || sources, chat, remaining) : null;
-        if (kind === 'delete' && deletedFrom === null) return null;
-        if (deletedFrom === null && !isLoaded(context)) return null;
-        // An empty observation at registration has no before-image. Adopt the
-        // first body as a baseline, including when it precedes CHAT_CHANGED.
-        if (!sources.length && !emptyLoaded && !entry) return null;
-        const positions = new Map(chat.map((message, floor) => [message, floor]));
-        const sharedLength = Math.min(sources.length, chat.length);
-        let firstMoved = 0;
-        while (firstMoved < sharedLength && sources[firstMoved].message === chat[firstMoved]) firstMoved++;
-        const reordered = firstMoved < sharedLength && chat.length >= sources.length
-            && sources.every(source => positions.has(source.message));
-        const structuralFrom = firstFloor(deletedFrom, reordered ? firstMoved : null);
-        const baseline = entry?.after || sources;
-        if (structuralFrom === null && !samePositions(baseline, chat)) return null;
-        const editedFloors = [];
-        const bodyFloors = [];
-        const previousBody = { ...entry?.change.previousBody };
-        const anchorFloors = new Set();
-        for (let floor = 0; floor < chat.length; floor++) {
-            if (equal(baseline[floor], chat[floor])) continue;
-            editedFloors.push(floor);
-            if (!baseline[floor] || structuralFrom !== null && floor >= structuralFrom) continue;
-            bodyFloors.push(floor);
-            previousBody[floor] ??= digestSummarySources([baseline[floor]], [0]);
-            anchorFloors.add(floor);
-            if ((baseline[floor]?.is_user || chat[floor].is_user) && chat[floor + 1] && !chat[floor + 1].is_user) {
-                anchorFloors.add(floor + 1);
-            }
-        }
-        const obligation = entry?.change;
-        // Explicit L2 replacement owns a newer source basis than unfinished
-        // cache retirement. Never infer its undo from the old cache length.
-        const rollbackSources = entry?.rollbackSources || baseline;
-        let rollbackFromFloor = obligation?.rollbackFromFloor ?? null;
-        rollbackFromFloor = firstFloor(rollbackFromFloor, deletedFrom);
-        for (let floor = 0; floor < rollbackSources.length; floor++) {
-            const source = rollbackSources[floor];
-            // ST changes the chosen branch before its delayed swipe event.
-            const currentFloor = positions.get(source.message);
-            if (currentFloor !== undefined && !sameSelection(source, chat[currentFloor])) {
-                rollbackFromFloor = firstFloor(rollbackFromFloor, Math.min(floor, currentFloor));
-            }
-        }
-        if (kind === 'swipe' && rollbackSources[eventFloor] && chat[eventFloor]
-            && !equal(rollbackSources[eventFloor], chat[eventFloor])) {
-            rollbackFromFloor = firstFloor(rollbackFromFloor, eventFloor);
-        }
-        if (!editedFloors.length && structuralFrom === null && !obligation && rollbackFromFloor === null) return null;
-        // Appended floors need indexing, but are not changes to existing history.
-        const historyFromFloor = firstFloor(structuralFrom, bodyFloors[0] ?? null);
-        return {
-            fromFloor: firstFloor(obligation?.fromFloor ?? null, structuralFrom),
-            historyFromFloor: firstFloor(obligation?.historyFromFloor ?? null, historyFromFloor),
-            structural: structuralFrom !== null || !!obligation?.structural,
-            editedFloors: unionFloors(obligation?.editedFloors || [], editedFloors),
-            bodyFloors: unionFloors(obligation?.bodyFloors || [], bodyFloors),
-            previousBody,
-            deletion: deletedFrom !== null || !!obligation?.deletion,
-            anchorFloors: unionFloors(obligation?.anchorFloors || [], anchorFloors),
-            rollbackFromFloor,
-        };
-    }
-    function reset(context = {}, loaded = false) {
-        const { chat = [] } = context;
-        owner = getChatIdentity(context);
-        metadata = context.chatMetadata;
-        emptyLoaded = loaded && chat.length === 0;
-        sources = chat.map(read);
-        const entry = pending.get(owner);
-        if (entry) {
-            if (matches(entry.after, chat)) {
-                entry.after = sources;
-                if (entry.rollbackSources) entry.rollbackSources = sources;
-            } else if (chat.length || loaded) pending.delete(owner);
-        }
-        completions = new WeakMap(chat.map(message => [message, read(message)]));
+    const sameOwner = ctx => !!owner && getChatIdentity(ctx) === owner && ctx.chatMetadata === metadata && Array.isArray(ctx.chat);
+    const isLoaded = ctx => sameOwner(ctx) && ctx.chat.length >= baseline.length
+        && (!baseline.length || baseline[0].message === ctx.chat[0]);
+    const capture = ctx => ({ owner: getChatIdentity(ctx), generation, sources: ctx.chat.map(read) });
+    const isCurrent = (s, ctx) => sameOwner(ctx) && s?.owner === owner && s.generation === generation
+        && s.sources.length === ctx.chat.length && s.sources.every((v, i) => v.message === ctx.chat[i] && sameText(v, ctx.chat[i]));
+    const inspect = ctx => sameOwner(ctx) ? pending.get(owner)?.change || null : null;
+    function reset(ctx = {}) {
+        owner = getChatIdentity(ctx);
+        metadata = ctx.chatMetadata;
+        baseline = (ctx.chat || []).map(read);
+        continuing = null;
+        completed = new WeakMap(baseline.map(s => [s.message, s]));
         generation++;
     }
-    function retain(context, options = {}) {
-        // The host can replace metadata while applying settings without reloading
-        // the message objects. Identical live positions keep the same owner.
-        if (getChatIdentity(context) === owner && context.chatMetadata !== metadata
-            && sources.length && samePositions(pending.get(owner)?.after || sources, context.chat)) {
-            metadata = context.chatMetadata;
+    function retain(ctx, { kind = 'observed', floor, remaining, reloading, before } = {}) {
+        if (getChatIdentity(ctx) === owner && ctx.chatMetadata !== metadata && baseline.length && samePositions(baseline, ctx.chat)) metadata = ctx.chatMetadata;
+        if (!sameOwner(ctx)) return null;
+        const chat = ctx.chat;
+        const old = pending.get(owner)?.change;
+        let move = null, replaced = null;
+        if (kind === 'delete') {
+            if (reloading || !(move = matchDeletion(baseline, chat, remaining))) return null;
+        } else {
+            if (!isLoaded(ctx) || !samePositions(baseline, chat)) return null;
+            const prior = before || baseline[floor];
+            if (['continue', 'swipe'].includes(kind) && prior?.message === chat[floor] && !sameText(prior, chat[floor])) replaced = floor;
         }
-        if (!sameOwner(context)) return null;
-        const change = inspect(context, options);
-        if (!change) {
-            if (!sources.length && !emptyLoaded && context.chat.length && !pending.has(owner)) {
-                sources = context.chat.map(read);
+        if (!move && replaced === null) {
+            // Edits only refresh the observation point. In particular, a later
+            // append never inherits the cost of an earlier punctuation change.
+            // Keep the pre-swipe text until the delayed host notification.
+            if (kind === 'edit' && baseline[floor]?.message === chat[floor]) baseline[floor] = read(chat[floor]);
+            for (let i = baseline.length; i < chat.length; i++) baseline.push(read(chat[i]));
+            return old || null;
+        }
+        const op = { id: createIdentifier(), at: Date.now(), ...(move ? { move } : { floor: replaced }) };
+        const queue = [...(old?.operations || []), op];
+        const start = move ? move.removed[0] : replaced;
+        const change = {
+            operations: queue, newest: queue.at(-1), fromFloor: earliest(old?.fromFloor, move?.removed[0] ?? null),
+            historyFromFloor: earliest(old?.historyFromFloor, start), rollbackFromFloor: earliest(old?.rollbackFromFloor, start),
+            structural: !!move || !!old?.structural, deletion: !!move || !!old?.deletion,
+            anchorFloors: replaced === null ? [] : [replaced], bodyFloors: replaced === null ? [] : [replaced],
+            editedFloors: [start],
+        };
+        if (move) {
+            // matchDeletion already proved which references survived. Carry their
+            // existing observations to the new positions without reading any prose.
+            let from = move.removed[0], to = from;
+            for (const deleted of move.removed) {
+                if (deleted > from) baseline.copyWithin(to, from, deleted);
+                to += deleted - from;
+                from = deleted + 1;
             }
-            return null;
-        }
-        const previous = pending.get(owner);
-        if (previous && matches(previous.after, context.chat) && options.kind !== 'swipe'
-            && change.rollbackFromFloor === previous.change.rollbackFromFloor
-            && change.fromFloor === previous.change.fromFloor) return previous.change;
-        const after = context.chat.map(read);
-        pending.set(owner, { ...previous, chatId: context.chatId, after, change });
-        emptyLoaded = !after.length;
+            if (from < baseline.length) baseline.copyWithin(to, from);
+            baseline.length = chat.length;
+        } else baseline[replaced] = read(chat[replaced]);
+        for (let i = baseline.length; i < chat.length; i++) baseline.push(read(chat[i]));
+        pending.set(owner, { chatId: ctx.chatId, change });
+        generation++;
         return change;
     }
     return {
-        capture, inspect, isCurrent, isLoaded, reset, retain,
-        observeSwipeDeleted(context, { messageId, swipeId }) {
-            if (getChatIdentity(context) !== owner) return;
-            const message = context.chat[messageId];
-            const rebase = baseline => baseline.map(source => rebaseDeletedSwipe(source, message, swipeId));
-            sources = rebase(sources);
-            const obligation = pending.get(owner);
-            if (obligation) {
-                obligation.after = rebase(obligation.after);
-                if (obligation.rollbackSources) obligation.rollbackSources = rebase(obligation.rollbackSources);
-            }
-            if ([sources, obligation?.rollbackSources || []].some(baseline => baseline.some(source =>
-                source.message === message && !sameSelection(source, message)))) generation++;
-            const completion = completions.get(message);
-            if (completion) completions.set(message, rebaseDeletedSwipe(completion, message, swipeId));
-            retain(context);
+        capture, isCurrent, isLoaded, inspect, retain, reset,
+        captureRead(ctx) {
+            const epoch = generation, tail = ctx.chat.at(-1), length = ctx.chat.length;
+            return current => sameOwner(current) && generation === epoch && current.chat.length === length && current.chat.at(-1) === tail;
         },
-        forget(chatId) {
-            for (const [key, entry] of pending) if (entry.chatId === chatId) pending.delete(key);
+        beginGeneration(ctx, type) {
+            const message = ctx.chat?.at(-1);
+            continuing = type === 'continue' && sameOwner(ctx) && message && !message.is_user ? read(message) : null;
         },
-        // Explicit L2 import/clear replaces the old undo obligation, not L0/L1 sources.
-        // Call only after its confirmed commit, and never release a newer edit's work.
-        resolveRollback(snapshot, context) {
-            if (!isCurrent(snapshot, context)) return;
-            retain(context);
-            const obligation = pending.get(owner);
-            if (obligation) {
-                obligation.rollbackSources = snapshot.sources;
-                obligation.change.rollbackFromFloor = null;
-                obligation.change.previousBody = {};
-            }
+        takeContinuation(ctx, floor) {
+            const before = continuing;
+            continuing = null;
+            return sameOwner(ctx) && before?.message === ctx.chat[floor] && !sameText(before, ctx.chat[floor]) ? before : null;
         },
-        switchChat(context) {
-            const reloaded = owner !== null && getChatIdentity(context) === owner;
-            reset(context, true);
-            return reloaded;
+        forget(id) { for (const [key, entry] of pending) if (entry.chatId === id) pending.delete(key); },
+        resolveRollback(snapshot, ctx) {
+            const change = inspect(ctx);
+            if (change && isCurrent(snapshot, ctx)) change.rollbackFromFloor = null;
         },
-        observeCompletion(context, floor) {
-            const { chat } = context;
-            const message = chat[floor];
-            if (!sameOwner(context) || !message || message.is_user || equal(completions.get(message), message)) return false;
-            completions.set(message, read(message));
-            return true;
+        switchChat(ctx) { const same = !!owner && owner === getChatIdentity(ctx); reset(ctx); return same; },
+        observeCompletion(ctx, floor) {
+            const msg = ctx.chat[floor];
+            if (!sameOwner(ctx) || !msg || msg.is_user || sameText(completed.get(msg), msg)) return false;
+            completed.set(msg, read(msg)); return true;
         },
-        // Caller owns the existing serial consistency-write session. No second queue.
-        async synchronize(context, apply, readCurrent = () => context, { retained = false } = {}) {
-            if (getChatIdentity(context) !== owner || !readCurrent()) return { status: 'stale' };
-            if (!retained) retain(context);
-            if (!isLoaded(context)) return { status: 'deferred' };
+        async synchronize(ctx, apply, readCurrent = () => ctx, { retained = false } = {}) {
+            if (!sameOwner(ctx) || !readCurrent()) return { status: 'stale' };
+            if (!retained) retain(ctx);
+            if (!isLoaded(ctx)) return { status: 'deferred' };
             const entry = pending.get(owner);
             if (!entry) return { status: 'unchanged' };
             const { change } = entry;
-            if (!matches(entry.after, context.chat)) return { status: 'deferred' };
-            const snapshot = capture(context);
+            const key = owner;
             const result = await apply(change);
-            if (result?.status === 'deferred') return { status: 'deferred', change, result };
-            if (!result || !['not_needed', 'rolled_back'].includes(result.status)) {
-                return { status: result?.status === 'stale' ? 'stale' : 'failed', change, result };
+            if (!['not_needed', 'rolled_back'].includes(result?.status)) return { status: result?.status || 'failed', change, result };
+            const next = pending.get(key);
+            if (next === entry) pending.delete(key);
+            else if (next && next.change.operations[0] === change.operations[0]) {
+                next.change.operations = next.change.operations.slice(change.operations.length);
             }
-            const current = readCurrent();
-            if (!current || pending.get(owner) !== entry || !isCurrent(snapshot, current)) return { status: 'stale', change, result };
-            // Harmless candidate deletion during the write may have renumbered
-            // the same branch. Do not restore its pre-notification indices.
-            sources = current.chat.map(read);
-            pending.delete(owner);
-            return { status: 'synced', change, result };
+            return { status: readCurrent() && key === owner ? 'synced' : 'stale', change, result };
         },
     };
 }

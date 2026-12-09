@@ -1,5 +1,7 @@
 // Transport only: both destinations use the same cache package and restore transaction.
-import { getContext } from '../../../../../../../extensions.js';
+import { getContext } from '../../data/memory-context.js';
+import { inputDigest } from '../utils/vector-input-digest.js';
+import { decodePackage, encodePackage } from './package/codec.js';
 import { getRequestHeaders } from '../../../../../../../../script.js';
 import { createVectorPackage, restoreVectorPackage } from './package/service.js';
 import { packageError, PACKAGE_PROGRESS } from './package/messages.js';
@@ -25,7 +27,22 @@ function uint8ToBase64(uint8) {
 }
 
 // 服务器备份文件名
+function ownerParts(id) {
+    if (typeof id !== 'string' || !id.startsWith('[')) return null;
+    try {
+        const parts = JSON.parse(id);
+        if (Array.isArray(parts) && parts.length === 3 && ['group','character'].includes(parts[0])) return parts;
+    } catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+    return null;
+}
+
+export function displayChatOwner(id) {
+    const parts = ownerParts(id);
+    return parts ? parts[1] + ' / ' + parts[2] : id;
+}
+
 function getBackupFilename(chatId) {
+    if (ownerParts(chatId)) return 'LWB_VectorBackup_' + inputDigest('vector-backup-owner', chatId) + '.zip';
     // chatId 可能含中文/特殊字符，ST 只接受 [a-zA-Z0-9_-]
     // 用简单 hash 生成安全文件名
     let hash = 0;
@@ -48,7 +65,7 @@ function targetOptions(options = {}) {
 export async function exportVectors(onProgress) {
     const { bytes, chatId, ...counts } = await createVectorPackage(onProgress);
     const timestamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const filename = `vectors_${chatId.slice(0, 8)}_${timestamp}.zip`;
+    const filename = `vectors_${(ownerParts(chatId)?.[2] || chatId).slice(0, 8)}_${timestamp}.zip`;
     onProgress?.(PACKAGE_PROGRESS.download);
     downloadBlob(new Blob([bytes]), filename);
     return { filename, size: bytes.byteLength, ...counts };
@@ -62,8 +79,12 @@ export async function importVectors(file, onProgress, options = {}) {
 
 export async function backupToServer(onProgress) {
     const { bytes, chatId, ...counts } = await createVectorPackage(onProgress);
-    const filename = getBackupFilename(chatId);
     onProgress?.(PACKAGE_PROGRESS.upload);
+    return uploadBackup(bytes, chatId, counts);
+}
+
+async function uploadBackup(bytes, chatId, counts) {
+    const filename = getBackupFilename(chatId);
     const res = await fetch('/api/files/upload', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -85,14 +106,28 @@ export async function backupToServer(onProgress) {
     return { filename, size: bytes.byteLength, ...counts };
 }
 
+export async function renameOwnerBackup(from, to) {
+    const manifest = await fetchManifest();
+    const old = manifest.find(row => row.chatId === from && row.filename === getBackupFilename(from));
+    if (!old) return;
+    if (manifest.some(row => row.filename === getBackupFilename(to))) throw packageError('source_mismatch');
+    const response = await fetch('/user/files/' + old.filename, { headers: getRequestHeaders(), cache: 'no-cache' });
+    if (!response.ok) throw packageError('server_failed', { status: response.status });
+    const data = decodePackage(new Uint8Array(await response.arrayBuffer()));
+    if (data.chatId !== from) throw packageError('source_mismatch');
+    await uploadBackup(encodePackage({ ...data, chatId: to }), to, {});
+    await deleteServerBackup(old.filename, old.serverPath);
+}
+
 export async function restoreFromServer(onProgress, options = {}) {
     const target = targetOptions(options);
     onProgress?.(PACKAGE_PROGRESS.fetch);
-    const res = await fetch(`/user/files/${getBackupFilename(target.targetChatId)}`, {
-        headers: getRequestHeaders(),
-        cache: 'no-cache',
-        signal: target.signal,
+    const fetchBackup = key => fetch(`/user/files/${getBackupFilename(key)}`, {
+        headers: getRequestHeaders(), cache: 'no-cache', signal: target.signal,
     });
+    let res = await fetchBackup(target.targetChatId);
+    const legacy = ownerParts(target.targetChatId)?.[2];
+    if (res.status === 404 && legacy) res = await fetchBackup(legacy);
     if (!res.ok) throw packageError(res.status === 404 ? 'backup_missing' : 'server_failed', { status: res.status });
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (!bytes.byteLength) throw packageError('backup_missing');
