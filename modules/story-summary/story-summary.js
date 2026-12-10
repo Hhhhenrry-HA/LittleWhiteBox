@@ -165,7 +165,7 @@ import { runVectorMaintenance } from "./vector/pipeline/vector-workflow.js";
 import { isL0FloorDeferred } from './vector/pipeline/l0-eligibility.js';
 import { createVectorMaintenanceScheduler } from './vector/pipeline/maintenance-scheduler.js';
 import { repairMissingChunks } from "./vector/pipeline/chunk-repair.js";
-import { maintainChunks } from './vector/pipeline/chunk-maintenance.js';
+import { maintainChunks, noteChunkInspection } from './vector/pipeline/chunk-maintenance.js';
 import {
     incrementalExtractAtoms,
     getL0VectorBuildStatus,
@@ -222,7 +222,9 @@ import { getChatIdentity } from './data/chat-identity.js';
 import { applySummarySectionEdit } from './data/section-edits.js';
 import { applyGraphChoices, getArchiveCharacters } from './data/relation-graph.js';
 import { sameMemory } from './maintenance/domain.js';
-import { retainSourceChange, synchronizeSourceCaches } from './data/source-sync.js';
+import { confirmEmptyDeletion, savedChatIsEmpty, retainSourceChange, synchronizeSourceCaches } from './data/source-sync.js';
+import { observeDelname } from './data/delname.js';
+import { initializeBranchMemory } from './data/branch-memory.js';
 import { observeAsyncCallback, observeBackgroundTask } from '../../shared/common/async-errors.js';
 
 const handleFrameMessageEvent = observeAsyncCallback(handleFrameMessage, { source: import.meta.url, operation: "handleFrameMessage" });
@@ -1468,6 +1470,8 @@ async function maybeRunDelayedVectorMaintenance(scheduledChatId = null) {
                         vectorConfig: vectorCfg,
                         targetChatId: chatId,
                         chatSnapshot,
+                        appendOwner: getContext().chatMetadata,
+                        changedFloors: pendingEntry?.floors,
                         signal: writeSession.signal,
                         commit: writeSession.commit,
                         shouldCancel: () => !isVectorWriteSessionCurrent(writeSession),
@@ -1605,15 +1609,15 @@ async function prepareOwnerCache() {
     if (!context.hostChatId || !context.chat?.length || !messageSources.isLoaded(context)) return;
     const { chatId, chatMetadata } = context;
     if (getPublishedSummaryMemory().storySummary.sourceOperations?.length) return;
-    if (legacyPreparation?.chatId === chatId && legacyPreparation.metadata === chatMetadata
-        && (!legacyPreparation.pending || legacyPreparation.length === context.chat.length)) return legacyPreparation.promise;
-    const entry = { chatId, metadata: chatMetadata, length: context.chat.length, pending: true };
+    const prior = legacyPreparation?.chatId === chatId && legacyPreparation.metadata === chatMetadata ? legacyPreparation : null;
+    if (prior && context.chat.length <= prior.nextFloor) return prior.promise;
+    const entry = { chatId, metadata: chatMetadata, nextFloor: Infinity };
     const assertCurrent = () => {
         const current = getContext();
         if (current.chatId !== chatId || current.chatMetadata !== chatMetadata || !messageSources.isLoaded(current)) throw createAbortError();
     };
-    entry.promise = adoptLegacyCache(context, getPublishedSummaryMemory(), assertCurrent).then(async result => {
-        entry.pending = !!result?.pending;
+    entry.promise = adoptLegacyCache(context, getPublishedSummaryMemory(), assertCurrent, null, prior?.nextFloor ?? 0).then(async result => {
+        entry.nextFloor = result?.nextFloor ?? Infinity;
         if (result?.copied) { await clearRecallRuntime(chatId); assertCurrent(); invalidateLexicalIndex(); }
     }).catch(error => {
         if (legacyPreparation === entry) legacyPreparation = null;
@@ -2192,6 +2196,7 @@ async function checkVectorIntegrity(options = {}) {
         return;
     }
     if (!isCurrent()) { reschedule(); return; }
+    noteChunkInspection(getContext().chatMetadata, chatId, cacheCheck);
     const previousFailures = vectorRecoveryFailure?.chatId === chatId ? vectorRecoveryFailure.failures : [];
     const layers = planVectorRecovery({ readOnly, fingerprintMismatch, cacheCheck, l0Status: l0VectorStatus,
         metadataFailure: previousFailures.some(failure => failure.result.code === 'metadata_write_failed'),
@@ -4017,7 +4022,7 @@ async function handleManualGenerate(mesId, config) {
 // 消息事件
 // ═══════════════════════════════════════════════════════════════════════════
 
-async function handleChatChanged(scheduledChatId = getContext()?.chatId || '', { reload = false } = {}) {
+async function handleChatChanged(scheduledChatId = getContext()?.chatId || '', { reload = false, parent } = {}) {
     if (!events) return;
     if (isChatStale(scheduledChatId)) return;
     const identity = getChatIdentity(getContext());
@@ -4028,6 +4033,12 @@ async function handleChatChanged(scheduledChatId = getContext()?.chatId || '', {
     notifySummaryState();
     await waitForVectorWrites();
     if (isChatStale(scheduledChatId) || getChatIdentity(getContext()) !== identity) return;
+    const branch = getContext();
+    if (branch.chatMetadata?.main_chat && isStorySummaryEnabledForCurrentChat()) {
+        try { await initializeBranchMemory(branch, parent, getContext, () => getMemoryCommitState() === 'ready'); }
+        catch (error) { xbLog.warn(MODULE_ID, 'branch_memory_read_failed', error); }
+        if (getContext().chatMetadata !== branch.chatMetadata || isChatStale(scheduledChatId)) return;
+    }
     const { chat } = getContext();
     activeChatId = getContext().chatId || null;
     notifyStorySummaryChatState();
@@ -4081,8 +4092,19 @@ async function handleChatChanged(scheduledChatId = getContext()?.chatId || '', {
     notifyStorySummaryChatState();
 }
 
-function handleMessageDeleted(chatId, remaining, reloading) {
-    return synchronizeCurrentSources(chatId, 'delete', null, { remaining, reloading });
+let pendingEmptyDeletion;
+async function handleMessageDeleted(chatId, remaining, reloading) {
+    if (reloading || isChatStale(chatId)) return { status: 'deferred' };
+    if (remaining !== 0) return synchronizeCurrentSources(chatId, 'delete', null, { remaining, reloading });
+    pendingEmptyDeletion?.abort();
+    const request = pendingEmptyDeletion = new AbortController();
+    try {
+        const confirmedEmpty = await confirmEmptyDeletion(messageSources, getContext(), getContext, request.signal);
+        if (!confirmedEmpty || request.signal.aborted) return { status: 'deferred' };
+        return synchronizeCurrentSources(chatId, 'delete', null, { remaining, reloading, confirmedEmpty });
+    } finally {
+        if (pendingEmptyDeletion === request) pendingEmptyDeletion = null;
+    }
 }
 function handleMessageSwiped(chatId, floor) { return synchronizeCurrentSources(chatId, 'swipe', Number(floor)); }
 
@@ -4113,7 +4135,7 @@ async function synchronizeCurrentSources(chatId, kind = 'observed', floor = null
     // The write may have committed before a newer edit made its source snapshot
     // stale. Publish those real cache changes even while retaining the next job.
     const operations = outcome?.change?.operations;
-    if (outcome?.status === 'recovered' || operations?.some(op => op.move && !removesSuffix(op.move))) invalidateLexicalIndex();
+    if (outcome?.status === 'recovered' || operations?.some(op => op.swap || op.move && !removesSuffix(op.move))) invalidateLexicalIndex();
     else if (operations?.length) {
         removeDocumentsByFloor(operations.flatMap(op => op.move?.removed ?? [op.floor]), chatId);
         if (outcome.result?.status === 'rolled_back') replaceEventDocuments(getPublishedSummaryStore()?.json?.events || [], chatId);
@@ -4391,6 +4413,10 @@ async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagn
         if (signal?.aborted) return finish('aborted_after_boundary_read');
         boundary = Math.min(meta?.lastChunkFloor ?? -1, pendingChunkBoundary(storySummary, chatLen));
         if (boundary < 0) boundary = store?.lastSummarizedMesId ?? -1;
+        if (boundary < 0 && !store?.pendingImportBoundary) {
+            const limit = pendingChunkBoundary(storySummary, chatLen);
+            for (const atom of sourceRead.atoms) if (atom.floor <= limit) boundary = Math.max(boundary, atom.floor);
+        }
     } else {
         boundary = store?.lastSummarizedMesId ?? -1;
     }
@@ -4696,10 +4722,14 @@ function registerAfterAiGateHandler() {
  * shutdownRecallRuntime 又把新会话刚建立的 Runtime 关掉。
  */
 let storySummaryTeardown = null;
+let stopDelname;
 
 function handleChatChange() {
+    pendingEmptyDeletion?.abort();
     vectorMaintenanceScheduler.clear();
-    const reloaded = messageSources.switchChat(getContext());
+    const context = getContext();
+    const parent = context.chatMetadata?.main_chat && messageSources.branchParent(context);
+    const reloaded = messageSources.switchChat(context);
     embeddingConnection.cancel();
     serviceTests.cancel();
     memoryMaintenance.reset();
@@ -4709,6 +4739,7 @@ function handleChatChange() {
     cancelEmbeddingWriteTasks('Chat changed');
     cancelPendingHide();
     activeChatId = getContext().chatId || null;
+    if (context.chatMetadata?.main_chat) return handleChatChanged(activeChatId, { reload: reloaded, parent });
     if (reloaded) runContentChangeSync(synchronizeCurrentSources);
     scheduleWithChatGuard(chatId => handleChatChanged(chatId, { reload: !!reloaded }), 80);
 }
@@ -4723,6 +4754,13 @@ async function registerEvents() {
     memoryMaintenance.start();
     activeChatId = getContext().chatId || null;
     messageSources.reset(getContext());
+    stopDelname = observeDelname(getContext().SlashCommandParser?.commands.delname,
+        () => isStorySummaryEnabledForCurrentChat() && messageSources.watchCommandDelete(getContext()) || null, getContext,
+        async commandMove => {
+            const ctx = getContext();
+            if (!ctx.chat.length && (!commandMove(ctx) || !await savedChatIsEmpty(ctx))) return;
+            return synchronizeCurrentSources(ctx.chatId, 'command-delete', null, { commandMove });
+        });
     registerAfterAiGateHandler();
 
     CacheRegistry.register(MODULE_ID, {
@@ -4773,7 +4811,8 @@ async function registerEvents() {
         return runContentChangeSync(handleMessageDeleted, remaining, chatHost.reloadChatMutex?.isBusy === true);
     });
     events.on(event_types.MESSAGE_RECEIVED, (data) => notifyStorySummaryAfterAi(data, "message_received"));
-    events.on(event_types.MESSAGE_SENT, () => {
+    events.on(event_types.MESSAGE_SENT, floor => {
+        if (pendingEmptyDeletion) messageSources.observeFirstSent(getContext(), floor);
         requestFloors.refresh(getContext());
         runContentChangeSync(synchronizeCurrentSources);
         scheduleWithChatGuard(handleMessageSent, 150);
@@ -4785,6 +4824,12 @@ async function registerEvents() {
     });
     // An edit updates the starting text for a future swipe, without scheduling any memory work.
     events.on(event_types.MESSAGE_EDITED, floor => messageSources.retain(getContext(), { kind: 'edit', floor }));
+    // ST swaps the two message objects in its document click handler before saving.
+    // At window bubble the new mesid is visible. The tracker verifies both objects.
+    $(window).on('click.storySummaryMove', event => {
+        const floor = event.target.closest?.('.mes_edit_up, .mes_edit_down')?.closest('.mes[mesid]')?.getAttribute('mesid');
+        if (floor != null) runContentChangeSync(synchronizeCurrentSources, 'move', Number(floor));
+    });
     events.on(event_types.USER_MESSAGE_RENDERED, (data) => setTimeout(() => handleMessageRendered(data), 50));
     events.on(event_types.CHARACTER_MESSAGE_RENDERED, (data) => {
         notifyStorySummaryAfterAi(data, "character_message_rendered");
@@ -4830,9 +4875,13 @@ async function registerEvents() {
 }
 
 async function unregisterEvents() {
+    pendingEmptyDeletion?.abort();
+    stopDelname?.();
+    stopDelname = null;
     if (storySummaryTeardown) return storySummaryTeardown;
     // The master cleanup and the feature toggle can both request shutdown.
     if (!events) return;
+    $(window).off('.storySummaryMove');
     storySummaryTeardown = runStorySummaryTeardown();
     try {
         await storySummaryTeardown;
@@ -5172,17 +5221,13 @@ async function initializeStorySummary() {
 }
 
 jQuery(() => {
-    initChatDeletionLifecycle(handleChatDeleted, async () => {
-        const ids = await cachedOwnerIds();
-        for (const row of await fetchManifest()) if (row.chatId) ids.add(row.chatId);
-        return ids;
-    }, async (from, to) => {
+    initChatDeletionLifecycle(handleChatDeleted, () => cachedOwnerIds(), async (from, to, hasBackup = true) => {
         await waitForVectorWrites();
         const formerOwners = await renameOwnerCache(from, to, hasOriginalEmbeddingReceipts(from));
         renameStoredEmbeddings(from, to, formerOwners);
-        await renameOwnerBackup(from, to);
+        if (hasBackup) await renameOwnerBackup(from, to);
         legacyPreparation = null;
         invalidateLexicalIndex();
-    });
+    }, async () => (await fetchManifest()).map(row => row.chatId).filter(Boolean));
     initializeStorySummary().catch(reportStartupFailure);
 });

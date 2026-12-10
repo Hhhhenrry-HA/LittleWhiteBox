@@ -170,8 +170,66 @@ test('legacy rows outside a partially loaded body become available at their conf
 });
 
 function maintainL1(options = {}) {
-    return mod.maintainChunks({ targetChatId: fixture.chatId, chatSnapshot: host.context.chat, vectorConfig: host.config, ...options });
+    return mod.maintainChunks({ targetChatId: fixture.chatId, chatSnapshot: host.context.chat, appendOwner: host.context, vectorConfig: host.config, ...options });
 }
+
+// One unresolved old row must not charge all healthy history a scan on each
+// append. A subsequently reported real gap must still be filled exactly once.
+test('ordinary append reads no healthy old payloads across 10,000 floors and repairs only a known gap', async () => {
+    const chatId = fixture.chatId, appendOwner = {}, history = 10000;
+    host.context.chat = Array.from({ length: history }, (_, i) => ({ mes: 'floor ' + i }));
+    const material = Array.from({ length: history - 1 }, (_, i) => ({ chatId, floor: i + 1,
+        chunkId: 'c-' + (i + 1) + '-0', text: 'floor ' + (i + 1) }));
+    await db.chunks.bulkPut(material);
+    await db.chunkVectors.bulkPut(material.map(({ chunkId, text }) => ({ chatId, chunkId, fingerprint: fixture.fingerprint,
+        dims: 2, vector: new Float32Array([1, 0]).buffer, sourceHash: mod.inputDigest('chunk', text) })));
+    await db.meta.put({ chatId, fingerprint: fixture.fingerprint, lastChunkFloor: -1, legacyChecked: true,
+        legacyHeld: { chunks: [{ original: 'c-0-0', id: 'c-0-0', floor: 0 }], states: [], events: [] } });
+    const reads = [];
+    const count = row => { if (row && Number(row.chunkId.split('-')[1]) < history) reads.push(row.chunkId); return row; };
+    for (const table of [db.chunks, db.chunkVectors]) table.hook('reading', count);
+    try {
+        host.context.chat.push({ mes: 'append one' });
+        assert.equal((await maintainL1({ appendOwner })).success, true);
+        assert.deepEqual(reads, []);
+        await db.chunkVectors.delete([chatId, 'c-555-0']);
+        mod.noteChunkInspection(appendOwner, chatId, { missingChunkFloors: [555] });
+        host.context.chat.push({ mes: 'append two' });
+        assert.equal((await maintainL1({ appendOwner })).success, true);
+        assert.deepEqual(new Set(reads), new Set(['c-555-0']));
+        assert.deepEqual(host.embeddingInputs.sort(), ['append one', 'append two', 'floor 555']);
+        assert.equal((await db.meta.get(chatId)).lastChunkFloor, -1);
+    } finally {
+        for (const table of [db.chunks, db.chunkVectors]) table.hook('reading').unsubscribe(count);
+    }
+});
+
+test('one unmatchable legacy row never re-reads 10,000 old messages on append, even when a missing page arrives', async () => {
+    const context = mod.scopedContext();
+    let reads = 0;
+    context.chat = Array.from({ length: 10000 }, () => ({ get mes() { reads++; return 'old'; } }));
+    await db.meta.put({ chatId: context.hostChatId, fingerprint: 'test' });
+    for (const [floor, text] of [[2, 'mismatch'], [10001, 'finally loaded']]) {
+        const chunkId = 'c-' + floor + '-0', chatId = context.hostChatId;
+        await db.chunks.put({ chatId, chunkId, floor, text, speaker: '角色', isUser: false });
+        await db.chunkVectors.put({ chatId, chunkId, fingerprint: 'test', vector: [1, 2] });
+    }
+    const owner = entry(['legacyPreparation', 'prepareOwnerCache'], {
+        getContext: () => context, messageSources: { isLoaded: () => true },
+        getPublishedSummaryMemory: () => ({ storySummary: {}, stateAtoms: [] }), adoptLegacyCache: mod.adoptLegacyCache,
+        clearRecallRuntime: async () => {}, invalidateLexicalIndex() {},
+    });
+    await owner.prepareOwnerCache();
+    assert.ok(reads >= 10000);
+    reads = 0;
+    context.chat.push({ mes: 'new' }); await owner.prepareOwnerCache();
+    context.chat.push({ mes: 'finally loaded' }); await owner.prepareOwnerCache();
+    context.chat.push({ mes: 'another' }); await owner.prepareOwnerCache();
+    assert.equal(reads, 0);
+    assert.deepEqual((await db.chunkVectors.get([context.chatId, 'c-10001-0'])).vector, [1, 2]);
+    assert.equal(await db.chunkVectors.get([context.chatId, 'c-2-0']), undefined);
+    assert.equal((await db.meta.get(context.chatId)).lastChunkFloor, -1);
+});
 
 // Acceptance (cost: wrong recalled memory / repeated paid embedding):
 // - Repair updates changed inputs and removes orphan caches, preserving healthy rows and source memory.

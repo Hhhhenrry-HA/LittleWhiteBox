@@ -14,7 +14,7 @@ function prepare(chat, reusedMemory = null) {
         createRecallDiagnostics: () => ({}),
         recallReuse: { prepare: () => ({ ticket: null, memory: reusedMemory }) },
         getVectorConfig: () => ({ enabled: false }),
-        messageSources: { isLoaded: () => true, captureRead: () => () => true },
+        messageSources: { isLoaded: () => true, captureRead: () => () => true, movedFloors: () => [] },
         getSummaryStore: () => storySummary,
         getPublishedSummaryMemory: () => ({ storySummary, stateAtoms: [], l0Index: { byFloor: {} } }),
         getAllChunks: async () => [],
@@ -24,6 +24,22 @@ function prepare(chat, reusedMemory = null) {
         ROLE_MAP: {}, extension_prompt_roles: { SYSTEM: 0 },
     }).prepareMemoryPrompt;
 }
+
+test('a missing first vector does not suppress confirmed anchors in an unsummarized chat', async () => {
+    const chat = Array.from({ length: 6 }, () => ({ mes: 'message' }));
+    const store = {}, atoms = [{ floor: 4, atomId: 'known' }];
+    const prepared = await entry(['prepareMemoryPrompt'], {
+        performance, MODULE_ID: 'test', xbLog: { info() {} }, getContext: () => ({ chat, chatId: 'gap' }),
+        createRecallDiagnostics: () => ({}), recallReuse: { prepare: () => ({}) },
+        getVectorConfig: () => ({ enabled: true }), getMeta: async () => ({ lastChunkFloor: -1 }),
+        messageSources: { isLoaded: () => true, captureRead: () => () => true, movedFloors: () => [] },
+        getSummaryStore: () => store, getPublishedSummaryMemory: () => ({ storySummary: store, stateAtoms: atoms }),
+        readMemorySources: () => ({ store, atoms }), isTokenizerReady: () => true, ensureHideOwnership: async () => {},
+        buildVectorPromptText: (_flag, options) => ({ text: options.sourceRead.atoms[0].atomId }),
+        getSummaryPanelConfig: () => ({}), ROLE_MAP: {}, extension_prompt_roles: { SYSTEM: 0 },
+    }).prepareMemoryPrompt('normal');
+    assert.equal(prepared.text, 'known'); assert.equal(prepared.boundary, 4);
+});
 
 // The host's index is the ordinal after filtering, not the original floor.
 // Duplicate prose deliberately prevents using message text as identity.

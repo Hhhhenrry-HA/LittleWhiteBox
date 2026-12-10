@@ -1,4 +1,4 @@
-import { getAllChunks, getChunkVectorDescriptors, getMeta, updateMeta, saveChunks, saveChunkVectors } from '../storage/chunk-store.js';
+import { getAllChunks, getChunksByFloors, getChunkVectorDescriptors, getMeta, updateMeta, saveChunks, saveChunkVectors } from '../storage/chunk-store.js';
 import { chunkIdFloor } from '../utils/chunk-id.js';
 import { collectChunkMaterials } from './chunk-materials.js';
 import { getContext } from '../../data/memory-context.js';
@@ -20,7 +20,7 @@ export async function repairMissingChunks(options) {
         activity => repairMissingChunksInner(options, activity));
 }
 
-async function repairMissingChunksInner({ chatId, chat, vectorConfig, signal, shouldCancel, onProgress, retryFailed = false, commit = task => task() }, activity) {
+async function repairMissingChunksInner({ chatId, chat, vectorConfig, signal, shouldCancel, onProgress, retryFailed = false, commit = task => task(), floors, progressLimit = Infinity }, activity) {
     const identity = getChatIdentity(getContext());
     const isCancelled = () => signal?.aborted || shouldCancel?.() === true
         || getChatIdentity(getContext()) !== identity;
@@ -36,10 +36,12 @@ async function repairMissingChunksInner({ chatId, chat, vectorConfig, signal, sh
         if (meta.fingerprint && meta.fingerprint !== fingerprint) {
             return { success: false, repaired, chunks, code: 'fingerprint_mismatch' };
         }
-        const [stored, vectors] = await Promise.all([getAllChunks(chatId), getChunkVectorDescriptors(chatId)]);
+        const [stored, vectors] = floors?.length === 0 ? [[], []] : await Promise.all([
+            floors ? getChunksByFloors(chatId, floors) : getAllChunks(chatId), getChunkVectorDescriptors(chatId, floors),
+        ]);
         if (isCancelled()) return cancelled();
         const endFloor = getMemorySourceEnd(chat);
-        const materials = collectChunkMaterials(chat, stored, vectors);
+        const materials = collectChunkMaterials(chat, stored, vectors, floors);
         const held = new Set(meta.legacyHeld?.chunks);
         const eligible = materials.filter(chunk => chunk.floor <= endFloor && !held.has(chunk.chunkId));
         const missing = selectChunksForRepair(eligible, vectors, fingerprint);
@@ -74,17 +76,21 @@ async function repairMissingChunksInner({ chatId, chat, vectorConfig, signal, sh
         if (isCancelled()) return cancelled();
         phase = 'metadata';
         const materialIds = new Set(materials.map(chunk => chunk.chunkId));
-        for (const row of vectors) if (!materialIds.has(row.chunkId)) held.add(row.chunkId);
+        const orphans = new Set();
+        for (const row of vectors) if (!materialIds.has(row.chunkId)) {
+            held.add(row.chunkId);
+            orphans.add(chunkIdFloor(row.chunkId));
+        }
         let firstHeld = Infinity;
         for (const id of held) {
             const floor = chunkIdFloor(id);
             if (Number.isInteger(floor)) firstHeld = Math.min(firstHeld, floor);
         }
-        const progress = Math.min(endFloor, firstHeld - 1);
+        const progress = Math.min(endFloor, firstHeld - 1, progressLimit);
         if (meta.lastChunkFloor < progress || meta.fingerprint !== fingerprint) {
             await commit(() => updateMeta(chatId, { lastChunkFloor: Math.max(meta.lastChunkFloor, progress), fingerprint }));
         }
-        return { success: true, repaired, chunks };
+        return { success: true, repaired, chunks, ...(floors && { watermark: Math.max(meta.lastChunkFloor, progress), fingerprint, orphans }) };
     } catch (error) {
         if (isCancelled()) return cancelled();
         if (phase === 'embedding') {

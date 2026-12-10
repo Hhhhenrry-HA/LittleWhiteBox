@@ -1,11 +1,41 @@
 import { rollbackSummaryIfNeeded } from './store.js';
-import { acknowledgeSourceOperations, commitSummaryMemory, getPublishedSummaryMemory, hasSavedSourceBatch, hasSavedSourceOperation, retireSummaryMemorySources, waitForMemoryCommit } from './memory-commit.js';
-import { applySourceOperations, didApplySourceOperations } from '../vector/storage/source-operation.js';
+import { acknowledgeSourceOperations, commitSummaryMemory, getMemoryCommitState, getPublishedSummaryMemory, hasSavedSourceBatch, hasSavedSourceOperation, retireSummaryMemorySources, waitForMemoryCommit } from './memory-commit.js';
+import { applySourceOperations, didApplySourceOperations, acknowledgeEmptySuffixes, hasOwnerCache } from '../vector/storage/source-operation.js';
+import { removesSuffix } from './source-operation.js';
+import { savedChatReader, METADATA_CONFIRMATION_TIMEOUT_MS } from './metadata-confirmation.js';
+import { getRequestHeaders } from '../../../../../../../script.js';
+import { runWithAbortDeadline } from '../../../shared/common/abort-utils.js';
+import { confirmSavedDeletion } from './empty-delete-confirmation.js';
+
+const emptySuffixes = new WeakSet();
+
+export async function savedChatIsEmpty(context) {
+    const rows = await runWithAbortDeadline(savedChatReader(context, getRequestHeaders), { timeoutMs: METADATA_CONFIRMATION_TIMEOUT_MS });
+    return rows.length === 1 && (!context.chatMetadata?.integrity || rows[0].chat_metadata.integrity === context.chatMetadata.integrity);
+}
+
+export async function confirmEmptyDeletion(tracker, context, current, signal) {
+    const owns = tracker.emptyCandidate(context);
+    if (!owns) return null;
+    const { storySummary, stateAtoms, l0Index } = getPublishedSummaryMemory();
+    const hasMemory = storySummary.json || storySummary.sourceOperations?.length || storySummary.summaryHistory?.length
+        || stateAtoms.length || Object.keys(l0Index.byFloor).length || storySummary.lastSummarizedMesId >= 0;
+    if (!hasMemory && getMemoryCommitState() === 'ready' && !await hasOwnerCache(context.chatId)
+        && !(context.hostChatId && await hasOwnerCache(context.hostChatId))) {
+        if (owns(current())) tracker.reset(current());
+        return null;
+    }
+    if (!owns(current())) return null;
+    return confirmSavedDeletion(context, current, owns, getRequestHeaders, signal);
+}
 
 export function retainSourceChange(tracker, context, options) {
     const previous = tracker.inspect(context);
     const change = tracker.retain(context, options);
-    if (change && change !== previous) retireSummaryMemorySources(context.chatId, { operation: change.newest });
+    if (change && change !== previous) {
+        const op = change.newest;
+        if (retireSummaryMemorySources(context.chatId, { operation: op }).markerOnly && op.move && removesSuffix(op.move)) emptySuffixes.add(op);
+    }
     return change;
 }
 
@@ -26,7 +56,13 @@ export async function synchronizeSourceCaches(tracker, context, {
         // paid records. A failed cache transaction leaves that decision on disk.
         const validate = () => { if (!owns()) throw Object.assign(new Error('summary_chat_changed_before_save'), { code: 'summary_chat_changed_before_save' }); };
         const processed = new Set(ops.map(op => op.id));
-        const durable = ops.some(op => op.move) || previous.storySummary.sourceRollbackFromFloor != null || hasSavedSourceOperation(processed);
+        const saved = hasSavedSourceOperation(processed);
+        if (!saved && previous.storySummary.sourceRollbackFromFloor == null && ops.every(op => emptySuffixes.has(op))
+            && await acknowledgeEmptySuffixes(context, ops, validate)) {
+            acknowledgeSourceOperations(chatId, processed, validate);
+            return { status: 'not_needed' };
+        }
+        const durable = ops.some(op => op.move || op.swap) || previous.storySummary.sourceRollbackFromFloor != null || saved;
         const applied = await didApplySourceOperations(chatId, ops);
         if (!owns()) return { status: 'stale' };
         const boundary = previous.storySummary.sourceRollbackFromFloor;

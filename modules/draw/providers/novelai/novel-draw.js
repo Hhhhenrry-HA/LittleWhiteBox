@@ -756,7 +756,7 @@ function describeApiError(status, text, fallbackType) {
         case 500: return new NovelDrawError('图片请求失败（HTTP 500）：服务器处理请求时发生内部错误。', ErrorType.UNKNOWN);
         case 502: return new NovelDrawError('图片请求失败（HTTP 502）：负责转发请求的网关或代理，从上游服务器收到无效响应。', ErrorType.UNKNOWN);
         case 503: return new NovelDrawError('图片请求失败（HTTP 503）：服务器暂时无法处理请求，可能正在维护或负载过高。', ErrorType.UNKNOWN);
-        default: return new NovelDrawError(`失败: ${text || status}`, fallbackType);
+        default: return new NovelDrawError(`图片请求失败（HTTP ${status}）${text ? `：${text}` : ''}`, fallbackType);
     }
 }
 
@@ -1654,12 +1654,13 @@ function countFields(char) {
 // ═══════════════════════════════════════════════════════════════════════════
 
 // 后端发送：前端负责解析完整端点，ST server plugin 只代发并返回 base64。
-async function generateViaBackend({ url, legacyBaseUrl, apiKey, insecure, payload, signal, timeout, attempt }) {
+async function generateViaBackend({ url, legacyBaseUrl, apiKey, insecure, payload, signal, timeout, attempt, retryDelayMs }) {
     let res;
     try {
         const request = endpoint => {
-            const body = JSON.stringify({ url: endpoint === NAI_BACKEND_GENERATE ? legacyBaseUrl : url,
-                key: apiKey, insecure: !!insecure, payload, timeout });
+            const legacy = endpoint === NAI_BACKEND_GENERATE;
+            const body = JSON.stringify({ url: legacy ? legacyBaseUrl : url,
+                key: apiKey, insecure: !!insecure, payload, timeout, retryDelayMs: legacy ? undefined : retryDelayMs });
             attempt.submit(signal);
             return fetch(endpoint, {
                 method: 'POST',
@@ -1689,11 +1690,7 @@ async function generateViaBackend({ url, legacyBaseUrl, apiKey, insecure, payloa
     if (!data || typeof data !== 'object' || data.ok !== true) {
         const status = data?.status;
         const msg = data?.error || '后端生图失败';
-        if (data?.ok === false && Number.isInteger(status)) {
-            const error = parseApiError(status, msg);
-            error.upstreamResponse = true;
-            throw error;
-        }
+        if (data?.ok === false && Number.isInteger(status)) throw parseApiError(status, msg);
         if (data?.code === 'timeout') throw new NovelDrawError('请求超时', ErrorType.TIMEOUT);
         throw new NovelDrawError(msg, ErrorType.UNKNOWN);
     }
@@ -1706,10 +1703,10 @@ async function generateViaBackend({ url, legacyBaseUrl, apiKey, insecure, payloa
     return formatImageBase64(data.base64, data.mime);
 }
 
-async function generateV5ViaBackend({ url, apiKey, insecure, payload, signal, timeout, attempt }) {
+async function generateV5ViaBackend({ url, apiKey, insecure, payload, signal, timeout, attempt, retryDelayMs }) {
     let response;
     try {
-        const body = JSON.stringify({ url, key: apiKey, insecure: !!insecure, payload, timeout });
+        const body = JSON.stringify({ url, key: apiKey, insecure: !!insecure, payload, timeout, retryDelayMs });
         attempt.submit(signal);
         response = await fetch(NAI_BACKEND_GENERATE_STREAM, {
             method: 'POST',
@@ -1931,7 +1928,7 @@ function prepareNovelImageRequest(
     }
 }
 
-async function executePreparedNovelRequest(prepared, requestConfig, signal) {
+async function executePreparedNovelRequest(prepared, requestConfig, signal, retryDelayMs) {
     const attempt = createImageRequestAttempt();
     const controller = new AbortController();
     const forwardAbort = () => controller.abort();
@@ -1957,6 +1954,7 @@ async function executePreparedNovelRequest(prepared, requestConfig, signal) {
                     payload,
                     signal: controller.signal,
                     timeout: requestConfig.timeout,
+                    retryDelayMs,
                 });
                 const decodeMessagePack = await loadMessagePackDecoderForResponse(response, controller);
                 const image = await readNovelV5FinalImage(response, {
@@ -1975,6 +1973,7 @@ async function executePreparedNovelRequest(prepared, requestConfig, signal) {
                 payload,
                 signal: controller.signal,
                 timeout: requestConfig.timeout,
+                retryDelayMs,
             });
             console.log(`[NovelDraw] 完成(后端) ${Date.now() - startedAt}ms`);
             return base64;
@@ -2113,6 +2112,7 @@ async function runNovelImageBatch({
                     ErrorType.NETWORK,
                 );
             }
+            const minDelay = Number(settings.requestDelay?.min) || DEFAULT_SETTINGS.requestDelay.min;
             const backendRequest = compiledBatch
                 ? {
                     provider: compiledBatch.provider,
@@ -2125,9 +2125,10 @@ async function runNovelImageBatch({
                     context: {
                         key: requestConfig.apiKey,
                         insecure: requestConfig.insecureTLS,
+                        retryDelayMs: minDelay,
                     },
                     delay: {
-                        min: Number(settings.requestDelay?.min) || DEFAULT_SETTINGS.requestDelay.min,
+                        min: minDelay,
                         max: Number(settings.requestDelay?.max) || DEFAULT_SETTINGS.requestDelay.max,
                     },
                     items: prepared.map(item => ({
@@ -2206,14 +2207,16 @@ async function runNovelImageBatch({
         count: requests.length, signal, onItemReady, onItemSettled,
         outcomes, normalizeError: handleFetchError,
         request: index => enqueueImageRequest(
-            () => requestNovelImageWithRetry({
-                request: () => executePreparedNovelRequest(prepared[index], requestConfig, signal),
-                sendMode: requestConfig.sendMode,
-                signal,
-                // 429 是限速：等一个请求间隔再试，别把队列抖动直接报成失败。
-                retryDelayMs: randomDelay(settings.requestDelay?.min, settings.requestDelay?.max),
-                beforeRequest: () => onItemStarting?.({ index }),
-            }),
+            () => {
+                const retryDelayMs = randomDelay(settings.requestDelay?.min, settings.requestDelay?.max);
+                return requestNovelImageWithRetry({
+                    request: () => executePreparedNovelRequest(prepared[index], requestConfig, signal, retryDelayMs),
+                    sendMode: requestConfig.sendMode,
+                    signal,
+                    retryDelayMs,
+                    beforeRequest: () => onItemStarting?.({ index }),
+                });
+            },
             {
                 signal,
                 batchKey: queueBatch,

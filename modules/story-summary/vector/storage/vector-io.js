@@ -1,5 +1,6 @@
 // Transport only: both destinations use the same cache package and restore transaction.
 import { getContext } from '../../data/memory-context.js';
+import { ownerParts } from '../../data/chat-identity.js';
 import { inputDigest } from '../utils/vector-input-digest.js';
 import { decodePackage, encodePackage } from './package/codec.js';
 import { getRequestHeaders } from '../../../../../../../../script.js';
@@ -24,16 +25,6 @@ function uint8ToBase64(uint8) {
         result += String.fromCharCode.apply(null, uint8.subarray(i, i + CHUNK));
     }
     return btoa(result);
-}
-
-// 服务器备份文件名
-function ownerParts(id) {
-    if (typeof id !== 'string' || !id.startsWith('[')) return null;
-    try {
-        const parts = JSON.parse(id);
-        if (Array.isArray(parts) && parts.length === 3 && ['group','character'].includes(parts[0])) return parts;
-    } catch (error) { if (!(error instanceof SyntaxError)) throw error; }
-    return null;
 }
 
 export function displayChatOwner(id) {

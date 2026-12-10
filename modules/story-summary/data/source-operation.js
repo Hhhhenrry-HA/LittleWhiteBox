@@ -17,26 +17,32 @@ export function movedAtomId(id, oldFloor, floor) {
 
 export const removesSuffix = move => move.removed[0] + move.removed.length === move.length;
 
+export function swappedFloor([a, b], floor) {
+    return floor === a ? b : floor === b ? a : floor;
+}
+
 // The host save and IndexedDB cannot share a transaction. The metadata owns
 // the exact outstanding operations until the cache acknowledges those ids.
 export function stageSourceOperation(memory, operation) {
     const queue = memory.storySummary.sourceOperations || [];
     if (queue.some(item => item.id === operation.id)) return memory;
-    const { move, floor } = operation;
-    const invalid = move ? [...move.removed, ...move.dependent] : [floor];
-    const next = invalidateMemoryAnchorsAtFloors(memory, invalid, 'source_changed', operation.at).next;
+    const { move, swap, floor } = operation;
+    // Older queued deletions may already have retired dependent anchors.
+    const invalid = move ? [...move.removed, ...(move.dependent || [])] : [floor];
+    const next = swap ? memory : invalidateMemoryAnchorsAtFloors(memory, invalid, 'source_changed', operation.at).next;
     const first = move ? move.removed[0] : floor;
     const store = { ...next.storySummary, sourceOperations: [...queue, operation] };
-    if (store.lastSummarizedMesId >= first) store.sourceRollbackFromFloor = Math.min(first, store.sourceRollbackFromFloor ?? Infinity);
-    if (!move || removesSuffix(move)) return { ...next, storySummary: store };
+    if (!swap && store.lastSummarizedMesId >= first) store.sourceRollbackFromFloor = Math.min(first, store.sourceRollbackFromFloor ?? Infinity);
+    if (!swap && (!move || removesSuffix(move))) return { ...next, storySummary: store };
+    const destination = value => swap ? swappedFloor(swap, value) : projectFloor(move, value);
     const byFloor = {};
     for (const [key, value] of Object.entries(next.l0Index.byFloor)) {
-        const to = projectFloor(move, Number(key));
+        const to = destination(Number(key));
         if (to !== null) byFloor[to] = to === Number(key) ? value : { ...value, floor: to };
     }
     const moveAtom = atom => {
         if (!atom) return atom;
-        const to = projectFloor(move, atom.floor);
+        const to = destination(atom.floor);
         return to === atom.floor ? atom : { ...atom, floor: to, atomId: movedAtomId(atom.atomId, atom.floor, to) };
     };
     const stateAtoms = next.stateAtoms.map(moveAtom);

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createMessageSourceTracker } from '../data/message-sources.js';
+import { readMemorySources } from '../data/source-read.js';
+import { observeDelname } from '../data/delname.js';
 
 function fixture() {
     const context = { chatId: 'shared', characterId: 0, chatMetadata: {},
@@ -8,6 +10,40 @@ function fixture() {
     const tracker = createMessageSourceTracker(); tracker.reset(context);
     return { context, tracker };
 }
+
+test('moving the first message keeps unaffected recall available and later deletion uses the new order', () => {
+    const { context, tracker } = fixture();
+    const chat = context.chat;
+    [chat[0], chat[1]] = [chat[1], chat[0]];
+    chat.push({ mes: 'new reply' });
+    const swap = tracker.retain(context, { kind: 'move', floor: 1 }).newest;
+    assert.deepEqual(swap.swap, [0, 1]);
+    assert.equal(tracker.isLoaded(context), true);
+    const view = readMemorySources({ chat, store: { sourceOperations: [swap] }, atoms: [{ floor: 1 }, { floor: 5 }] });
+    assert.deepEqual(view.atoms, [{ floor: 5 }]);
+    assert.equal(view.allowsChunk('c-1-0'), false);
+    assert.equal(view.allowsChunk('c-5-0'), true);
+    chat.pop();
+    assert.deepEqual(tracker.retain(context, { kind: 'delete', remaining: 6 }).newest.move.removed, [6]);
+});
+
+for (const persisted of [false, true]) test('delname accepts only the reloaded survivors: ' + persisted, async () => {
+    const { context, tracker } = fixture();
+    const old = structuredClone(context.chat);
+    async function command() {
+        context.chat.splice(2, 1);
+        await Promise.resolve();
+        context.chat = structuredClone(persisted ? context.chat : old);
+        tracker.switchChat(context);
+        return 'native return';
+    }
+    const cmd = { callback: command };
+    const stop = observeDelname(cmd, () => tracker.watchCommandDelete(context), () => context,
+        commandMove => tracker.retain(context, { kind: 'command-delete', commandMove }));
+    assert.equal(await cmd.callback(), 'native return');
+    assert.deepEqual(tracker.inspect(context)?.newest.move.removed, persisted ? [2] : undefined);
+    stop(); assert.equal(cmd.callback, command);
+});
 
 // Consent to remove data comes only from matching native evidence. Losing
 // the old observations on a reload, append, edit or render must cost nothing.
@@ -27,7 +63,6 @@ test('same count, different deletions and an identical replacement use message i
         assert.equal(tracker.retain(context, { kind: 'delete', remaining: 6 }), null);
         const change = tracker.retain(context, { kind: 'delete', remaining: 5 });
         assert.deepEqual(change.newest.move.removed, [floor]);
-        assert.deepEqual(change.newest.move.dependent, floor === 5 ? [] : [floor + 1]);
     }
 });
 

@@ -1,7 +1,7 @@
 import { event_types } from '../../../../../../script.js';
 import { getContext } from '../../../../../extensions.js';
 import { createModuleEvents } from '../../core/event-manager.js';
-import { getChatIdentity } from './data/chat-identity.js';
+import { getChatIdentity, ownerParts } from './data/chat-identity.js';
 import { hasStoredEmbeddings, forgetStoredEmbeddings } from './vector/runtime/embedding-receipts.js';
 
 const MODULE_ID = 'storySummary:chat-deletion';
@@ -40,18 +40,48 @@ async function forgetDeletedChat(chatId, isGroup, onChatDeleted, cacheIds) {
     }
 }
 
-export function initChatDeletionLifecycle(onChatDeleted, getOwnerIds, onRename) {
+export function initChatDeletionLifecycle(onChatDeleted, getOwnerIds, onRename, getBackupOwners = async () => []) {
     const deletionEvents = createModuleEvents(MODULE_ID);
-    const deleted = async (chatId, isGroup) => forgetDeletedChat(chatId, isGroup, onChatDeleted, await getOwnerIds());
+    const deleted = async (chatId, isGroup) => forgetDeletedChat(chatId, isGroup, onChatDeleted,
+        new Set([...(await getOwnerIds()), ...(await getBackupOwners())]));
     const renamed = ({ avatarId, groupId, oldFileName, newFileName }) => {
         if (!oldFileName || !newFileName || (!avatarId && groupId == null)) return;
         const owner = filename => getChatIdentity({ groupId, characterId: 0, characters: [{ avatar: avatarId }],
             chatId: filename.replace(/\.jsonl$/, '') });
         return onRename(owner(oldFileName), owner(newFileName));
     };
+    const characterRenamed = async (oldAvatar, newAvatar) => {
+        if (!oldAvatar || !newAvatar || oldAvatar === newAvatar) return;
+        const filenames = new Set();
+        const errors = [];
+        let backups;
+        try { backups = new Set(await getBackupOwners()); } catch (error) { errors.push(error); }
+        for (const id of [...await getOwnerIds(), ...(backups || [])]) {
+            const parts = ownerParts(id);
+            if (parts?.[0] === 'character' && parts[1] === oldAvatar) filenames.add(parts[2]);
+        }
+        const owner = (avatar, chatId) => getChatIdentity({ characterId: 0, characters: [{ avatar }], chatId });
+        // A tab can hold a pending paid request without having any cache yet.
+        try {
+            const res = await fetch('/api/characters/chats', { method: 'POST', headers: getContext().getRequestHeaders(),
+                body: JSON.stringify({ avatar_url: newAvatar, simple: true }) });
+            if (!res.ok) throw new Error('character_chats_read_failed: ' + res.status);
+            for (const row of Object.values(await res.json())) {
+                const name = row.file_name?.replace(/\.jsonl$/, '');
+                if (name && hasStoredEmbeddings(owner(oldAvatar, name))) filenames.add(name);
+            }
+        } catch (error) { errors.push(error); }
+        for (const name of filenames) {
+            const from = owner(oldAvatar, name);
+            try { await onRename(from, owner(newAvatar, name), backups?.has(from) ?? false); }
+            catch (error) { errors.push(error); }
+        }
+        if (errors.length) throw new AggregateError(errors, 'character_memory_rename_failed');
+    };
     const register = () => {
         if (deletionEvents.count()) return;
         if (event_types.CHAT_RENAMED) deletionEvents.on(event_types.CHAT_RENAMED, renamed);
+        if (event_types.CHARACTER_RENAMED) deletionEvents.on(event_types.CHARACTER_RENAMED, characterRenamed);
         deletionEvents.on(event_types.CHAT_DELETED, chatId => deleted(chatId, false));
         deletionEvents.on(event_types.GROUP_CHAT_DELETED, chatId => deleted(chatId, true));
         window.registerModuleCleanup?.(MODULE_ID, () => deletionEvents.cleanup());

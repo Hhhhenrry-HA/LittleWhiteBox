@@ -12,9 +12,14 @@ export async function renameOwnerCache(from, to, hasOriginalV1 = false) {
     let formerOwners;
     await db.transaction('rw', db.tables, async () => {
         for (const table of db.tables) {
-            const records = await table.where('chatId').equals(from).toArray();
-            if (records.length) await table.bulkAdd(records.map(row => ({ ...row, chatId: to })));
-            await table.where('chatId').equals(from).delete();
+            const source = table.where('chatId').equals(from);
+            for (;;) {
+                const keys = await source.clone().limit(32).primaryKeys();
+                if (!keys.length) break;
+                const records = await table.bulkGet(keys);
+                await table.bulkAdd(records.map(row => ({ ...row, chatId: to })));
+                await table.bulkDelete(keys);
+            }
         }
         const meta = await db.meta.get(to);
         formerOwners = meta?.legacyReceiptOwners || [];

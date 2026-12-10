@@ -18,17 +18,19 @@ export function projectSummarySources(store, atoms, chat) {
 
 export function pendingChunkBoundary(store, length) {
     return Math.min(length, store?.sourceInvalidFromFloor ?? Infinity,
-        ...(store?.sourceOperations || []).map(op => op.move?.removed[0] ?? op.floor)) - 1;
+        ...(store?.sourceOperations || []).map(op => op.swap ? Infinity : op.move?.removed[0] ?? op.floor)) - 1;
 }
 
 export function readMemorySources({ chat, store, atoms }) {
     const summary = projectSummarySources(store, atoms, chat);
     const limit = Math.min(chat.length, store?.sourceInvalidFromFloor ?? Infinity);
-    const safeAtoms = atoms.filter(atom => atom.floor < limit);
     const ops = store?.sourceOperations || [];
+    const swapping = new Set(ops.flatMap(op => op.swap || []));
+    const safeAtoms = atoms.filter(atom => atom.floor < limit && !swapping.has(atom.floor));
+    const blocked = swapping;
     const blockedFromFloor = Math.min(limit, ...ops.filter(op => op.move).map(op => op.move.removed[0]));
-    const blockedFloors = ops.filter(op => !op.move).map(op => op.floor);
-    const blocked = new Set(blockedFloors);
+    for (const op of ops) if (!op.move && !op.swap) blocked.add(op.floor);
+    const blockedFloors = [...blocked];
     return { store: summary, atoms: safeAtoms, blockedFromFloor, blockedFloors,
         changed: summary !== store || safeAtoms.length !== atoms.length || !!ops.length,
         allowsChunk(id) {

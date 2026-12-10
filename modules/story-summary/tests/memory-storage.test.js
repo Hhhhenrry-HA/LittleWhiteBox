@@ -991,7 +991,7 @@ for (const scenario of ['edit', 'continue', 'swipe', 'middle delete', 'tail dele
             assert.deepEqual([...new Float32Array((await mod.chunkVectorsTable.get(key)).vector)], [old, 1]);
         }
         for (const atom of oldAtoms) {
-            const invalid = affected && (atom.floor === floor || scenario === 'middle delete' && atom.floor === floor + 1);
+            const invalid = affected && atom.floor === floor;
             const saved = ext().stateAtoms.find(row => row.semantic === atom.semantic);
             if (invalid) assert.equal(saved, undefined);
             else assert.equal(saved.floor, atom.floor - Number(del && atom.floor > floor));
@@ -1471,6 +1471,7 @@ function sourceReloadEntry(tracker, overrides = {}) {
     const noop = () => {};
     return entry(['handleChatChanged', 'synchronizeCurrentSources', 'ensureCurrentSources', 'waitForSummaryPreparation',
         'runContentChangeSync', 'handleMessageDeleted'], {
+        pendingEmptyDeletion: null, AbortController,
         ...mod, ...vectorWrites, createAbortError, throwIfSignalAborted, memorySaveError, SUMMARY_FEEDBACK_COPY,
         getContext: () => host.context, getChatIdentity, messageSources: tracker, isChatStale: () => false,
         ensureHideOwnership: async () => {},
@@ -1582,6 +1583,92 @@ test('a queued native deletion is not replayed as a new deletion during reload',
     assert.equal(await mod.chunkVectorsTable.get([context.chatId, 'c-25-0']), undefined);
 });
 
+test('a zero notification with 23 saved messages cannot clear paid memory or overwrite the chat', async () => {
+    await importFixture(); await seedAnchors();
+    const ctx = host.context, tracker = mod.createMessageSourceTracker();
+    tracker.reset(ctx);
+    await seedCacheRange(ctx.chatId, ctx.chat.map((_, i) => i));
+    const messages = ctx.chat.slice(0, -1), before = structuredClone(disk()), saves = host.writes;
+    const vectors = await mod.chunkVectorsTable.toArray();
+    ctx.chat.length = 0;
+    const read = Promise.withResolvers();
+    globalThis.fetch = async () => { read.resolve(); return Response.json([{ chat_metadata: host.files.get(ctx.chatId) }, ...messages]); };
+    const ui = sourceReloadEntry(tracker);
+    const pending = ui.handleMessageDeleted(ctx.chatId, 0);
+    await read.promise;
+    ctx.chat.push(...structuredClone(messages));
+    reloadSourceRecovery(); tracker.switchChat(ctx);
+    ui.pendingEmptyDeletion.abort();
+    assert.equal((await pending).status, 'deferred');
+    assert.equal(tracker.inspect(ctx), null);
+    assert.deepEqual(disk(), before);
+    assert.deepEqual(ext().stateAtoms, before.stateAtoms);
+    assert.deepEqual(await mod.chunkVectorsTable.toArray(), vectors);
+    assert.equal(host.writes, saves);
+});
+
+test('deleting an unmemorized last reply adds no host save or readback; older memory survives reopen', async () => {
+    await importFixture(); await seedAnchors();
+    const ctx = host.context, tracker = mod.createMessageSourceTracker();
+    await seedCacheRange(ctx.chatId, [1, 3, 10]);
+    ctx.chat.push({ mes: 'not summarized yet' });
+    tracker.reset(ctx); ctx.chat.pop();
+    const io = [host.writes, host.reads], before = structuredClone(disk()), vectors = await mod.chunkVectorsTable.toArray();
+    assert.equal((await sourceReloadEntry(tracker).handleMessageDeleted(ctx.chatId, ctx.chat.length)).status, 'synced');
+    assert.deepEqual([host.writes, host.reads], io);
+    await ctx.saveMetadata(); reloadSourceRecovery();
+    assert.deepEqual(ext().stateAtoms, before.stateAtoms);
+    assert.deepEqual(ext().storySummary.json, before.storySummary.json);
+    assert.deepEqual(await mod.chunkVectorsTable.toArray(), vectors);
+});
+
+for (const fastSend of [false, true]) test('last-message delete saved after its notification resumes the same chat, fast send=' + fastSend, async t => {
+    host.generate = async () => JSON.stringify({ events: [], factUpdates: [
+        { s: '旅人', p: '行程', o: '共同出发', isState: false },
+    ] });
+    await mod.runSummaryGeneration(23, { trigger: { delayFloors: 0 } });
+    await seedAnchors();
+    const ctx = host.context, tracker = mod.createMessageSourceTracker();
+    await seedCacheRange(ctx.chatId, [1, 3]);
+    await seedCacheRange('untouched', [1]);
+    tracker.reset(ctx);
+    const old = ctx.chat.slice(), read = Promise.withResolvers();
+    ctx.chat.length = 0;
+    let wake;
+    const originalObserver = globalThis.PerformanceObserver;
+    t.after(() => { globalThis.PerformanceObserver = originalObserver; });
+    globalThis.PerformanceObserver = class {
+        constructor(callback) { wake = () => callback({ getEntries: () => [{ name: 'http://localhost/api/chats/save' }] }); }
+        observe() {} disconnect() { wake = null; }
+    };
+    const normalFetch = globalThis.fetch;
+    let saved = false, confirming = true;
+    globalThis.fetch = async (...args) => {
+        if (!saved) { read.resolve(); return Response.json([{ chat_metadata: host.files.get(ctx.chatId) }, ...old]); }
+        if (confirming) { confirming = false; return Response.json([{ chat_metadata: host.files.get(ctx.chatId) }, ...ctx.chat]); }
+        return normalFetch(...args);
+    };
+    const pending = sourceReloadEntry(tracker).handleMessageDeleted(ctx.chatId, 0);
+    await read.promise;
+    const send = () => {
+        ctx.chat.push({ mes: 'first of the new story', is_user: true, send_date: 'after deletion' });
+        tracker.observeFirstSent(ctx, 0);
+    };
+    if (fastSend) send();
+    saved = true; wake();
+    assert.equal((await pending).status, 'synced');
+    if (!fastSend) send();
+    tracker.retain(ctx);
+    ctx.chat.push({ mes: 'new reply' });
+    assert.equal(tracker.observeCompletion(ctx, 1), true);
+    assert.equal(tracker.isLoaded(ctx), true);
+    await ctx.saveMetadata(); reloadSourceRecovery();
+    assert.equal(ext().storySummary.lastSummarizedMesId, -1);
+    assert.deepEqual(ext().stateAtoms, []);
+    assert.equal(await mod.chunkVectorsTable.where('chatId').equals(ctx.chatId).count(), 0);
+    assert.equal(await mod.chunkVectorsTable.where('chatId').equals('untouched').count(), 1);
+});
+
 test('an explicit delete-all event still rolls back generated memory through the native entry', async () => {
     host.generate = async () => JSON.stringify({ events: [], factUpdates: [
         { s: '旅人', p: '行程', o: '共同出发', isState: false },
@@ -1594,14 +1681,11 @@ test('an explicit delete-all event still rolls back generated memory through the
     const otherChunks = await mod.getAllChunks('another-chat');
     const otherVectors = await mod.chunkVectorsTable.where('chatId').equals('another-chat').toArray();
     tracker.reset(context);
-    let writing;
     const ui = sourceReloadEntry(tracker, {
         handleMessageUpdated() {}, cancelPendingHide() {},
-        runVectorWriteTask: (_options, work) => (writing = work()),
     });
     context.chat.length = 0;
-    ui.runContentChangeSync(ui.handleMessageDeleted, 0);
-    assert.equal((await writing).status, 'synced');
+    assert.equal((await ui.handleMessageDeleted(context.chatId, 0)).status, 'synced');
     assert.equal(mod.getSummaryStore().lastSummarizedMesId, -1);
     assert.equal(mod.getSummaryStore().json, null);
     assert.equal(disk().storySummary.lastSummarizedMesId, -1);
@@ -2629,6 +2713,35 @@ function reloadSourceRecovery() {
     const tracker = mod.createMessageSourceTracker(); tracker.reset(host.context);
     assert.equal(tracker.inspect(host.context), null); // No old page-local observation survives.
 }
+
+// Moving paid records must neither exchange their owners nor buy them again.
+for (const tail of [false, true]) for (const done of [false, true]) test('swap 49/50 then delete; suffix=' + tail + ', edit confirmed=' + done, async () => {
+    const { chatId, chat } = host.context;
+    while (chat.length <= 100) chat.push({ mes: 'original ' + chat.length, is_user: chat.length % 2 === 1 });
+    const next = mod.readSummaryMemory();
+    next.stateAtoms = [{ floor: 50, atomId: 'atom-50-0', semantic: 'the key' }];
+    next.l0Index.byFloor = { 50: { floor: 50, status: 'ok', atoms: 1 } };
+    await mod.commitSummaryMemory(chatId, next);
+    await seedCacheRange(chatId, [48, 49, 50, 51, 100]);
+    await mod.saveStateVectors(chatId, [{ floor: 50, atomId: 'atom-50-0', vector: [3, 4] }], 'test');
+    for (const n of [48, 49, 50, 51, 100]) await mod.chunkVectorsTable.update([chatId, 'c-' + n + '-0'], { vector: new Float32Array([n]).buffer });
+    const tracker = mod.createMessageSourceTracker(); tracker.reset(host.context);
+    [chat[49], chat[50]] = [chat[50], chat[49]];
+    await mod.synchronizeSourceCaches(tracker, host.context, { kind: 'move', floor: 50 });
+    assert.equal((await mod.chunksTable.get([chatId, 'c-50-0'])).text, 'floor 49');
+    assert.deepEqual(ext().stateAtoms.map(a => a.floor), [49]);
+    if (done) tracker.retain(host.context, { kind: 'edit', floor: 50 });
+    chat.splice(50, tail ? 51 : 1);
+    await mod.synchronizeSourceCaches(tracker, host.context, { kind: 'delete', remaining: chat.length });
+    await host.context.saveMetadata();
+    await assertMemoryAfterSourceReopen();
+    assert.deepEqual(ext().stateAtoms.map(a => [a.floor, a.atomId, a.semantic]), [[49, 'atom-49-0', 'the key']]);
+    assert.equal(ext().l0Index.byFloor[49].atoms, 1);
+    assert.deepEqual([...new Float32Array((await mod.stateVectorsTable.get([chatId, 'atom-49-0'])).vector)], [3, 4]);
+    const byFloor = await mod.chunksTable.where('chatId').equals(chatId).sortBy('floor');
+    assert.deepEqual(byFloor.map(row => row.text), (tail ? [48, 50] : [48, 50, 51, 100]).map(n => 'floor ' + n));
+    for (const row of byFloor) assert.deepEqual([...new Float32Array((await mod.chunkVectorsTable.get([chatId, row.chunkId])).vector)], [Number(row.text.split(' ')[1])]);
+});
 
 // The host can still carry the last completed operation until its next save.
 // A fresh page must immediately recover the same memory without another upload.

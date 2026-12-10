@@ -178,9 +178,12 @@ export function retireSummaryMemorySources(chatId, { fromFloor = null, floors = 
     }
     const previous = project(owner);
     const result = applyRetirement(previous, retirement);
+    const markerOnly = operation && !transaction && result.next.stateAtoms === previous.stateAtoms
+        && result.next.l0Index === previous.l0Index && result.next.storySummary.summaryHistory === previous.storySummary.summaryHistory
+        && result.next.storySummary.sourceRollbackFromFloor == null;
     if (result.next !== previous) install(owner, result.next, { clone: false });
     if (transaction?.status === 'source_invalid') transaction.previous = structuredClone(project(owner));
-    return result;
+    return { ...result, markerOnly };
 }
 
 /** Live-only publication: the next ordinary host save owns persistence. No IO or recovery. */

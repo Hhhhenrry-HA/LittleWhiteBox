@@ -185,7 +185,7 @@ test('full build saves successful batches and stops before later paid work on fi
     assert.deepEqual(await mod.buildAllChunks({ vectorConfig: host.config }), { built: 20, errors: 1 });
     assert.equal((await mod.getStorageStats(host.context.chatId)).chunkVectors, 20);
     assert.equal((await mod.getMeta(host.context.chatId)).lastChunkFloor, -1);
-    const maintain = () => mod.maintainChunks({ targetChatId: host.context.chatId,
+    const maintain = () => mod.maintainChunks({ targetChatId: host.context.chatId, appendOwner: host.context,
         chatSnapshot: host.context.chat, vectorConfig: host.config });
     assert.equal((await maintain()).success, false);
     assert.equal(host.inputs.length, 2);

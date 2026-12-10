@@ -232,7 +232,7 @@ AI 在正文里写 `[voice:情绪:要读的话]`（也可以写 `[语音:...]`�
 
 想用鉴权音色或复刻音色时：
 
-1. 按[开始前](#开始前开启-cors-代理)开启 CORS 代理。
+1. 参照[开启 CORS 代理](#豆包开启-cors-代理)完成设置。
 2. 在火山引擎开通语音服务（推荐一次性全部开通）：<https://console.volcengine.com/speech/new/setting/activate>
 3. 根据版本取凭据：[1.0 / 2.0 的 AppID 和 Access Token](https://console.volcengine.com/speech/service/8)，或 [3.0 的 API Key](https://console.volcengine.com/speech/new/setting/apikeys?projectName=default)。
 4. 回到 **基础配置 → 鉴权配置（可选）** 填好，点 `保存配置`。
@@ -254,7 +254,7 @@ AI 在正文里写 `[voice:情绪:要读的话]`（也可以写 `[语音:...]`�
 
 **播放器显示“V3 请求失败: 404 …”**
 
-多半是 CORS 代理没开。按[开始前](#开始前开启-cors-代理)开启并重启酒馆。
+多半是 CORS 代理没开。参照[开启 CORS 代理](#豆包开启-cors-代理)设置并重启酒馆。
 
 **播放器提示凭据有误、音色无权限或额度不足**
 

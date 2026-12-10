@@ -363,7 +363,7 @@ export function compile(scenePlan, generationRecipe) {
     });
     return {
         provider: 'novelai',
-        context: { key: String(recipe.apiKey || ''), insecure: recipe.insecureTLS === true },
+        context: { key: String(recipe.apiKey || ''), insecure: recipe.insecureTLS === true, retryDelayMs: minDelay },
         delay: { min: minDelay, max: maxDelay },
         items: prepared.map(entry => entry.item),
         artifacts: prepared.map(entry => entry.artifact),

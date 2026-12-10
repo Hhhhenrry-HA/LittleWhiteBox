@@ -32,7 +32,7 @@ const bundled = await build({
         api.onResolve({ filter: /(^|\/)script\.js$/ }, () => ({ path: 'script.js', namespace: 'host' }));
         api.onLoad({ filter: /.*/, namespace: 'host' }, () => ({ contents: `
             export const eventSource=globalThis.__chatDeletionEvents;
-            export const event_types={CHAT_DELETED:'chat-deleted',GROUP_CHAT_DELETED:'group-chat-deleted'};` }));
+            export const event_types={CHAT_DELETED:'chat-deleted',GROUP_CHAT_DELETED:'group-chat-deleted',CHARACTER_RENAMED:'character-renamed'};` }));
     } }],
 });
 // eslint-disable-next-line no-unsanitized/method -- Generated local test bundle, never external code.
@@ -215,4 +215,22 @@ test('deleting a chat without request receipts does not fetch any chat content',
     await deleteChat(mod.event_types.CHAT_DELETED, 'no-receipts');
     await deleteChat(mod.event_types.GROUP_CHAT_DELETED, 'no-receipts');
     assert.deepEqual(requests, []);
+});
+
+test('character rename transfers that avatar’s cache and receipt-only chats, leaving namesakes untouched', async () => {
+    const receipt = await rememberFailure({ chatId: 'receipt-only', persistedOnly: true });
+    const bob = await rememberFailure({ chatId: 'receipt-only', characterId: 1, persistedOnly: true });
+    const cache = mod.getChatIdentity({ ...context, characterId: 0, chatId: 'cached' });
+    const renamed = [];
+    mod.initChatDeletionLifecycle(assert.fail, async () => new Set([cache, bob, 'old-filename']),
+        (a, b) => { renamed.push([a,b]); mod.renameStoredEmbeddings(a, b); });
+    globalThis.fetch = async (url, init) => {
+        assert.equal(url, '/api/characters/chats');
+        assert.equal(JSON.parse(init.body).avatar_url, 'new.png');
+        return Response.json([{ file_name: 'receipt-only.jsonl' }]);
+    };
+    await Promise.all(hostEvents.listeners(mod.event_types.CHARACTER_RENAMED).map(f => f('alice.png', 'new.png')));
+    const renamedId = id => JSON.stringify(['character', 'new.png', JSON.parse(id)[2]]);
+    assert.deepEqual(renamed, [[cache, renamedId(cache)], [receipt, renamedId(receipt)]]);
+    assert.ok(failureFor(renamedId(receipt))); assert.ok(failureFor(bob));
 });

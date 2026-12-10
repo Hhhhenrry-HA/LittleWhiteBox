@@ -1,6 +1,7 @@
 import { db } from '../../data/db.js';
 import { buildSourceIndex } from './package/sources.js';
 import { sourcePosition } from './source-position.js';
+import { chunkMessage } from '../pipeline/chunk-text.js';
 
 // Adoption can coincide with the first deletion after an upgrade. Walk keys
 // without retaining a whole chat's embedding payloads in the JS heap.
@@ -16,7 +17,7 @@ async function* legacyRows(table, legacy, pending) {
 // after a successful copy: another character can own other rows under it.
 // Unproven ids stay out of automatic paid gap filling. An explicit rebuild
 // can replace them. No network request or conversion of the vector bytes.
-export async function adoptLegacyCache(context, memory, assertCurrent, operations = null) {
+export async function adoptLegacyCache(context, memory, assertCurrent, operations = null, newlyLoadedFrom = 0) {
     const { chatId, hostChatId, chat } = context;
     if (!hostChatId || hostChatId === chatId || !operations && (!chat.length || memory.storySummary.sourceOperations?.length)) return;
     const tables = [db.chunks, db.chunkVectors, db.stateVectors, db.eventVectors];
@@ -27,7 +28,12 @@ export async function adoptLegacyCache(context, memory, assertCurrent, operation
         const oldMeta = await db.meta.get(legacy);
         const present = oldMeta || (await Promise.all(tables.map(t => t.where('chatId').equals(legacy).count()))).some(Boolean);
         if (!present) return;
-        const sources = buildSourceIndex({ chat, atoms: memory.stateAtoms, events: memory.storySummary.json?.events || [] });
+        const pending = meta?.legacyHeld, floorCount = chat.length;
+        const position = (kind, ref) => sourcePosition(kind, ref.id, ref.floor, operations || []);
+        const availableNow = pos => pos && pos.floor >= newlyLoadedFrom && pos.floor < floorCount;
+        const floors = pending && new Set(pending.chunks.map(ref => position('chunks', ref)).filter(availableNow).map(pos => pos.floor));
+        const sources = buildSourceIndex({ chat, atoms: memory.stateAtoms, events: memory.storySummary.json?.events || [] },
+            floors ? [...floors].flatMap(floor => chunkMessage(floor, chat[floor])) : undefined);
         const fingerprint = meta?.fingerprint || oldMeta?.fingerprint;
         const held = { file: legacy, chunks: [], states: [], events: [] };
         let copied = false;
@@ -35,8 +41,14 @@ export async function adoptLegacyCache(context, memory, assertCurrent, operation
             if (!await table.get([chatId, key])) { await table.add({ ...row, chatId }); copied = true; }
         };
         for (const [table, field, kind] of [[db.chunkVectors, 'chunkId', 'chunks'], [db.stateVectors, 'atomId', 'states'], [db.eventVectors, 'eventId', 'events']]) {
-            const pending = meta?.legacyHeld?.[kind];
-            for await (const { row, prior } of legacyRows(table, legacy, pending)) {
+            const refs = pending?.[kind].filter(ref => {
+                const pos = position(kind, ref);
+                if (!pos) return false;
+                if (availableNow(pos) || kind === 'events' && !newlyLoadedFrom) return true;
+                held[kind].push({ original: ref.original, ...pos });
+                return false;
+            });
+            for await (const { row, prior } of legacyRows(table, legacy, refs)) {
                 const original = row[field];
                 const pos = sourcePosition(kind, prior?.id ?? original, prior?.floor ?? row.floor, operations || []);
                 if (!pos || await table.get([chatId, pos.id])) continue;
@@ -45,7 +57,7 @@ export async function adoptLegacyCache(context, memory, assertCurrent, operation
                 const matches = source && fingerprint && row.fingerprint === fingerprint
                     && (kind === 'chunks' ? chunk?.text === source.chunk.text && chunk.speaker === source.chunk.speaker
                         && chunk.isUser === source.chunk.isUser && (!row.sourceHash || row.sourceHash === source.sourceHash)
-                        : row.sourceHash === source.sourceHash && (kind !== 'states' || pos.floor === source.floor
+                        : row.sourceHash === source.sourceHash && (kind !== 'states' || pos.floor < floorCount && pos.floor === source.floor
                             && (!row.rVector || row.relationHash === source.relationHash)));
                 if (!matches) { held[kind].push({ original, ...pos }); continue; }
                 if (kind === 'chunks') await include(db.chunks, key, { ...chunk, chunkId: key, floor: pos.floor });
@@ -53,11 +65,19 @@ export async function adoptLegacyCache(context, memory, assertCurrent, operation
             }
         }
         assertCurrent();
-        const available = new Set((await db.chunkVectors.where('chatId').equals(chatId).primaryKeys()).map(key => key[1]));
-        const firstGap = [...sources.chunks].find(([key]) => !available.has(key))?.[1].chunk.floor ?? chat.length;
-        await db.meta.put({ ...meta, chatId, fingerprint: meta?.fingerprint || (copied ? fingerprint : null), lastChunkFloor: meta?.lastChunkFloor ?? firstGap - 1,
+        let lastChunkFloor = meta?.lastChunkFloor;
+        if (lastChunkFloor == null) {
+            const available = new Set((await db.chunkVectors.where('chatId').equals(chatId).primaryKeys()).map(key => key[1]));
+            const firstGap = [...sources.chunks].find(([key]) => !available.has(key))?.[1].chunk.floor ?? floorCount;
+            lastChunkFloor = firstGap - 1;
+        }
+        await db.meta.put({ ...meta, chatId, fingerprint: meta?.fingerprint || (copied ? fingerprint : null), lastChunkFloor,
             legacyChecked: true, legacyHeld: held.chunks.length || held.states.length || held.events.length ? held : null });
         assertCurrent();
-        return { copied, pending: !!(held.chunks.length || held.states.length || held.events.length) };
+        let nextFloor = Infinity;
+        for (const rows of [held.chunks, held.states]) for (const ref of rows) {
+            if (ref.floor >= floorCount) nextFloor = Math.min(nextFloor, ref.floor);
+        }
+        return { copied, nextFloor };
     });
 }
