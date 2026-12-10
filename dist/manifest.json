@@ -1,5 +1,5 @@
 {
-  "buildId": "64734751024a21a0c7ee",
+  "buildId": "f954c18ad6da293f6236",
   "entries": {
     "apps/assistant": {
       "file": "apps/assistant-Wu8EvEeG.js",
@@ -354,7 +354,7 @@
         "shared/debug-core-CD_UJnlb.js",
         "shared/abort-utils-C76zWFGO.js",
         "shared/server-storage-CNNrD8wg.js",
-        "shared/host-BZSm11WF.js",
+        "shared/host-CmOamx59.js",
         "shared/story-summary-CqWVl5LX.js",
         "shared/generate-interceptor-DSGIbheE.js",
         "shared/gallery-cache-BtGTEdDo.js",
@@ -380,7 +380,7 @@
         "shared/host-request-headers-B0Lsctxz.js",
         "shared/tool-result-contract-Bs-oNKlO.js",
         "shared/tool-input-validation-CEqu6YrI.js",
-        "shared/assistant-DCDhN4BI.js",
+        "shared/assistant-BVeCtwyv.js",
         "shared/workspace-repository-_NKBAPAT.js",
         "shared/protocol-BN0fjPW4.js",
         "shared/context-tokens-YUn-5A0y.js",
@@ -410,10 +410,10 @@
         "shared/var-commands--7gd9pqx.js",
         "shared/js-yaml-DBPqzToh.js",
         "shared/streaming-generation-BnFBtVZv.js",
-        "shared/state3-B6Hxf-nf.js",
+        "shared/state3-DsIPucNF.js",
         "shared/script-syntax-C6v3PnAI.js",
         "shared/paths-DHkj8MSl.js",
-        "shared/service-NODZDQBZ.js",
+        "shared/service-CiY6cIg6.js",
         "shared/novel-draw-BaULKT8Y.js",
         "shared/compiler-DCy-1Nxz.js",
         "shared/agent-settings-surface-vd82H2pt.js",
@@ -429,7 +429,7 @@
       "dynamicImports": [
         "shared/gateway-CU4NdjWP.js",
         "shared/story-summary-CqWVl5LX.js",
-        "shared/assistant-DCDhN4BI.js",
+        "shared/assistant-BVeCtwyv.js",
         "shared/tavern-CRULE73P.js",
         "runtime/agent-core-D7AnDuSu.js",
         "shared/debug-panel-CKHP4ZDM.js"
@@ -1031,14 +1031,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/assistant-BwjCl2tX.js": {
-      "imports": [
-        "shared/assistant-DCDhN4BI.js"
-      ],
-      "dynamicImports": [],
-      "css": []
-    },
-    "shared/assistant-DCDhN4BI.js": {
+    "shared/assistant-BVeCtwyv.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/constants-RJ4jNr01.js",
@@ -1071,16 +1064,23 @@
         "shared/jsapi-runtime-Tbyt2xo8.js",
         "shared/log-tool-D7aK-bLo.js",
         "shared/service-CE6cQtYb.js",
-        "shared/service-NODZDQBZ.js",
+        "shared/service-CiY6cIg6.js",
         "shared/host-DeByFbtT.js",
         "shared/recovery-D2xdqEVX.js",
         "shared/contract-DWSAziZ5.js",
         "shared/workspace-images-BvM-jzbw.js",
-        "shared/host-BZSm11WF.js",
+        "shared/host-CmOamx59.js",
         "shared/paths-DHkj8MSl.js",
         "shared/copy-D3H9eNXB.js",
-        "shared/state3-B6Hxf-nf.js"
+        "shared/state3-DsIPucNF.js"
       ],
+      "css": []
+    },
+    "shared/assistant-QERjXtUz.js": {
+      "imports": [
+        "shared/assistant-BVeCtwyv.js"
+      ],
+      "dynamicImports": [],
       "css": []
     },
     "shared/assistant-contract-DxSo_8Pg.js": {
@@ -1856,7 +1856,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/host-BZSm11WF.js": {
+    "shared/host-CmOamx59.js": {
       "imports": [
         "shared/rolldown-runtime-W-g5d7YK.js",
         "shared/preload-helper-BdDHxvum.js",
@@ -1897,9 +1897,9 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/host-RrLHHvB9.js": {
+    "shared/host-oLTNsVLP.js": {
       "imports": [
-        "shared/host-BZSm11WF.js"
+        "shared/host-CmOamx59.js"
       ],
       "dynamicImports": [],
       "css": []
@@ -2727,13 +2727,6 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/service-BkCZ-W9g.js": {
-      "imports": [
-        "shared/service-NODZDQBZ.js"
-      ],
-      "dynamicImports": [],
-      "css": []
-    },
     "shared/service-CE6cQtYb.js": {
       "imports": [
         "shared/contract-CSJSPWJW.js"
@@ -2748,12 +2741,12 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/service-NODZDQBZ.js": {
+    "shared/service-CiY6cIg6.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/async-errors-C4kfchr9.js",
         "shared/abort-utils-C76zWFGO.js",
-        "shared/host-BZSm11WF.js",
+        "shared/host-CmOamx59.js",
         "shared/identifier-BmY7aKNz.js",
         "shared/workspace-repository-_NKBAPAT.js",
         "shared/files-BlA7q7OM.js",
@@ -2764,8 +2757,15 @@
         "shared/assistant-contract-DxSo_8Pg.js"
       ],
       "dynamicImports": [
-        "shared/host-BZSm11WF.js"
+        "shared/host-CmOamx59.js"
       ],
+      "css": []
+    },
+    "shared/service-DeEEfoPb.js": {
+      "imports": [
+        "shared/service-CiY6cIg6.js"
+      ],
+      "dynamicImports": [],
       "css": []
     },
     "shared/settings-CN8mGin1.js": {
@@ -2910,13 +2910,20 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/state3-B6Hxf-nf.js": {
+    "shared/state3-DYEob_ir.js": {
+      "imports": [
+        "shared/state3-DsIPucNF.js"
+      ],
+      "dynamicImports": [],
+      "css": []
+    },
+    "shared/state3-DsIPucNF.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/async-errors-C4kfchr9.js",
         "shared/event-manager-Cns-pXPc.js",
         "shared/abort-utils-C76zWFGO.js",
-        "shared/host-BZSm11WF.js",
+        "shared/host-CmOamx59.js",
         "shared/generate-interceptor-DSGIbheE.js",
         "shared/identifier-BmY7aKNz.js",
         "shared/workspace-repository-_NKBAPAT.js",
@@ -2927,18 +2934,11 @@
         "shared/format-ClrI62qr.js",
         "shared/var-commands--7gd9pqx.js",
         "shared/script-execution-BctUTEEw.js",
-        "shared/service-NODZDQBZ.js"
+        "shared/service-CiY6cIg6.js"
       ],
       "dynamicImports": [
-        "shared/assistant-DCDhN4BI.js"
+        "shared/assistant-BVeCtwyv.js"
       ],
-      "css": []
-    },
-    "shared/state3-CUSFNfEh.js": {
-      "imports": [
-        "shared/state3-B6Hxf-nf.js"
-      ],
-      "dynamicImports": [],
       "css": []
     },
     "shared/storage-file-D8iZBOvK.js": {

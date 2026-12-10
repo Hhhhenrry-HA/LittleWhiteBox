@@ -10,9 +10,23 @@ pre:has(+ .xiaobaix-iframe) {
 .littlewhitebox button { font: inherit; color: inherit; }
 .littlewhitebox :is(.lwb-link,.lwb-scopes button) { background: transparent; border: 0; }
 .lwb-link, .lwb-check, .lwb-row, .lwb-actions, .lwb-foot, .littlewhitebox-setting-row { display: flex; align-items: center; }
-.littlewhitebox input[role="switch"] { appearance: none; width: 30px; height: 18px; border: 1px solid currentColor; border-radius: 12px; background: transparent; position: relative; }
-.littlewhitebox input[role="switch"]::after { content: ""; position: absolute; inset: 3px auto auto 3px; width: 10px; height: 10px; background: currentColor; border-radius: 50%; }
-.littlewhitebox input[role="switch"]:checked::after { left: 15px; }
+.littlewhitebox input[role="switch"] {
+    --lwb-switch-surface: rgb(from var(--SmartThemeBlurTintColor) r g b);
+    appearance: none;
+    width: 36px;
+    height: 20px;
+    border: 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, currentColor 24%, var(--lwb-switch-surface));
+    position: relative;
+    outline: none;
+    box-shadow: none;
+    filter: none;
+}
+.littlewhitebox input[role="switch"]::before { content: none; }
+.littlewhitebox input[role="switch"]::after { content: ""; position: absolute; inset: 3px auto auto 3px; width: 14px; height: 14px; background: currentColor; border-radius: 50%; }
+.littlewhitebox input[role="switch"]:checked { background: currentColor; }
+.littlewhitebox input[role="switch"]:checked::after { left: 19px; background: var(--lwb-switch-surface); }
 @media (prefers-reduced-motion: no-preference) {
     .littlewhitebox input[role="switch"]::after { transition: left .15s ease-out; }
 }

@@ -48,7 +48,7 @@ let state = {
     lastChatId: null, chatJustChanged: false,
     isNewChat: false, lastTurnCount: 0, executingCount: 0, isCommandGenerated: false,
     executingRecords: new Map(),
-    taskLastExecutionTime: new Map(), cleanupTimer: null, lastTasksHash: '', taskBarVisible: true,
+    taskLastExecutionTime: new Map(), cleanupTimer: null, lastTasksHash: '',
     processedMessagesSet: new Set(),
     taskBarSignature: '',
     dynamicCallbacks: new Map(),
@@ -1881,24 +1881,13 @@ const getBar = () => {
     return cache.bar;
 };
 
-function applyTaskBarVisibility() {
-    const bar = cache.bar;
-    if (!bar) return;
-    if (cache.ownsBar) bar.style.display = state.taskBarVisible ? '' : 'none';
-    bar.querySelectorAll('.xiaobaix-task-button').forEach(button => {
-        button.style.display = state.taskBarVisible ? '' : 'none';
-    });
-}
-
 function createTaskBar() {
     if (!window.__XB_TASKS_INITIALIZED__) return;
     const tasks = getActivatedTasks();
-    const sig = state.taskBarVisible ? tasks.map(t => t.name).join() : '';
+    const sig = tasks.map(t => t.name).join();
     if (sig === cache.sig && Date.now() - cache.ts < 100) return;
     const bar = getBar();
     if (!bar) return;
-    applyTaskBarVisibility();
-    if (!state.taskBarVisible) return;
     const btns = cache.btns || bar;
     const exist = new Map([...btns.querySelectorAll('.xiaobaix-task-button')].map(el => [el.dataset.taskName, el]));
     const names = new Set(tasks.map(t => t.name));
@@ -1915,19 +1904,11 @@ function createTaskBar() {
         }
     });
     frag.childNodes.length && btns.appendChild(frag);
-    applyTaskBarVisibility();
     cache.sig = sig;
     cache.ts = Date.now();
 }
 
 const updateTaskBar = debounce(createTaskBar, 100);
-
-function toggleTaskBarVisibility(event) {
-    state.taskBarVisible = event.currentTarget.checked;
-    getBar();
-    applyTaskBarVisibility();
-    createTaskBar();
-}
 
 function handleTaskBarClick(e) {
     const btn = e.target.closest('.xiaobaix-task-button');
@@ -2476,7 +2457,7 @@ function cleanup() {
     document.removeEventListener('click', handleTaskBarClick);
     $(window).off('.xbTasks');
 
-    $('#scheduled_tasks_enabled, #add_scoped_task, .lwb-task-work, #toggle_task_bar, #import_global_tasks, #cloud_tasks_button, #import_tasks_file').off('.xbTasks');
+    $('#scheduled_tasks_enabled, #add_scoped_task, .lwb-task-work, #import_global_tasks, #cloud_tasks_button, #import_tasks_file').off('.xbTasks');
     $('#global_tasks_list, #character_tasks_list, #preset_tasks_list').off('.xbTasks');
 
     try {
@@ -2916,7 +2897,6 @@ async function initTasks() {
     }, { source: import.meta.url, operation: 'moveTask' }));
     $('#add_scoped_task').off('.xbTasks').on('click.xbTasks', observeAsyncCallback(() =>
         showTaskEditor(null, false, workspace.find('[aria-pressed="true"]').attr('data-scope')), { source: import.meta.url, operation: 'newTask' }));
-    $('#toggle_task_bar').prop('checked', state.taskBarVisible).off('.xbTasks').on('change.xbTasks', toggleTaskBarVisibility);
     $('#import_global_tasks').off('.xbTasks').on('click.xbTasks', () => $('#import_tasks_file').trigger('click'));
     $('#cloud_tasks_button').off('.xbTasks').on('click.xbTasks', observeAsyncCallback(() => showCloudTasksModal(), { source: import.meta.url, operation: "callback" }));
     $('#import_tasks_file').off('.xbTasks').on('change.xbTasks', function (e) {

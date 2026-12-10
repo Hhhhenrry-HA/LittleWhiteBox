@@ -750,7 +750,7 @@ function syncFeatureActionButtons() {
         drawButton.classList.toggle('disabled-action', !isXiaobaixEnabled);
     }
     const tasksEnabled = isXiaobaixEnabled && settings.tasks?.enabled === true;
-    $('.littlewhitebox .lwb-task-work, #toggle_task_bar').prop('disabled', !tasksEnabled);
+    $('.littlewhitebox .lwb-task-work').prop('disabled', !tasksEnabled);
     lockTauriTavernChatSurfaceSettings();
 }
 

@@ -301,7 +301,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/tasks.md",
       "relativePath": "docs/user/tasks.md",
       "extension": ".md",
-      "sizeBytes": 31397
+      "sizeBytes": 31218
     },
     {
       "source": "littlewhitebox",
@@ -364,7 +364,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/xiaobai-os.md",
       "relativePath": "docs/user/xiaobai-os.md",
       "extension": ".md",
-      "sizeBytes": 10763
+      "sizeBytes": 10734
     },
     {
       "source": "littlewhitebox",
@@ -7385,7 +7385,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/scheduled-tasks/scheduled-tasks.js",
       "relativePath": "modules/scheduled-tasks/scheduled-tasks.js",
       "extension": ".js",
-      "sizeBytes": 149057
+      "sizeBytes": 148285
     },
     {
       "source": "littlewhitebox",
@@ -22939,7 +22939,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/plugin-entry.js",
       "relativePath": "plugin-entry.js",
       "extension": ".js",
-      "sizeBytes": 63289
+      "sizeBytes": 63271
     },
     {
       "source": "littlewhitebox",
@@ -23590,7 +23590,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/settings.html",
       "relativePath": "settings.html",
       "extension": ".html",
-      "sizeBytes": 20118
+      "sizeBytes": 19984
     },
     {
       "source": "littlewhitebox",
@@ -23821,7 +23821,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/style.css",
       "relativePath": "style.css",
       "extension": ".css",
-      "sizeBytes": 14052
+      "sizeBytes": 14423
     },
     {
       "source": "littlewhitebox",
