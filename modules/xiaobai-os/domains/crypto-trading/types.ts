@@ -40,7 +40,7 @@ export interface TradingState {
 export interface Book { symbol: Symbol; market: Market; at: number; eventAt?: number; bids: [string, string][]; asks: [string, string][]; sequence: string }
 export interface Trade { symbol: Symbol; market: Market; at: number; id: string; price: string; quantity: string; seller: boolean }
 export interface Specification {
-    tick: string; minPrice: string; maxPrice: string; step: string; marketStep: string;
+    tick: string; minPrice: string; maxPrice?: string; step: string; marketStep: string;
     minQty: string; maxQty: string; marketMinQty: string; marketMaxQty: string; minNotional: string;
 }
 export interface Candle { time: number; open: number; high: number; low: number; close: number; volume: number }

@@ -10,7 +10,7 @@ export function validateOrder(data: TradingData, order: Order, spec: Specificati
     if (book.symbol !== order.symbol || book.market !== order.market || now - book.at > RULES.quoteLifetime || !book.asks.length || !book.bids.length) { throw new Error('trade_stale'); }
     if (q <= 0n || q % step || q < amount(order.type === 'market' ? spec.marketMinQty : spec.minQty) || price <= 0n || (order.type === 'limit' && price % amount(spec.tick))) { throw new Error('trade_amount'); }
     if (q > amount(order.type === 'market' ? spec.marketMaxQty : spec.maxQty)
-        || (order.type === 'limit' && (price < amount(spec.minPrice) || price > amount(spec.maxPrice)))) { throw new Error('trade_amount'); }
+        || (order.type === 'limit' && (price < amount(spec.minPrice) || (spec.maxPrice !== undefined && price > amount(spec.maxPrice))))) { throw new Error('trade_amount'); }
     if (!(order.market === 'futures' && order.intent === 'close') && mul(price, q) < amount(spec.minNotional)) { throw new Error('trade_minimum'); }
     const held = reserve({ ...order, remaining: q });
     if (order.market === 'spot') {

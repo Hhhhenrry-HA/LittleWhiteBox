@@ -1,3 +1,4 @@
+import { gateMetadata, gateTickerRow, gateBook, pushGate } from './fixtures/gate-market.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
@@ -33,9 +34,7 @@ async function fixture(t) {
     };
     t.mock.method(globalThis, 'fetch', async (url, init) => {
         if (String(url).includes('workers.dev')) { return cloud(url, init); }
-        if (String(url).includes('ticker/24hr')) {
-            return Response.json({ symbol: new URL(url).searchParams.get('symbol'), closeTime: Date.now(), lastPrice: '50', quoteVolume: '1000', priceChangePercent: '1' });
-        }
+        const gateRow = gateMetadata(url, Object.fromEntries(SYMBOLS.map(s => [s, 50]))); if (gateRow) { return Response.json(gateRow); }
         return Response.json(String(url).includes('exchangeInfo') ? info : await hooks.history(url));
     });
     t.mock.property(globalThis, 'WebSocket', class { constructor(url) { this.url = url; sockets.push(this); } close() {} });
@@ -82,10 +81,10 @@ test('a payment save overlapping a matching trade preserves the fill and never c
 
 test('payments overlapping offline risk reconciliation cannot suppress liquidation or leave recovery failed', async t => {
     let now = 1800000000000; t.mock.method(Date, 'now', () => now);
-    const f = await fixture(t), ticks = f.sockets.find(s => s.url.includes('/market/')), depth = f.sockets.find(s => s.url.includes('/public/'));
+    const f = await fixture(t), ticks = f.sockets.find(s => s.url.includes('fx-ws.'));
     await f.call('transfer', { actionId: 'margin:fund', quantity: u(60) });
-    const mark = price => f.feed(ticks, 'btcusdt@markPrice@1s', { e: 'markPriceUpdate', p: price, r: '0', E: now, T: now + 28800000 });
-    mark('50000'); f.feed(depth, 'btcusdt@depth20@100ms', { u: 1, b: [['49999', '2']], a: [['50000', '2']] });
+    const mark = price => pushGate(ticks, 'tickers', [gateTickerRow('BTCUSDT', price, now)]);
+    mark('50000'); gateBook(ticks, 'BTCUSDT', 1, 49999, 50000, now);
     await f.call('order', { actionId: 'futures:open', symbol: 'BTCUSDT', market: 'futures', type: 'market', side: 'buy', intent: 'open', leverage: 5, price: u(50000), quantity: u('0.001') });
     const entered = gate(), release = gate(), verified = gate();
     f.hooks.history = async () => { entered.resolve(); await release.promise; return []; };

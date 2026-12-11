@@ -1,3 +1,6 @@
+import { gateMetadata, gateTickerRow, gateBook, pushGate, gateCandle } from './fixtures/gate-market.js';
+import { createGateMarket } from '../apps/crypto-trading/market/gate.js';
+import { decodeSpecification } from '../apps/crypto-trading/market/binance.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -6,7 +9,7 @@ import { units, decimal } from '../domains/crypto-trading/money.js';
 import { project, validateTrading } from '../domains/crypto-trading/ledger.js';
 import { SYMBOLS } from '../domains/crypto-trading/instruments.js';
 import { executeOrder, validateOrder } from '../domains/crypto-trading/orders.js';
-import { decodeSpecification, createMarket } from '../apps/crypto-trading/market/binance.js';
+import { createMarket } from '../apps/crypto-trading/market/index.js';
 import { recoveryEvents } from '../apps/crypto-trading/application/recovery.js';
 import { createTradingService } from '../apps/crypto-trading/application/service.js';
 import { createTradingRuntime } from '../apps/crypto-trading/host/runtime.js';
@@ -32,9 +35,7 @@ function run(data, o) {
 function transport(t) {
     const sockets = [];
     t.mock.method(globalThis, 'fetch', async url => {
-        const symbol = new URL(url).searchParams.get('symbol');
-        return Response.json(String(url).includes('exchangeInfo') ? info : String(url).includes('ticker/24hr')
-            ? { symbol, closeTime: Date.now(), lastPrice: String(prices[symbol]), quoteVolume: '1000', priceChangePercent: '1' } : []);
+        return Response.json(String(url).includes('exchangeInfo') ? info : gateMetadata(url, prices) ?? []);
     });
     const original = globalThis.WebSocket;
     globalThis.WebSocket = class { constructor(url) { this.url = url; sockets.push(this); } close() {} };
@@ -98,19 +99,20 @@ test('market quantity obeys the base lot filter when the extra market step is di
     assert.doesNotThrow(() => validateOrder(data, order('BTCUSDT', 'spot', 'good', { quantity: u('0.00012') }), spec, book('BTCUSDT', 'spot'), 1000));
 });
 
-test('millisecond-offset funding settles once per symbol without locking a published period', async t => {
+test('Gate settled funding uses its own last completed mark minute exactly once per symbol', async t => {
+    t.mock.method(Date, 'now', () => 240000);
     const data = funded();
     for (const symbol of ['BTCUSDT', 'LTCUSDT']) {
         run(data, order(symbol, 'futures', 'open:' + symbol));
         data.events.push({ kind: 'check', symbol, id: 'check:' + symbol, at: 1000, price: u(prices[symbol]), nextFunding: 60000 });
     }
     t.mock.method(globalThis, 'fetch', async url => {
-        const query = new URL(url), symbol = query.searchParams.get('symbol'), p = String(prices[symbol]);
-        return { ok: true, json: async () => query.pathname.endsWith('fundingRate') ? [{ fundingTime: 60001, fundingRate: '0.0001', markPrice: p }]
-            : [[0, p, p, p, p, '0', 59999], [60000, p, p, p, p, '0', 119999]] };
+        const query = new URL(url), symbol = query.searchParams.get('contract').replace('mark_', '').replace('_', ''), p = String(prices[symbol]);
+        return { ok: true, json: async () => query.pathname.endsWith('funding_rate') ? [{ t: 60, r: '0.0001' }]
+            : [gateCandle(0, p), gateCandle(60000, String(Number(p) + 1))] };
     });
     for (const symbol of ['BTCUSDT', 'LTCUSDT']) { data.events.push(...await recoveryEvents(data, symbol, 120000, u(prices[symbol]))); }
-    assert.equal(data.events.filter(e => e.kind === 'funding').length, 2);
+    assert.deepEqual(data.events.filter(e => e.kind === 'funding').map(e => [e.symbol, e.price]), [['BTCUSDT', u(50000)], ['LTCUSDT', u(50)]]);
     validateTrading(data);
     for (const symbol of ['BTCUSDT', 'LTCUSDT']) { assert.deepEqual(await recoveryEvents(data, symbol, 120000, u(prices[symbol])), []); }
 });
@@ -142,15 +144,15 @@ test('placing orders cannot freshen an old mark; fresh LTC remains tradable', as
     await runtime.activate({ isCurrent: () => true, post() {} });
     const call = (type, payload) => runtime.handleMessage({ type: 'crypto-trading/' + type, payload });
     await call('exchange', { actionId: 'test:exchange', coins: 100 }); await call('transfer', { actionId: 'test:transfer', quantity: u(90) });
-    const ticks = sockets.find(s => s.url.includes('/market/')), depth = sockets.find(s => s.url.includes('/public/'));
-    feed(ticks, 'BTCUSDT', 'markPrice@1s', { e: 'markPriceUpdate', p: '50000', r: '0.0001', E: now, T: now + 28800000 });
+    const ticks = sockets.find(s => s.url.includes('fx-ws.'));
+    pushGate(ticks, 'tickers', [gateTickerRow('BTCUSDT', '50000', now)]);
     for (const i of [1, 2]) {
-        now += 4000; feed(depth, 'BTCUSDT', 'depth20@100ms', { u: i, b: [['49999', '2']], a: [['50000', '2']] });
+        now += 4000; gateBook(ticks, 'BTCUSDT', i, 49999, 50000, now);
         const request = call('order', { ...order('BTCUSDT', 'futures', 'open', { quantity: u('0.001') }), actionId: 'test:order:' + i });
         if (i === 1) { await request; } else { await assert.rejects(request, /trade_stale/); }
     }
-    feed(ticks, 'LTCUSDT', 'markPrice@1s', { e: 'markPriceUpdate', p: '50', r: '0.0001', E: now, T: now + 28800000 });
-    feed(depth, 'LTCUSDT', 'depth20@100ms', { u: 1, b: [['50', '20']], a: [['50', '20']] });
+    pushGate(ticks, 'tickers', [gateTickerRow('LTCUSDT', '50', now)]);
+    gateBook(ticks, 'LTCUSDT', 1, 50, 50, now);
     const result = await call('order', { ...order('LTCUSDT', 'futures', 'ltc', { quantity: u('0.1') }), actionId: 'test:ltc' });
     assert.ok(result.positions.LTCUSDT); assert.equal(project(service.data()).positions.BTCUSDT.quantity, units('0.001'));
 });
@@ -160,12 +162,12 @@ test('futures snapshots show the right contract without creating execution evide
     const market = createMarket({ book() { callbacks.push('book'); }, trade() { callbacks.push('trade'); }, mark() { callbacks.push('mark'); },
         changed() {}, disconnected() {}, error(error) { throw error; } });
     t.after(() => market.stop()); market.start();
-    feed(sockets.find(s => s.url.includes('/market/')), 'LTCUSDT', 'ticker', { e:'24hrTicker', c:'123', P:'5', q:'9000', E:Date.now()+1000 });
+    pushGate(sockets.find(s => s.url.includes('fx-ws.')), 'tickers', [gateTickerRow('LTCUSDT', '123', Date.now() + 1000)]);
     await setImmediate();
     assert.equal(market.quotes.futures.BTCUSDT.price, u(prices.BTCUSDT));
     assert.equal(market.quotes.futures.LTCUSDT.price, u(123));
     assert.equal(market.quotes.futures.BTCUSDT.markAt, 0);
-    assert.deepEqual(market.books.futures, {}); assert.deepEqual(callbacks, []);
+    assert.deepEqual(market.books.futures, {}); assert.deepEqual(callbacks, ['mark']);
 });
 
 test('each chart interval consumes its live stream; abandoned symbol ticks cannot replace it', async t => {
@@ -179,5 +181,20 @@ test('each chart interval consumes its live stream; abandoned symbol ticks canno
         await market.history('futures', 'ETHUSDT', interval);
         feed(socket, 'LTCUSDT', 'kline_' + interval, { k: { t: 60000, o: '50', h: '60', l: '49', c: '59', v: '10' } });
         assert.equal(market.chart.symbol, 'ETHUSDT'); assert.equal(market.chart.candles.length, 0);
+        pushGate(sockets.at(-1), 'candlesticks', [{ ...gateCandle(60000, '2000'), n: interval + '_ETH_USDT' }]);
+        assert.deepEqual([market.chart.candles[0].close, market.chart.candles[0].volume], [2000, 0.1]);
     }
+});
+
+test('Gate lots convert to base units exactly once for depth and signed trades; zero visible lots never fill', async t => {
+    transport(t);
+    const venue = createGateMarket(), books = [], trades = [];
+    const sink = { book: b => books.push(b), trade: print => trades.push(print) };
+    const spec = await venue.specification('LTCUSDT', new AbortController().signal);
+    const socket = { onmessage: m => venue.receive(m.data, sink) };
+    pushGate(socket, 'order_book', { id: 21, t: 1800000000100, contract: 'LTC_USDT',
+        bids: [{ p: '80.1', s: 0 }, { p: '80', s: 7 }], asks: [{ p: '81', s: 14 }] }, 'all');
+    pushGate(socket, 'trades', [-3, 0, 2].map((size, index) => ({ contract: 'LTC_USDT', price: '80', size, id: 8 + index, create_time_ms: 1800000000100 })));
+    assert.deepEqual([spec.step, books[0].bids, books[0].asks], [u(0.1), [[u(80), u(0.7)]], [[u(81), u(1.4)]]]);
+    assert.deepEqual(trades.map(v => [v.seller, v.quantity, v.id]), [[true, u(0.3), '8'], [false, u(0.2), '10']]);
 });

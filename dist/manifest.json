@@ -1,5 +1,5 @@
 {
-  "buildId": "f6aff90f49de12051549",
+  "buildId": "254aa336f0a78bf25266",
   "entries": {
     "apps/assistant": {
       "file": "apps/assistant-v_kC3J5v.js",
@@ -56,7 +56,7 @@
       "css": []
     },
     "apps/xiaobai-os": {
-      "file": "apps/xiaobai-os-DWobCFw4.js",
+      "file": "apps/xiaobai-os-BExSC4fD.js",
       "css": [
         "assets/xiaobai-os-D4R4PS39.css"
       ]
@@ -318,7 +318,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "apps/xiaobai-os-DWobCFw4.js": {
+    "apps/xiaobai-os-BExSC4fD.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/async-errors-C4kfchr9.js",
@@ -336,7 +336,7 @@
         "shared/WalletApp-DfPLh1Xq.js",
         "shared/ShopApp-Dsqmyl8v.js",
         "shared/BankApp-DUewS3PE.js",
-        "shared/TradingApp-BXj3-vZB.js",
+        "shared/TradingApp-D0HzbUnL.js",
         "shared/GameApp-C_8iUaOb.js",
         "shared/MapApp-BAulR_uC.js",
         "shared/MessagesApp-Df1mOw3D.js",
@@ -395,7 +395,7 @@
         "shared/money-bDEl9beE.js",
         "shared/identity-DoMvVzR2.js",
         "shared/sha256-DNGVGh9J.js",
-        "shared/protocol-DC1aqf_W.js",
+        "shared/protocol-6uzl_uvI.js",
         "shared/after-ai-gate-2lWO2ftz.js",
         "shared/sheet-copy-Cg4mGTK5.js",
         "shared/execution-puqWPGzx.js",
@@ -843,10 +843,10 @@
         "assets/TasksApp-BqlgLkmU.css"
       ]
     },
-    "shared/TradingApp-BXj3-vZB.js": {
+    "shared/TradingApp-D0HzbUnL.js": {
       "imports": [
         "shared/identity-DoMvVzR2.js",
-        "shared/protocol-DC1aqf_W.js",
+        "shared/protocol-6uzl_uvI.js",
         "shared/runtime-dom.esm-bundler-CW-xx6Zd.js",
         "shared/installCanvasRenderer-BjTRikb4.js",
         "shared/app-navigation-Cs0J27VZ.js"
@@ -2487,18 +2487,18 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/protocol-BN0fjPW4.js": {
+    "shared/protocol-6uzl_uvI.js": {
       "imports": [
-        "shared/loose-tool-arguments-C3kjQMjV.js",
-        "shared/tool-arguments-xn1a224m.js"
+        "shared/rolldown-runtime-W-g5d7YK.js",
+        "shared/sha256-DNGVGh9J.js"
       ],
       "dynamicImports": [],
       "css": []
     },
-    "shared/protocol-DC1aqf_W.js": {
+    "shared/protocol-BN0fjPW4.js": {
       "imports": [
-        "shared/rolldown-runtime-W-g5d7YK.js",
-        "shared/sha256-DNGVGh9J.js"
+        "shared/loose-tool-arguments-C3kjQMjV.js",
+        "shared/tool-arguments-xn1a224m.js"
       ],
       "dynamicImports": [],
       "css": []

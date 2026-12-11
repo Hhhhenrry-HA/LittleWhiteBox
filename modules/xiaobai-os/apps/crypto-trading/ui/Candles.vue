@@ -4,7 +4,7 @@ import * as echarts from 'echarts/core';
 import { CandlestickChart, BarChart } from 'echarts/charts';
 import { GridComponent, DataZoomComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
-import type { Chart } from '../market/binance.js';
+import type { Chart } from '../market/index.js';
 import { COPY } from '../copy.js';
 echarts.use([CandlestickChart, BarChart, GridComponent, DataZoomComponent, CanvasRenderer]);
 const props = defineProps<{ data: Chart | null; interval: string }>();

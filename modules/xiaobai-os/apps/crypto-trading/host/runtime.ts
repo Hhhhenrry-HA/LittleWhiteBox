@@ -8,7 +8,7 @@ import type { Book, Event, Market, Order, Symbol, TradingData } from '../../../d
 import { applyRecoveryHistory, loadRecoveryHistory, markLiquidation, type RecoveryHistory, type RiskMark } from '../application/recovery.js';
 import type { TradingService } from '../application/service.js';
 import { COPY, errorText } from '../copy.js';
-import { createMarket } from '../market/binance.js';
+import { createMarket } from '../market/index.js';
 import type { PositionView, RecoveryState, TradingView } from '../types.js';
 import { createPayments } from '../payments/service.js';
 import { CRYPTO_APP } from '../descriptor.js';
@@ -203,7 +203,7 @@ export function createTradingRuntime(service: TradingService): XiaobaiOsAppRunti
             recoveryJobs[symbol] = created; fetchRecovery(symbol, created); return;
         }
         if (markLiquidation(symbol, p, mark) || at - (state.checks[symbol]?.at ?? 0) >= 60_000) {
-            const history = { start: state.checks[symbol]?.at ?? 0, funding: [], minutes: [] };
+            const history = { start: state.checks[symbol]?.at ?? 0, funding: [], bars: [] };
             const live = newRecovery([mark]);
             live.loaded = { target: mark, history };
             recoveryJobs[symbol] = live;
@@ -279,10 +279,8 @@ export function createTradingRuntime(service: TradingService): XiaobaiOsAppRunti
             const mark = { price, at, next, bid: fresh ? book.bids[0]?.[0] : undefined, ask: fresh ? book.asks[0]?.[0] : undefined };
             background(() => settleMark(symbol, mark));
         },
-        disconnected(which, depthLost) {
-            if (depthLost) { shadowBooks[which] = {}; }
-            else { for (const symbol of SYMBOLS) { matchingFrom[which][symbol] = Date.now(); } }
-            maker.reset(which); emit();
+        disconnected(which) {
+            shadowBooks[which] = {}; maker.reset(which); emit();
         },
         error(error) { console.warn('[LittleWhiteBox] crypto-trading market', error); emit(); },
     });

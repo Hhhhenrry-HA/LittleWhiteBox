@@ -4,7 +4,7 @@ import { INSTRUMENTS, SYMBOLS } from '../../../domains/crypto-trading/instrument
 import { display, decimal } from '../../../domains/crypto-trading/money.js';
 import { RULES } from '../../../domains/crypto-trading/rules.js';
 import type { Market, Symbol } from '../../../domains/crypto-trading/types.js';
-import type { Quote } from '../market/binance.js';
+import type { Quote } from '../market/index.js';
 import { COPY } from '../copy.js';
 import TradeIcon from './TradeIcon.vue';
 

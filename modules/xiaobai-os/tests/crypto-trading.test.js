@@ -1,3 +1,5 @@
+import { contractLimit } from '../domains/crypto-trading/rules.js';
+import { gateCandle } from './fixtures/gate-market.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { units as parseUnits, decimal, UNIT } from '../domains/crypto-trading/money.js';
@@ -6,8 +8,8 @@ import { executeOrder, MakerQueue, validateOrder } from '../domains/crypto-tradi
 import { createTradingService } from '../apps/crypto-trading/application/service.js';
 import { CRYPTO_PARTITION } from '../apps/crypto-trading/partition.js';
 import { userEconomyHarness } from './user-economy-harness.js';
-import { recoveryEvents } from '../apps/crypto-trading/application/recovery.js';
-import { createMarket } from '../apps/crypto-trading/market/binance.js';
+import { recoveryEvents, loadRecoveryHistory, applyRecoveryHistory } from '../apps/crypto-trading/application/recovery.js';
+import { createMarket } from '../apps/crypto-trading/market/index.js';
 
 // Contracts and costs: docs/crypto-trading-app-target-design.md §7.
 const units = value => parseUnits(String(value));
@@ -122,9 +124,9 @@ test('slippage cannot create fractional contract lots or bypass exposure limits 
     assert.equal(state.positions.BTCUSDT.quantity % units('0.001'), 0n);
     assert.ok(state.futuresUsdt >= 0n);
     const rich = funded(1000000); rich.events.push({ kind: 'transfer', id: 't', at: 2, quantity: u(1000000) });
-    assert.throws(() => run(rich, order('low', { market: 'futures', type: 'limit', price: u(1000), quantity: u(10) })), /trade_limit/);
+    assert.throws(() => run(rich, order('low', { market: 'futures', type: 'limit', price: u(1000), quantity: (contractLimit('BTCUSDT') * UNIT / units(50000) + units('0.001')).toString() })), /trade_limit/);
     // The boundary must reflect the tier reached by the position, including short price growth.
-    const p = { symbol: 'BTCUSDT', side: 'sell', quantity: units(6), basis: units(300000), margin: units(300000), leverage: 1, openFees: 0n, funding: 0n, openedAt: 1 };
+    const p = { symbol: 'BTCUSDT', side: 'sell', quantity: contractLimit('BTCUSDT') * UNIT / units(50000), basis: contractLimit('BTCUSDT'), margin: contractLimit('BTCUSDT'), leverage: 1, openFees: 0n, funding: 0n, openedAt: 1 };
     const trigger = liquidationPrice(p);
     assert.equal(atRisk(p, trigger - units('0.01')), false);
     assert.equal(atRisk(p, trigger + units('0.01')), true);
@@ -197,9 +199,10 @@ test('offline full-minute breach survives rebound; ambiguous partial-minute low 
     const data = funded(); data.events.push({ kind: 'transfer', id: 'transfer', at: 2, quantity: u(1000) });
     run(data, order('open', { market: 'futures', leverage: 20, quantity: u('0.2') }));
     let breach = true;
-    t.mock.method(globalThis, 'fetch', async url => ({ ok: true, json: async () => String(url).includes('fundingRate') ? [] : [
-        [0, '50000', '50100', '30000', '50000', '0', 59999],
-        [60000, '50000', '50100', breach ? '30000' : '49990', '50000', '0', 119999],
+    t.mock.method(Date, 'now', () => 240000);
+    t.mock.method(globalThis, 'fetch', async url => ({ ok: true, json: async () => String(url).includes('funding_rate') ? [] : [
+        gateCandle(0, '50000', '30000'),
+        gateCandle(60000, '50000', breach ? '30000' : '49990'),
     ] }));
     const events = await recoveryEvents(data, 'BTCUSDT', 120000, u(50000));
     assert.equal(events.filter(e => e.kind === 'liquidate').length, 1);
@@ -214,13 +217,39 @@ test('funding is signed, deduplicated and missing historical evidence cannot be 
     const data = funded(); data.events.push({ kind: 'transfer', id: 'transfer', at: 2, quantity: u(1000) });
     run(data, order('open', { market: 'futures', leverage: 20, quantity: u('0.2') }));
     let missing = false;
-    t.mock.method(globalThis, 'fetch', async url => ({ ok: true, json: async () => String(url).includes('fundingRate')
-        ? [{ fundingTime: 60000, fundingRate: '0.001', markPrice: '50000' }]
-        : missing ? [] : [[0, '50000', '50000', '50000', '50000', '0', 59999], [60000, '50000', '50000', '50000', '50000', '0', 119999]] }));
+    t.mock.method(Date, 'now', () => 240000);
+    t.mock.method(globalThis, 'fetch', async url => ({ ok: true, json: async () => String(url).includes('funding_rate')
+        ? [{ t: 60, r: '0.001' }]
+        : missing ? [] : [gateCandle(0), gateCandle(60000)] }));
     const events = await recoveryEvents(data, 'BTCUSDT', 120000, u(50000), undefined, 60000);
     data.events.push(...events);
     assert.equal(project(data).receipts.find(r => r.kind === 'funding').change, u(-10));
     assert.deepEqual(await recoveryEvents(data, 'BTCUSDT', 120000, u(50000)), []);
     missing = true;
     await assert.rejects(recoveryEvents(data, 'BTCUSDT', 240000, u(50000)), /trade_history_missing/);
+});
+
+test('expired Gate minutes: complete hours settle funding and liquidation, while missing history needs explicit confirmation', async t => {
+    const hour = 3600000, first = Math.floor(1800000000000 / hour) * hour, due = first + hour, end = due + hour;
+    let now = end + 9 * 24 * hour;
+    t.mock.method(Date, 'now', () => now);
+    const data = funded(); data.events.push({ kind: 'transfer', id: 'transfer', at: 2, quantity: u(1000) });
+    run(data, order('open', { market: 'futures', leverage: 20, quantity: u('0.2') }));
+    data.events.push({ kind: 'check', id: 'start', symbol: 'BTCUSDT', at: first, price: u(50000), nextFunding: due });
+    t.mock.method(globalThis, 'fetch', async url => {
+        const q = new URL(url);
+        if (q.pathname.endsWith('funding_rate')) { return Response.json([{ t: due / 1000, r: '0.001' }]); }
+        assert.equal(q.searchParams.get('interval'), '1h');
+        return Response.json([gateCandle(first), gateCandle(due, '50100', '30000')]);
+    });
+    const target = { at: end, price: u(50100), next: 0 };
+    const history = await loadRecoveryHistory(data, 'BTCUSDT', end);
+    assert.equal(history.missing, false);
+    const settled = applyRecoveryHistory(data, 'BTCUSDT', target, history);
+    assert.deepEqual(settled.map(e => e.kind), ['funding', 'liquidate', 'check']);
+    assert.equal(settled[0].price, u(50000));
+    now = end + 200 * 24 * hour;
+    const expired = await loadRecoveryHistory(data, 'BTCUSDT', end);
+    assert.equal(expired.missing, true); assert.equal(expired.funding.length, 0);
+    assert.equal(applyRecoveryHistory(data, 'BTCUSDT', target, expired, [], true).at(-1).gap, true);
 });

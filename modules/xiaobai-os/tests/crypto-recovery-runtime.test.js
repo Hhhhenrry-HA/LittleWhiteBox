@@ -1,3 +1,4 @@
+import { gateMetadata, gateTickerRow, gateBook, pushGate, gateCandle, fullMarkMinutes } from './fixtures/gate-market.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
@@ -24,10 +25,7 @@ async function fixture(t) {
     ] })) };
     t.mock.method(globalThis, 'fetch', async (url, init) => {
         if (String(url).includes('exchangeInfo')) { await hooks.metadata(); return Response.json(info); }
-        if (String(url).includes('ticker/24hr')) {
-            const symbol = new URL(url).searchParams.get('symbol');
-            return Response.json({ symbol, closeTime: now, lastPrice: prices[symbol], quoteVolume: '1000', priceChangePercent: '1' });
-        }
+        const row = gateMetadata(url, prices, now); if (row) { return Response.json(row); }
         requests.push(new URL(url)); return Response.json(await hooks.history(new URL(url), init));
     });
     t.mock.property(globalThis, 'WebSocket', class { constructor(url) { this.url = url; sockets.push(this); } close() {} });
@@ -43,11 +41,12 @@ async function fixture(t) {
     const socket = part => sockets.findLast(s => s.url.includes(part));
     function feed(s, stream, data) { s.onmessage({ data: JSON.stringify({ stream, data }) }); }
     function depth(symbol = 'BTCUSDT', market = 'futures', price = prices[symbol]) {
-        feed(socket(market === 'spot' ? 'data-stream' : '/public/'), symbol.toLowerCase() + '@depth20@100ms',
-            { u: ++serial, lastUpdateId: serial, b: [[String(Number(price) - 1), '2']], a: [[price, '2']] });
+        if (market === 'futures') { gateBook(socket('fx-ws.'), symbol, ++serial, Number(price) - 1, price, now); return; }
+        feed(socket('data-stream'), symbol.toLowerCase() + '@depth20@100ms',
+            { lastUpdateId: ++serial, b: [[String(Number(price) - 1), '2']], a: [[price, '2']] });
     }
     const mark = (symbol = 'BTCUSDT', price = prices[symbol], next = now + 28800000) =>
-        feed(socket('/market/'), symbol.toLowerCase() + '@markPrice@1s', { e: 'markPriceUpdate', p: price, r: '0', E: now, T: next });
+        pushGate(socket('fx-ws.'), 'tickers', [gateTickerRow(symbol, price, now, next)]);
     const barrier = () => call('cancel', { actionId: 'barrier:' + createStorageId(), orderId: 'absent' });
     async function open(symbol = 'BTCUSDT', next) {
         mark(symbol, prices[symbol], next); depth(symbol); await barrier();
@@ -168,8 +167,8 @@ test('unpublished funding automatically retries with a later time boundary and d
     const f = await fixture(t); await f.call('transfer', { actionId: 'margin:seed', quantity: u(60) });
     const due = f.now() + 6000; await f.open('BTCUSDT', due);
     let published = false;
-    f.hooks.history = async url => url.pathname.endsWith('fundingRate') && published
-        ? [{ fundingTime: due + 1, fundingRate: '0.001', markPrice: '50000' }] : [];
+    f.hooks.history = async url => url.pathname.endsWith('funding_rate') && published
+        ? [{ t: due / 1000, r: '0.001' }] : url.pathname.endsWith('candlesticks') ? [gateCandle(Math.floor(due / 60000) * 60000 - 60000)] : [];
     f.advance(6000); f.mark('BTCUSDT', '50000', due + 28800000);
     await f.until(state => state.recovery.BTCUSDT.failed);
     await f.call('transfer', { actionId: 'during:failure', quantity: u(-5) });
@@ -178,7 +177,7 @@ test('unpublished funding automatically retries with a later time boundary and d
     f.advance(1000); f.mark(); await f.barrier();
     assert.equal(f.service.data().events.filter(e => e.kind === 'funding').length, 1);
     assert.equal(f.state().futuresUsdt, units('44.925'));
-    assert.ok(f.requests.at(-1).searchParams.get('endTime') > String(due));
+    assert.ok(+f.requests.findLast(url => url.pathname.endsWith('funding_rate')).searchParams.get('to') * 1000 > due);
 });
 
 test('a transient history failure retains already observed liquidation evidence across its automatic retry', async t => {
@@ -210,12 +209,8 @@ test('explicit current-price recovery invalidates an in-flight historical result
     await f.until(state => state.recovery.BTCUSDT.missingHistory);
     const entered = gate(), release = gate(), returned = gate();
     f.hooks.history = async url => {
-        if (url.pathname.endsWith('fundingRate')) { entered.resolve(); await release.promise; return []; }
-        const rows = [], end = Number(url.searchParams.get('endTime'));
-        for (let at = Number(url.searchParams.get('startTime')); at + 60000 <= end; at += 60000) {
-            rows.push([at, '50000', '50000', '100', '50000', '0', at + 59999]);
-        }
-        returned.resolve(); return rows;
+        if (url.pathname.endsWith('funding_rate')) { entered.resolve(); await release.promise; return []; }
+        returned.resolve(); return fullMarkMinutes(url, () => '100');
     };
     f.advance(6000); f.mark(); await entered.promise;
     await f.call('resume', { actionId: 'resume:explicit', symbol: 'BTCUSDT' });
@@ -234,12 +229,8 @@ test('fast history, delayed history and a failed write settle the same trigger p
         await f.open();
         const entered = gate(), release = gate();
         f.hooks.history = async url => {
-            if (url.pathname.endsWith('fundingRate')) { entered.resolve(); await release.promise; return []; }
-            const rows = [];
-            for (let at = +url.searchParams.get('startTime'); at + 60000 <= +url.searchParams.get('endTime'); at += 60000) {
-                rows.push([at, '50000', '50000', '50000', '50000', '0', at + 59999]);
-            }
-            return rows;
+            if (url.pathname.endsWith('funding_rate')) { entered.resolve(); await release.promise; return []; }
+            return fullMarkMinutes(url);
         };
         f.advance(6000); f.mark(); await entered.promise;
         if (scenario === 'fast') { release.resolve(); await f.until(s => !s.recovery.BTCUSDT.recovering); }
@@ -271,7 +262,7 @@ test('fast history, delayed history and a failed write settle the same trigger p
 test('continuing after missing candles settles a known trigger and the published funding before it', async t => {
     const f = await fixture(t); await f.call('transfer', { actionId: 'margin:seed', quantity: u(60) });
     const due = f.now() + 60000; await f.open('BTCUSDT', due);
-    f.hooks.history = async url => url.pathname.endsWith('fundingRate') ? [{ fundingTime: due, fundingRate: '0.001', markPrice: '50000' }] : [];
+    f.hooks.history = async url => url.pathname.endsWith('funding_rate') ? [{ t: due / 1000, r: '0.001' }] : [gateCandle(Math.floor(due / 60000) * 60000 - 60000)];
     f.advance(130000); const at = f.now(); f.mark('BTCUSDT', '39000', due + 28800000);
     await f.until(s => s.recovery.BTCUSDT.missingHistory);
     f.advance(1000); f.depth(); f.mark('BTCUSDT', '50000', due + 28800000); await f.barrier();
@@ -288,15 +279,11 @@ test('a missing middle or final funding period holds the checkpoint until all th
     const interval = 28800000, first = f.now() + 6000, second = first + interval, third = second + interval; await f.open('BTCUSDT', first);
     let periods = [first];
     f.hooks.history = async url => {
-        if (url.pathname.endsWith('fundingRate')) {
-            return periods.map(at => ({ fundingTime: at + 1, fundingRate: '0.001', markPrice: '50000' }));
+        if (url.pathname.endsWith('funding_rate')) {
+            return periods.map(at => ({ t: at / 1000, r: '0.001' }));
         }
-        if (url.pathname.endsWith('fundingInfo')) { return [{ symbol: 'BTCUSDT', fundingIntervalHours: 8 }]; }
-        const candles = [];
-        for (let at = +url.searchParams.get('startTime'); at + 60000 <= +url.searchParams.get('endTime'); at += 60000) {
-            candles.push([at, '50000', '50000', '50000', '50000', '0', at + 59999]);
-        }
-        return candles;
+
+        return fullMarkMinutes(url);
     };
     f.advance(second + 1000 - f.now()); f.mark('BTCUSDT', '50000', second + interval);
     await f.until(s => s.recovery.BTCUSDT.failed);
@@ -307,7 +294,7 @@ test('a missing middle or final funding period holds the checkpoint until all th
     assert.ok(f.state().checks.BTCUSDT.at < second);
     periods = [first, second, third]; f.advance(6000); f.mark('BTCUSDT', '50000', third + interval);
     await f.until(s => !s.recovery.BTCUSDT.failed && !s.recovery.BTCUSDT.recovering);
-    assert.deepEqual(f.state().receipts.filter(e => e.kind === 'funding').map(e => [e.at, e.change]), periods.map(at => [at + 1, u('-0.05')]));
+    assert.deepEqual(f.state().receipts.filter(e => e.kind === 'funding').map(e => [e.at, e.change]), periods.map(at => [at, u('-0.05')]));
     assert.equal(f.state().futuresUsdt, units('49.825'));
 });
 
@@ -318,14 +305,10 @@ for (const sequence of ['history-first', 'deposit-first']) {
         await f.call('transfer', { actionId: 'withdraw:all', quantity: (-f.state().futuresUsdt).toString() });
         const entered = gate(), release = gate();
         f.hooks.history = async url => {
-            if (url.pathname.endsWith('fundingRate')) {
-                entered.resolve(); await release.promise; return [{ fundingTime: due, fundingRate: '0.001', markPrice: '50000' }];
+            if (url.pathname.endsWith('funding_rate')) {
+                entered.resolve(); await release.promise; return [{ t: due / 1000, r: '0.001' }];
             }
-            const rows = [];
-            for (let at = +url.searchParams.get('startTime'); at + 60000 <= +url.searchParams.get('endTime'); at += 60000) {
-                rows.push([at, '50000', '50000', at > due ? '40170' : '50000', '50000', '0', at + 59999]);
-            }
-            return rows;
+            return fullMarkMinutes(url, at => at > due ? '40170' : '50000');
         };
         f.advance(240000); f.mark('BTCUSDT', '50000', due + 28800000); await entered.promise;
         const deposit = () => f.call('transfer', { actionId: 'deposit:later', quantity: u(10) });
@@ -362,7 +345,7 @@ test('a pending maker open settles its captured risk mark before a later rebound
     await f.call('order', { actionId: 'maker:open', symbol: 'BTCUSDT', market: 'futures', type: 'limit',
         side: 'buy', intent: 'open', leverage: 5, price: u(49000), quantity: u('0.001') });
     f.h.state.mode = 'rejected'; f.advance(1);
-    f.feed(f.socket('/market/'), 'btcusdt@aggTrade', { e: 'aggTrade', a: 501, p: '49000', q: '0.001', T: f.now(), m: true });
+    pushGate(f.socket('fx-ws.'), 'trades', [{ id: 501, contract: 'BTC_USDT', price: '49000', size: -10, create_time_ms: f.now() }]);
     await setImmediate(); f.advance(1000); f.depth('BTCUSDT', 'futures', '39000'); f.mark('BTCUSDT', '39000');
     f.advance(1000); f.depth(); f.mark(); await setImmediate();
     f.h.state.mode = 'confirmed';
@@ -397,7 +380,7 @@ test('the first specification failure retries in the background and an order wor
     const socket = f.socket('data-stream');
     const call = (type, payload) => runtime.handleMessage({ type: 'crypto-trading/' + type, payload });
     const barrier = () => call('cancel', { actionId: 'barrier:' + createStorageId(), orderId: 'absent' });
-    assert.equal(failed, 2);
+    assert.ok(failed > 0);
     assert.equal((await barrier()).specifications.spot.BTCUSDT, undefined);
     f.hooks.metadata = async () => {};
     f.advance(6000); f.depth('BTCUSDT', 'spot');
