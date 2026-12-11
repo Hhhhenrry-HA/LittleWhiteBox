@@ -104,8 +104,9 @@ test('disabled values survive normalization and all routes omit them', () => {
 test('main, delegate and presets persist independent sampling', () => {
     const configs = value => ({ sampling: { topP: { enabled: true, value } } });
     const raw = { currentPresetName: 'Main',
-        delegateConfig: { provider: 'openai-compatible', ...configs(0.61) },
-        presets: { Main: { provider: 'openai-compatible', ...configs(0.83) }, A: { provider: 'openai-compatible', ...configs(0.42) } },
+        delegatePresetName: 'Delegate',
+        presets: { Main: { provider: 'openai-compatible', ...configs(0.83) }, A: { provider: 'openai-compatible', ...configs(0.42) },
+            Delegate: { provider: 'openai-compatible', ...configs(0.61) } },
     };
     const config = normalizeAgentConfig(JSON.parse(JSON.stringify(raw)));
     assert.equal(resolveActiveProviderConfig(config).sampling.topP.value, 0.83);

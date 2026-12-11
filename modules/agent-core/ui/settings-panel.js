@@ -3,13 +3,14 @@ export { pullModelsForProvider } from '../model-list.js';
 import {
     AGENT_SETTINGS_CONFIG_VERSION,
     DEFAULT_PRESET_NAME,
-    LOGISTICS_API_LABEL,
     buildDefaultPreset,
     normalizeAgentConfig,
     normalizeMaxTokens,
     normalizeAgentPreset,
     normalizePresetName,
 } from '../config.js';
+import { AGENT_API_ROLES, AGENT_API_COPY, AGENT_API_LABELS, rolePresetName, rolePreset, executionApi } from '../api-roles.js';
+import { applyPresetLibraryEdit, PRESET_LIBRARY_COPY } from '../preset-library.js';
 import { normalizeSavedModels } from '../model-catalog.js';
 import {
     resolveAgentPreset,
@@ -99,46 +100,13 @@ function defaultDescribeError(error) {
     return error instanceof Error ? error.message : String(error || 'unknown_error');
 }
 
-// 预设表（对象，键 = 预设名）的纯变换：都返回新对象并按给定顺序重建键，
-// 因为落盘后的顺序就是对象的键顺序（normalizeAgentConfig 的 presetNames = Object.keys）。
-function reorderRecord(record, names) {
-    const next = {};
-    names.forEach((name) => {
-        if (Object.hasOwn(record, name)) next[name] = record[name];
-    });
-    Object.keys(record).forEach((name) => {
-        if (!Object.hasOwn(next, name)) next[name] = record[name];
-    });
-    return next;
+function changedFields(before, after) {
+    return Object.fromEntries(Object.entries(after).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key])));
 }
 
-function renameRecordKey(record, from, to) {
-    const next = {};
-    Object.entries(record).forEach(([key, value]) => {
-        next[key === from ? to : key] = value;
-    });
-    return next;
-}
-
-function omitRecordKey(record, omitted) {
-    const next = {};
-    Object.entries(record).forEach(([key, value]) => {
-        if (key !== omitted) next[key] = value;
-    });
-    return next;
-}
-
-function insertRecordAfter(record, afterKey, key, value) {
-    const next = {};
-    Object.entries(record).forEach(([entryKey, entryValue]) => {
-        next[entryKey] = entryValue;
-        if (entryKey === afterKey) next[key] = value;
-    });
-    return next;
-}
-
-function clonePlain(value) {
-    return value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value;
+function presetWrite(saved, name, preset, create = false) {
+    // Host bridges send plain records (some editors keep the baseline in a Vue proxy).
+    return create ? { name, preset, create } : { name, preset, previous: normalizeAgentPreset(saved.presets[name]) };
 }
 
 function pickCopyName(baseName, takenNames) {
@@ -168,6 +136,7 @@ export function createAgentSettingsPanel(deps = {}) {
         presetListKit = null,
     } = deps;
     const isListLayout = presetLayout === 'list';
+    const pulls = new Map();
 
     function requestConfigFormSync() {
         state.configFormSyncPending = true;
@@ -175,30 +144,11 @@ export function createAgentSettingsPanel(deps = {}) {
 
     function getProviderStateKey(provider, scope = 'main') {
         const normalizedProvider = String(provider || '').trim() || 'openai-compatible';
-        return scope === 'main' ? JSON.stringify([ensureConfigDraft().currentPresetName, normalizedProvider]) : `${scope}:${normalizedProvider}`;
+        return JSON.stringify([scope, scopedName(scope), normalizedProvider]);
     }
 
     function getPullState(provider, scope = 'main') {
         return state.pullStateByProvider?.[getProviderStateKey(provider, scope)] || { status: 'idle', message: '' };
-    }
-
-    function setProviderModels(provider, models, scope = 'main') {
-        state.modelOptionsByProvider = {
-            ...(state.modelOptionsByProvider || {}),
-            [getProviderStateKey(provider, scope)]: Array.isArray(models) ? models : [],
-        };
-    }
-
-    function getProviderModels(provider, scope = 'main') {
-        const key = getProviderStateKey(provider, scope);
-        return Array.isArray(state.modelOptionsByProvider?.[key]) ? state.modelOptionsByProvider[key] : [];
-    }
-
-    function resolveExistingPresetName(presetName, fallbackName, presets = state.config?.presets || {}) {
-        const normalizedName = normalizePresetName(presetName || fallbackName || DEFAULT_PRESET_NAME);
-        if (presets[normalizedName]) return normalizedName;
-        if (fallbackName && presets[fallbackName]) return fallbackName;
-        return Object.keys(presets)[0] || DEFAULT_PRESET_NAME;
     }
 
     function buildProviderDraftFields(preset = {}) {
@@ -226,10 +176,10 @@ export function createAgentSettingsPanel(deps = {}) {
         const sourcePreset = preset && typeof preset === 'object' ? preset : buildDefaultPreset();
         const provider = sourcePreset.provider || 'openai-compatible';
         const providerDraftFields = buildProviderDraftFields(sourcePreset);
-        const delegatePresetName = resolveExistingPresetName(sourceConfig?.delegatePresetName, normalizedPresetName, sourceConfig?.presets);
+        const delegatePresetName = sourceConfig?.delegatePresetName || '';
         const delegateSource = sourceConfig?.delegateConfig && typeof sourceConfig.delegateConfig === 'object'
             ? sourceConfig.delegateConfig
-            : ((sourceConfig?.presets || {})[delegatePresetName] || sourcePreset);
+            : (sourceConfig?.presets?.[delegatePresetName] || buildDefaultPreset());
         return {
             currentPresetName: normalizedPresetName,
             presetDraftName: normalizedPresetName,
@@ -251,10 +201,21 @@ export function createAgentSettingsPanel(deps = {}) {
 
     // The independent logistics draft survives switching a main preset or saving another role.
     let logisticsDraft;
+    let logisticsPresetName;
+    const scopedName = (scope, draft = ensureConfigDraft()) => scope === 'logistics'
+        ? logisticsPresetName ?? rolePresetName(state.config, scope) : rolePresetName(draft, scope);
     function formPreset(scope, draft = ensureConfigDraft()) {
         if (scope === 'logistics') return logisticsDraft ?? state.config?.logisticsConfig ?? buildDefaultPreset();
         if (scope === 'delegate') return draft.delegateConfig;
         return { provider: draft.provider, ...buildProviderConfigFromDraft(draft) };
+    }
+
+    function updateModelList(scope, values) {
+        const savedModels = normalizeSavedModels(values);
+        const draft = ensureConfigDraft();
+        if (scope === 'logistics') logisticsDraft = { ...formPreset(scope, draft), savedModels };
+        else if (scope === 'delegate') draft.delegateConfig = { ...draft.delegateConfig, savedModels };
+        else { draft.savedModels = savedModels; state.configDirty = true; }
     }
 
     function readPresetFields(root, scope, previous = formPreset(scope), providerOverride) {
@@ -283,7 +244,7 @@ export function createAgentSettingsPanel(deps = {}) {
             ...draft, provider: main.provider, ...buildProviderDraftFields(main),
             presetDraftName: normalizePresetName(root.querySelector('#xb-assistant-preset-name')?.value),
             ...readWebSettingsForm(root, draft),
-            delegatePresetName: resolveExistingPresetName(root.querySelector('#xb-assistant-delegate-preset-select')?.value || draft.delegatePresetName, draft.currentPresetName),
+            delegatePresetName: draft.delegatePresetName,
             delegateConfig: readPresetFields(root, 'delegate'),
         };
     }
@@ -319,7 +280,7 @@ export function createAgentSettingsPanel(deps = {}) {
     function getActiveProviderConfig(options = {}) {
         const scope = options.role || 'main';
         const draft = ensureConfigDraft();
-        const name = scope === 'delegate' ? draft.delegatePresetName : scope === 'logistics' ? LOGISTICS_API_LABEL : draft.currentPresetName;
+        const name = scopedName(scope, draft);
         return resolveAgentPreset(formPreset(scope), draft, name);
     }
 
@@ -331,8 +292,9 @@ export function createAgentSettingsPanel(deps = {}) {
     function imagePolicy(role, runtime = false) {
         const draft = ensureConfigDraft();
         const recipient = role === 'delegate' ? imageRecipient(draft.delegatePresetName, draft.delegateConfig) : imageRecipient(draft.currentPresetName, draft);
-        if (runtime && role === 'main') {
-            const config = getSavedConfig(), name = config.currentPresetName, preset = config.presets[name];
+        if (runtime) {
+            const config = getSavedConfig(), name = rolePresetName(config, role), preset = rolePreset(config, role);
+            if (!preset) return { recipient: null, enabled: false };
             const savedRecipient = imageRecipient(name, preset);
             if (recipient !== savedRecipient) return { recipient: savedRecipient, enabled: preset.imageInput !== false };
         }
@@ -454,12 +416,19 @@ export function createAgentSettingsPanel(deps = {}) {
         const draft = ensureConfigDraft();
         const scope = normalizeConfigPage(state.configPage);
         const { provider } = formPreset(scope, draft);
-        const name = scope === 'delegate' ? '分身' : scope === 'logistics' ? LOGISTICS_API_LABEL : draft.currentPresetName;
+        const name = scopedName(scope, draft) || AGENT_API_LABELS[scope];
         runtimeEl.textContent = buildRuntimeText({ ...draft, currentPresetName: name, provider }, provider, scope);
     }
 
     function syncConfigToForm(root) {
         if (!state.config) return;
+        const execution = root.querySelector('[data-agent-execution]');
+        if (execution) {
+            const saved = getSavedConfig();
+            execution.value = executionApi(saved, execution.dataset.agentExecution);
+            root.querySelector('[data-agent-execution-model]').textContent =
+                rolePreset(saved, execution.value)?.model || AGENT_API_COPY.missing(execution.value);
+        }
         syncConfigPage(root);
         const draft = ensureConfigDraft();
         const presetSelect = root.querySelector('#xb-assistant-preset-select');
@@ -478,12 +447,12 @@ export function createAgentSettingsPanel(deps = {}) {
         }
         if (isListLayout) syncPresetList();
         if (delegatePresetSelect) {
-            refillSelect(delegatePresetSelect, presetOptions);
-            delegatePresetSelect.value = resolveExistingPresetName(draft.delegatePresetName, draft.currentPresetName);
+            refillSelect(delegatePresetSelect, presetOptions, AGENT_API_COPY.unassigned);
+            delegatePresetSelect.value = draft.delegatePresetName;
         }
         if (logisticsPresetSelect) {
-            refillSelect(logisticsPresetSelect, presetOptions, '载入已存预设');
-            logisticsPresetSelect.value = '';
+            refillSelect(logisticsPresetSelect, presetOptions, AGENT_API_COPY.unassigned);
+            logisticsPresetSelect.value = scopedName('logistics', draft);
         }
         presetNameInput.value = draft.presetDraftName || draft.currentPresetName || DEFAULT_PRESET_NAME;
         for (const scope of ['main', 'delegate', 'logistics']) {
@@ -506,7 +475,7 @@ export function createAgentSettingsPanel(deps = {}) {
             field('tool-mode').value = preset.toolMode;
             if (field('model-image-input')) field('model-image-input').checked = preset.imageInput;
             syncReasoningControls(root, scope);
-            const models = scope === 'main' ? preset.savedModels : getProviderModels(provider, scope);
+            const models = preset.savedModels;
             if (field('saved-models')) field('saved-models').value = models.join('\n');
             fillModelSelect(field('model-pulled'), models, preset.model);
             syncInlinePullStatus(root, `#${prefix}-model-pull-status`, getPullState(provider, scope));
@@ -573,18 +542,13 @@ export function createAgentSettingsPanel(deps = {}) {
      * 保存确认后再发布预设表；失败不改变本地配置或草稿。
      * selectName 用于删除当前预设后选中邻居，以及新建后选中新预设。
      */
-    function commitPresetChange(root, { transform, remap = name => name, requestPrefix, selectName = '', activate = false }) {
+    function commitPresetChange(root, edit) {
         const saved = getSavedConfig();
-        const remapNames = (config, presets) => ({
-            ...config,
-            presets,
-            currentPresetName: remap(config.currentPresetName),
-            delegatePresetName: remap(config.delegatePresetName),
-        });
-        const nextSaved = normalizeAgentConfig(remapNames(saved, transform(saved.presets)));
-        if (activate) nextSaved.currentPresetName = selectName;
+        let nextSaved;
+        try { nextSaved = normalizeAgentConfig(applyPresetLibraryEdit(saved, edit)); }
+        catch (error) { showToast?.(describeError(error)); return; }
         if (typeof saveConfig !== 'function') return;
-        const requestId = createRequestId(requestPrefix);
+        const requestId = createRequestId(`${edit.type}-preset`);
         pendingPresetSave = { requestId, complete(outcome) {
             if (!outcome.ok) {
                 syncConfigDirty(saved);
@@ -593,21 +557,20 @@ export function createAgentSettingsPanel(deps = {}) {
             }
             const confirmed = normalizeAgentConfig(outcome.config || nextSaved);
             const draft = ensureConfigDraft();
-            state.config = normalizeAgentConfig(remapNames(state.config, confirmed.presets));
-            presetBaseline = confirmed;
-            presetOwned = state.config;
-            state.configDraft = {
-                ...draft,
-                currentPresetName: remap(draft.currentPresetName),
-                presetDraftName: remap(draft.presetDraftName),
-                delegatePresetName: remap(draft.delegatePresetName),
-            };
-            if (selectName) {
-                commitPanelConfig(buildSelectionConfig(state.configDraft, selectName));
-                state.configDraft = activate
-                    ? { ...state.configDraft, currentPresetName: selectName, presetDraftName: selectName }
-                    : buildDraftFromPreset(selectName, state.config.presets[selectName], state.config);
+            const oldName = draft.currentPresetName;
+            const remap = name => edit.type === 'rename' && name === edit.source ? edit.name : name;
+            const selected = edit.type === 'create' ? edit.name : remap(oldName);
+            const name = Object.hasOwn(confirmed.presets, selected) ? selected : confirmed.currentPresetName;
+            const next = buildDraftFromPreset(name, confirmed.presets[name], confirmed);
+            if (name === selected && saved.presets[oldName]) {
+                const previous = buildDraftFromPreset(oldName, saved.presets[oldName], saved);
+                Object.assign(next, changedFields(previous, draft));
+                next.currentPresetName = next.presetDraftName = name;
+                next.delegatePresetName = remap(next.delegatePresetName);
             }
+            if (logisticsPresetName) logisticsPresetName = remap(logisticsPresetName);
+            commitPanelConfig(confirmed, { saved: true });
+            state.configDraft = next;
             syncConfigDirty(confirmed);
             requestConfigFormSync();
             syncConfigToForm(root);
@@ -618,7 +581,7 @@ export function createAgentSettingsPanel(deps = {}) {
             result = saveConfig({
                 requestId,
                 config: nextSaved,
-                payload: buildConfigSavePayload(nextSaved),
+                payload: { presetLibraryEdit: edit },
             });
         } catch (error) {
             completePresetSave(requestId, { ok: false });
@@ -649,16 +612,7 @@ export function createAgentSettingsPanel(deps = {}) {
             .filter((name, index, all) => current.includes(name) && all.indexOf(name) === index);
         const next = [...requested, ...current.filter(name => !requested.includes(name))];
         if (next.every((name, index) => name === current[index])) return;
-        // 纯数字样的键名会被 JS 固定排在对象最前，自定义顺序存不住：直接拒绝，免得界面和落盘不一致。
-        const probe = Object.keys(reorderRecord(state.config.presets, next));
-        if (probe.some((name, index) => name !== next[index])) {
-            showToast?.('名称为纯数字的预设会固定排在最前，无法调整到这个顺序');
-            return;
-        }
-        commitPresetChange(root, {
-            transform: presets => reorderRecord(presets, next),
-            requestPrefix: 'reorder-preset',
-        });
+        commitPresetChange(root, { type: 'reorder', names: next });
     }
 
     function duplicatePresetRow(root, name) {
@@ -668,11 +622,7 @@ export function createAgentSettingsPanel(deps = {}) {
             return;
         }
         const copyName = pickCopyName(name, getPresetNames());
-        commitPresetChange(root, {
-            // 以该行“已保存”的内容为准，插在原行之后
-            transform: presets => insertRecordAfter(presets, name, copyName, clonePlain(presets[name])),
-            requestPrefix: 'duplicate-preset',
-        });
+        commitPresetChange(root, { type: 'duplicate', source: name, name: copyName });
     }
 
     function rejectExistingPresetName(name) {
@@ -690,29 +640,20 @@ export function createAgentSettingsPanel(deps = {}) {
         }
         if (nextName === name) return false;
         if (rejectExistingPresetName(nextName)) return false;
-        commitPresetChange(root, {
-            transform: presets => renameRecordKey(presets, name, nextName),
-            remap: current => (current === name ? nextName : current),
-            requestPrefix: 'rename-preset',
-        });
+        commitPresetChange(root, { type: 'rename', source: name, name: nextName });
     }
 
     function deletePreset(root, name) {
         const names = getPresetNames();
         if (names.length <= 1) {
-            showToast?.('至少要保留一套预设');
+            showToast?.(PRESET_LIBRARY_COPY.keepOne);
             return;
         }
         if (guardPresetBusy()) return;
+        const assigned = AGENT_API_ROLES.slice(1).filter(({ value }) => rolePresetName(getSavedConfig(), value) === name);
+        if (assigned.length) { showToast?.(AGENT_API_COPY.inUse(assigned.map(({ value }) => value))); return; }
         if (!confirmAction(`确定删除预设“${name}”？`)) return;
-        const rest = names.filter(item => item !== name);
-        const neighbor = rest[Math.min(Math.max(names.indexOf(name), 0), rest.length - 1)];
-        commitPresetChange(root, {
-            transform: presets => omitRecordKey(presets, name),
-            remap: current => (current === name ? neighbor : current),
-            selectName: getSelectedPresetName(names) === name ? neighbor : '',
-            requestPrefix: 'delete-preset',
-        });
+        commitPresetChange(root, { type: 'delete', source: name });
     }
 
     function bindPresetList(root) {
@@ -785,15 +726,15 @@ export function createAgentSettingsPanel(deps = {}) {
             workspaceFileName: config?.workspaceFileName || '',
             ...normalizeWebSettings(config),
             currentPresetName: config?.currentPresetName || DEFAULT_PRESET_NAME,
-            delegatePresetName: config?.delegatePresetName || config?.currentPresetName || DEFAULT_PRESET_NAME,
-            delegateConfig: config?.delegateConfig || {},
-            delegateConfigured: config?.delegateConfigured === true,
+            delegatePresetName: config.delegatePresetName,
+            logisticsPresetName: config.logisticsPresetName,
             presets: config?.presets || {},
         };
     }
 
     function validateAndSaveConfig(nextConfig, options = {}) {
         const normalizedConfig = normalizeAgentConfig(nextConfig);
+        const saved = getSavedConfig();
 
         const presetName = normalizePresetName(
             options.presetName || normalizedConfig.currentPresetName || DEFAULT_PRESET_NAME,
@@ -803,7 +744,8 @@ export function createAgentSettingsPanel(deps = {}) {
             if (!outcome.ok) return;
             const confirmed = normalizeAgentConfig(outcome.config || normalizedConfig);
             commitPanelConfig(confirmed, { saved: true });
-            state.configDraft = buildDraftFromPreset(presetName, confirmed.presets[presetName], confirmed);
+            const active = confirmed.currentPresetName;
+            state.configDraft = buildDraftFromPreset(active, confirmed.presets[active], confirmed);
             state.configDirty = false;
             requestConfigFormSync();
             render?.();
@@ -811,7 +753,11 @@ export function createAgentSettingsPanel(deps = {}) {
         postSaveConfig({
             requestId,
             config: normalizedConfig,
-            payload: buildConfigSavePayload(normalizedConfig),
+            payload: {
+                ...(presetName !== saved.currentPresetName && { currentPresetName: presetName }),
+                ...options.webChanges,
+                presetWrite: presetWrite(saved, presetName, normalizedConfig.presets[presetName]),
+            },
         });
         return true;
     }
@@ -868,9 +814,6 @@ export function createAgentSettingsPanel(deps = {}) {
             ...state.config,
             ...normalizeWebSettings(draft),
             currentPresetName: nextPresetName,
-            delegatePresetName: resolveExistingPresetName(draft.delegatePresetName, nextPresetName),
-            delegateConfig: draft.delegateConfig,
-            delegateConfigured: options.configureDelegate === true || state.config?.delegateConfigured === true,
             presets: { ...state.config?.presets, [nextPresetName]: presetFromDraft(draft) },
         };
     }
@@ -879,7 +822,7 @@ export function createAgentSettingsPanel(deps = {}) {
         const payload = buildConfigSavePayload(normalizeAgentConfig(config));
         // Compare form values, not whether a default was explicitly stored.
         // This projection never changes the persisted configuration.
-        for (const preset of [...Object.values(payload.presets), payload.delegateConfig]) {
+        for (const preset of Object.values(payload.presets)) {
             preset.sampling = Object.fromEntries(SAMPLING_PARAMETERS.map(parameter => [
                 parameter.key, preset.sampling[parameter.key] || { enabled: false, value: parameter.value },
             ]));
@@ -891,9 +834,7 @@ export function createAgentSettingsPanel(deps = {}) {
         state.configDirty = configFormFingerprint(configFromDraft(ensureConfigDraft())) !== configFormFingerprint(saved);
     }
 
-    function validChatSampling(root) {
-        return [...root.querySelectorAll('[data-config-page-panel]:not([data-config-page-panel="logistics"])')].every(validateSamplingForm);
-    }
+    const validChatSampling = root => validateSamplingForm(root.querySelector('[data-config-page-panel="main"]'));
 
     function saveConfigFromForm(root, options = {}) {
         if (guardPresetBusy()) return;
@@ -905,6 +846,8 @@ export function createAgentSettingsPanel(deps = {}) {
         validateAndSaveConfig(configFromDraft(draft, options), {
             presetName: nextPresetName,
             requestPrefix: options.requestPrefix,
+            webChanges: root.querySelector('#xb-assistant-web-provider')
+                ? changedFields(normalizeWebSettings(getSavedConfig()), normalizeWebSettings(draft)) : {},
         });
     }
 
@@ -928,12 +871,7 @@ export function createAgentSettingsPanel(deps = {}) {
         }
         if (rejectExistingPresetName(nextPresetName)) return;
         const nextPreset = presetFromDraft(draft);
-        commitPresetChange(root, {
-            transform: presets => insertRecordAfter(presets, draft.currentPresetName, nextPresetName, nextPreset),
-            selectName: nextPresetName,
-            activate: true,
-            requestPrefix: 'create-preset',
-        });
+        commitPresetChange(root, { type: 'create', source: draft.currentPresetName, name: nextPresetName, preset: normalizeAgentPreset(nextPreset) });
     }
 
     function renameCurrentPreset(root) {
@@ -953,8 +891,6 @@ export function createAgentSettingsPanel(deps = {}) {
             ...baseConfig,
             ...normalizeWebSettings(draft),
             currentPresetName: nextPresetName,
-            delegatePresetName: resolveExistingPresetName(draft.delegatePresetName, nextPresetName, baseConfig.presets),
-            delegateConfig: draft.delegateConfig,
         });
     }
 
@@ -971,6 +907,20 @@ export function createAgentSettingsPanel(deps = {}) {
 
     function bindSettingsPanelEvents(root) {
         if (!root?.querySelector?.('#xb-assistant-provider')) return;
+        root.querySelector('[data-agent-execution-configure]')?.addEventListener('click', () => {
+            const role = root.querySelector('[data-agent-execution]').value;
+            root.querySelector(`[data-config-page="${role}"]`)?.click();
+        });
+        root.querySelector('[data-agent-execution]')?.addEventListener('change', event => {
+            const { value: role, dataset: { agentExecution: scope } } = event.currentTarget;
+            if (guardPresetBusy()) { syncConfigToForm(root); return; }
+            const requestId = createRequestId('execution-api');
+            pendingPresetSave = { requestId, complete(outcome) {
+                if (outcome.ok) acceptSavedConfig(outcome.config);
+                syncConfigToForm(root);
+            } };
+            postSaveConfig({ requestId, payload: { executionApi: { scope, role } } });
+        });
         for (const scope of ['main', 'delegate', 'logistics']) {
             const field = name => root.querySelector(`#${connectionFieldPrefix(scope)}-${name}`);
             if (!field('provider')) continue;
@@ -1003,10 +953,9 @@ export function createAgentSettingsPanel(deps = {}) {
                 updateCapability();
             });
             field('saved-models')?.addEventListener('input', event => {
-                const draft = ensureConfigDraft();
-                draft.savedModels = normalizeSavedModels(event.target.value.split('\n'));
-                state.configDirty = true;
-                fillModelSelect(field('model-pulled'), draft.savedModels, draft.model);
+                updateModelList(scope, event.target.value.split('\n'));
+                const preset = formPreset(scope);
+                fillModelSelect(field('model-pulled'), preset.savedModels, preset.model);
             });
             bindInputVisibilityToggle(root, `#${connectionFieldPrefix(scope)}-toggle-key`, `#${connectionFieldPrefix(scope)}-api-key`);
             field('model-image-input')?.addEventListener('change', () => {
@@ -1018,7 +967,6 @@ export function createAgentSettingsPanel(deps = {}) {
                 }
             });
             bindSamplingSettings(root, capture, scope);
-            const pulls = new Map();
             field('pull-models')?.addEventListener('click', async () => {
                 collapseKeyboardBeforeRerender();
                 capture();
@@ -1034,23 +982,16 @@ export function createAgentSettingsPanel(deps = {}) {
                     const models = await pullModels(config);
                     if (pulls.get(key) !== config) return;
                     const success = { status: 'success', message: `已拉取 ${models.length} 个模型` };
-                    if (scope === 'main') {
-                        const now = getActiveProviderConfig();
-                        if (['currentPresetName', 'provider', 'baseUrl', 'apiKey', 'modelListAuth'].some(k => config[k] !== now[k])
-                            || JSON.stringify(now.vertex) !== JSON.stringify(config.vertex)) {
-                            setStatus({ status: 'idle', message: '' });
-                        } else {
-                            ensureConfigDraft().savedModels = normalizeSavedModels(models);
-                            state.configDirty = true;
-                            setStatus(success);
-                        }
+                    const now = getActiveProviderConfig({ role: scope });
+                    if (['currentPresetName', 'provider', 'baseUrl', 'apiKey', 'modelListAuth'].some(k => config[k] !== now[k])
+                        || JSON.stringify(now.vertex) !== JSON.stringify(config.vertex)) {
+                        setStatus({ status: 'idle', message: '' });
                     } else {
-                        setProviderModels(provider, models, scope);
+                        updateModelList(scope, models);
                         setStatus(success);
                     }
                 } catch (error) {
                     if (pulls.get(key) !== config) return;
-                    if (scope !== 'main') setProviderModels(provider, [], scope);
                     setStatus({ status: 'error', message: describeError(error) });
                 } finally {
                     if (pulls.get(key) === config) pulls.delete(key);
@@ -1082,10 +1023,8 @@ export function createAgentSettingsPanel(deps = {}) {
         }
 
         root.querySelector('#xb-assistant-delegate-preset-select')?.addEventListener('change', (event) => {
-            const nextPresetName = resolveExistingPresetName(
-                event.currentTarget?.value,
-                state.configDraft?.currentPresetName || state.config?.currentPresetName || DEFAULT_PRESET_NAME,
-            );
+            if (guardPresetBusy()) { syncConfigToForm(root); return; }
+            const nextPresetName = event.currentTarget.value;
             const nextPreset = (state.config?.presets || {})[nextPresetName] || buildDefaultPreset();
             const draft = syncConfigDraft(root);
             state.configDraft = {
@@ -1098,9 +1037,10 @@ export function createAgentSettingsPanel(deps = {}) {
         });
 
         root.querySelector('#xb-assistant-logistics-preset-select')?.addEventListener('change', (event) => {
+            if (guardPresetBusy()) { syncConfigToForm(root); return; }
             const name = event.currentTarget.value;
-            if (!name) return;
-            logisticsDraft = normalizeAgentPreset(getSavedConfig().presets[name]);
+            logisticsPresetName = name;
+            logisticsDraft = name ? getSavedConfig().presets[name] : buildDefaultPreset();
             requestConfigFormSync();
             render?.();
         });
@@ -1126,35 +1066,42 @@ export function createAgentSettingsPanel(deps = {}) {
             saveConfigFromForm(root);
         });
 
-        root.querySelector('#xb-assistant-delegate-save')?.addEventListener('click', () => {
-            saveConfigFromForm(root, {
-                requestPrefix: 'save-delegate-config',
-                configureDelegate: true,
+        for (const { value: role, presetKey } of AGENT_API_ROLES.slice(1)) {
+            const prefix = connectionFieldPrefix(role);
+            root.querySelector(`#${prefix}-rename-preset`)?.addEventListener('click', () => {
+                const selected = scopedName(role);
+                if (selected) renamePreset(root, selected);
             });
-        });
-
-        root.querySelector('#xb-assistant-logistics-save')?.addEventListener('click', () => {
-            const page = root.querySelector('[data-config-page-panel="logistics"]');
-            if (guardPresetBusy() || !validateSamplingForm(page)) return;
-            const model = page.querySelector('#xb-assistant-logistics-model');
-            model.required = true;
-            model.value = model.value.trim();
-            if (!model.reportValidity()) return;
-            logisticsDraft = readPresetFields(root, 'logistics');
-            const requestId = createRequestId('save-logistics');
-            const logisticsConfig = logisticsDraft;
-            pendingPresetSave = { requestId, complete(outcome) {
-                if (!outcome.ok) return;
-                const confirmed = outcome.config?.logisticsConfig ?? logisticsConfig;
-                presetBaseline = { ...getSavedConfig(), logisticsConfig: confirmed };
-                state.config = { ...state.config, logisticsConfig: confirmed };
-                presetOwned = state.config;
-                if (logisticsDraft === logisticsConfig) logisticsDraft = undefined;
-                requestConfigFormSync();
-                render?.();
-            } };
-            postSaveConfig({ requestId, config: { ...getSavedConfig(), logisticsConfig }, payload: { logisticsConfig } });
-        });
+            root.querySelector(`#${prefix}-delete-preset`)?.addEventListener('click', () => {
+                const selected = scopedName(role);
+                if (selected) deletePreset(root, selected);
+            });
+            function saveRole(create) {
+                const page = root.querySelector(`[data-config-page-panel="${role}"]`);
+                if (guardPresetBusy() || !validateSamplingForm(page)) return;
+                const preset = readPresetFields(root, role);
+                const saved = getSavedConfig();
+                const selected = scopedName(role);
+                const name = !create && selected || promptForPresetName('输入新预设名称：', selected ? `${selected} 副本` : AGENT_API_LABELS[role]);
+                if (!name || ((create || !selected) && rejectExistingPresetName(name))) return;
+                const requestId = createRequestId(`save-${role}`);
+                pendingPresetSave = { requestId, complete(outcome) {
+                    if (!outcome.ok) return;
+                    if (role === 'logistics') { logisticsDraft = undefined; logisticsPresetName = undefined; }
+                    else {
+                        const draft = ensureConfigDraft();
+                        draft.delegatePresetName = saved.delegatePresetName;
+                        draft.delegateConfig = saved.delegateConfig || buildDefaultPreset();
+                    }
+                    acceptSavedConfig(outcome.config);
+                } };
+                const config = { ...saved, [presetKey]: name, presets: { ...saved.presets, [name]: preset } };
+                postSaveConfig({ requestId, config, payload: { ...(name !== saved[presetKey] && { [presetKey]: name }),
+                    presetWrite: presetWrite(saved, name, preset, create || !selected) } });
+            }
+            root.querySelector(`#${prefix}-save`)?.addEventListener('click', () => saveRole(false));
+            root.querySelector(`#${prefix}-new-preset`)?.addEventListener('click', () => saveRole(true));
+        }
 
         root.querySelector('#xb-assistant-delete-preset')?.addEventListener('click', () => {
             deleteCurrentPreset(root);
@@ -1173,7 +1120,8 @@ export function createAgentSettingsPanel(deps = {}) {
         },
         getActiveProviderConfigFromForm(root, options = {}) {
             state.configDraft = readDraftFromForm(root);
-            return getActiveProviderConfig(options);
+            if ((options.role || state.configPage) === 'logistics') logisticsDraft = readPresetFields(root, 'logistics');
+            return getActiveProviderConfig({ role: state.configPage, ...options });
         },
         syncConfigToForm,
         syncPresetList,

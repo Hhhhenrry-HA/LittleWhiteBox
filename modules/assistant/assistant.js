@@ -1,4 +1,5 @@
 import { normalizeWebSettings } from '../agent-core/web/settings.js';
+import { isAgentApiRole } from '../agent-core/api-roles.js';
 import { TOOL_RESULT_PAGE_CHARS } from '../agent-core/runtime/tool-result-pages.js';
 import { tryParseJson } from '../../shared/common/json-candidate.js';
 import { getRequestHeaders } from "../../../../../../script.js";
@@ -282,10 +283,9 @@ function buildRuntimeConfig() {
         workspaceFileName: settings.workspaceFileName || DEFAULT_WORKSPACE_FILE,
         currentPresetName: settings.currentPresetName || DEFAULT_PRESET_NAME,
         compactionApi: settings.compactionApi,
-        logisticsConfig: settings.logisticsConfig,
-        delegatePresetName: settings.delegatePresetName || settings.currentPresetName || DEFAULT_PRESET_NAME,
-        delegateConfig: settings.delegateConfig || {},
-        delegateConfigured: settings.delegateConfigured === true,
+        executionApis: settings.executionApis,
+        logisticsPresetName: settings.logisticsPresetName,
+        delegatePresetName: settings.delegatePresetName,
         presetNames: Object.keys(settings.presets || {}),
         presets: settings.presets || {},
         ...normalizeWebSettings(settings),
@@ -3328,14 +3328,14 @@ function revealAssistantSettings() {
     if (!iframe?.contentWindow) return false;
     postToIframe(iframe, {
         type: 'xb-assistant:open-settings',
-        payload: {},
+        payload: pendingOpenSettingsReveal,
     });
     pendingOpenSettingsReveal = false;
     return true;
 }
 
-function openAssistantSettings() {
-    pendingOpenSettingsReveal = true;
+export function openAssistantSettings(role) {
+    pendingOpenSettingsReveal = isAgentApiRole(role) ? { role } : {};
     openAssistant();
     if (assistantFrameReady) {
         revealAssistantSettings();

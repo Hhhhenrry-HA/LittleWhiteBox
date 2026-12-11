@@ -1681,6 +1681,28 @@ export function injectAssistantStyles(rootId) {
             text-align: left;
             font-size: 12px;
         }
+        .xb-assistant-delivery-prelude {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-inline: 4px;
+            color: var(--xb-assistant-text-soft);
+            font-size: .75rem;
+            line-height: 1.5;
+        }
+        .xb-assistant-delivery-prelude::before {
+            content: '';
+            flex: 0 0 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: var(--xb-assistant-accent);
+        }
+        .xb-assistant-delivery-prelude::after {
+            content: '';
+            flex: 1;
+            height: 1px;
+            background: linear-gradient(to right, var(--xb-assistant-border), transparent);
+        }
         .xb-assistant-process {
             width: 100%;
             min-width: 0;

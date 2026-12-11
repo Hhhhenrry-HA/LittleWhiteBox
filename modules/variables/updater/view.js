@@ -3,6 +3,8 @@ import controlsCss from '../shared/update-controls.css?inline';
 import { COPY } from './copy.js';
 import { observeBackgroundTask } from '../../../shared/common/async-errors.js';
 import { renderUpdateResult } from './result-view.js';
+import { AGENT_API_COPY } from '../../agent-core/api-roles.js';
+import { bindVariableApiModel } from '../shared/agent-api-settings.js';
 
 const element = (tag, text, className) => {
     const node = document.createElement(tag);
@@ -62,7 +64,10 @@ export function createUpdaterView(api) {
         actions.append(button(COPY.preview, async () => { content.textContent = JSON.stringify(await api.preview(), null, 2); }, settingsView.notice),
             button(COPY.assistant, async () => { await api.openAssistant(); settingsView.dialog.close(); }, settingsView.notice));
         author.append(actions, content);
-        main.append(element('h3', COPY.pluginUpdate), autoLabel, sourceLabel, help, author);
+        const apiSettings = element('div', null, 'xb-variable-row');
+        const model = bindVariableApiModel(source);
+        apiSettings.append(model.element, button(AGENT_API_COPY.configure, model.configure, settingsView.notice));
+        main.append(element('h3', COPY.pluginUpdate), autoLabel, sourceLabel, apiSettings, help, author);
     }
     function renderResult() {
         try { renderUpdateResult(api.result(), resultView.main); }
@@ -84,6 +89,7 @@ export function createUpdaterView(api) {
         message.after(controls);
     }
     return { open, refresh, mountControls, dispose() {
+        if (settingsView.dialog.open) settingsView.dialog.close();
         settingsView.dialog.remove(); resultView.dialog.remove(); style.remove(); document.querySelectorAll('.xb-variable-controls').forEach(node => node.remove());
     } };
 }

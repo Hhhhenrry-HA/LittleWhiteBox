@@ -13,6 +13,8 @@ import type { UpdaterSettings } from '../runtime/settings.js';
 import { createAuthorExtensions } from './author-extensions.js';
 import { EXTENSION_COPY as EC } from '../extensions/copy.js';
 import { fieldName } from '../definition/schema-fields.js';
+import { AGENT_API_COPY } from '../../../agent-core/api-roles.js';
+import { bindVariableApiModel } from '../../shared/agent-api-settings.js';
 
 type Action = (signal: AbortSignal) => unknown | Promise<unknown>;
 export function createState3Page(api: State3Api) {
@@ -161,7 +163,8 @@ export function createState3Page(api: State3Api) {
         auto.addEventListener('change', save); source.addEventListener('change', save);
         const autoLabel = element('label', undefined, 'lwb-state3-check'); autoLabel.append(auto, COPY.auto);
         if (hasAfter) {settings.append(autoLabel, element('p', COPY.afterHelp, 'lwb-state3-help'));}
-        settings.append(label(COPY.model, source));
+        const model = bindVariableApiModel(source);
+        settings.append(label(COPY.model, source), row(model.element, button(AGENT_API_COPY.configure, model.configure)));
         main.append(settings);
         const trust = api.extensionTrust();
         if (trust === 'allowed') {main.append(button(EC.revoke, async () => { api.revokeExtensionTrust(); await render(); notice.textContent = EC.revoked; }));}
@@ -255,6 +258,6 @@ export function createState3Page(api: State3Api) {
                 }
             }
         },
-        dispose() { cancel(); api.cancel(); resultDialog.dispose(); dialog.remove(); style.remove(); document.querySelectorAll('.lwb-state3-controls').forEach(node => node.remove()); },
+        dispose() { cancel(); api.cancel(); resultDialog.dispose(); if (dialog.open) {dialog.close();} dialog.remove(); style.remove(); document.querySelectorAll('.lwb-state3-controls').forEach(node => node.remove()); },
     };
 }

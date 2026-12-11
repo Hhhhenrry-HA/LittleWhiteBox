@@ -11,7 +11,7 @@ pre:has(+ .xiaobaix-iframe) {
 .littlewhitebox :is(.lwb-link,.lwb-scopes button) { background: transparent; border: 0; }
 .lwb-link, .lwb-check, .lwb-row, .lwb-actions, .lwb-foot, .littlewhitebox-setting-row { display: flex; align-items: center; }
 .littlewhitebox input[role="switch"] {
-    --lwb-switch-surface: rgb(from var(--SmartThemeBlurTintColor) r g b);
+    --lwb-switch-surface: rgb(from var(--SmartThemeBlurTintColor) r g b / 1);
     appearance: none;
     width: 36px;
     height: 20px;

@@ -5,6 +5,7 @@ import { upgradeAgentSettings } from '../settings-migration.js';
 import { loadSharedAgentSettings, onSharedAgentSettingsSaved, saveSharedAgentSettings } from '../settings-repository.js';
 import { resolveActiveProviderConfig } from '../provider-resolution.js';
 import { AGENT_SETTINGS_CONFIG_VERSION } from '../config.js';
+import { rolePreset } from '../api-roles.js';
 import { loadAssistantPermission, saveAssistantPermission } from '../../assistant/shared/permission-settings.js';
 import { applyPresetAction, createPreset, hostPresetOptions, TEXT_API_VERSION } from '../../text-api/model.js';
 
@@ -57,21 +58,24 @@ test('quick selection uses the latest preset and only publishes durable changes'
 });
 
 test('logistics credentials and compression choice survive independent saves without changing either chat API', async () => {
-    const storage = memoryStorage({ settings: { configVersion: AGENT_SETTINGS_CONFIG_VERSION,
-        currentPresetName: 'Main', presets: { Main: { model: 'main' } } } });
+    const logisticsConfig = { provider: 'anthropic', baseUrl: 'https://summary.invalid', apiKey: 'fixture', model: 'budget' };
+    const storage = memoryStorage({ settings: { configVersion: 5, logisticsConfig,
+        currentPresetName: 'Main', presets: { Main: { model: 'main' }, 后勤: { model: 'already-exists' } } } });
     const previous = await loadSharedAgentSettings({ storage });
     assert.equal(previous.compactionApi, 'main');
-    const logisticsConfig = { provider: 'anthropic', baseUrl: 'https://summary.invalid', apiKey: 'fixture', model: 'budget' };
-    for (const patch of [{ compactionApi: 'logistics' }, { logisticsConfig }, { currentPresetName: 'Main' }]) {
+    for (const patch of [{ compactionApi: 'logistics' }, { executionApi: { scope: 'xiaobai-os', role: 'logistics' } },
+        { executionApi: { scope: 'draw', role: 'delegate' } }, { currentPresetName: 'Main' }]) {
         assert.ok((await saveSharedAgentSettings(patch, { storage })).ok);
     }
     const chosen = await loadSharedAgentSettings({ storage });
     assert.equal(chosen.compactionApi, 'logistics');
     assert.deepEqual(chosen.presets, previous.presets);
-    assert.deepEqual(chosen.delegateConfig, previous.delegateConfig);
-    for (const [key, value] of Object.entries(logisticsConfig)) assert.equal(chosen.logisticsConfig[key], value);
+    assert.equal(chosen.delegatePresetName, previous.delegatePresetName);
+    assert.deepEqual(chosen.executionApis, { 'xiaobai-os': 'logistics', draw: 'delegate' });
+    assert.equal(chosen.presets['后勤'].model, 'already-exists');
+    for (const [key, value] of Object.entries(logisticsConfig)) assert.equal(rolePreset(chosen, 'logistics')[key], value);
     await saveSharedAgentSettings({ compactionApi: 'main' }, { storage });
-    assert.deepEqual((await loadSharedAgentSettings({ storage })).logisticsConfig, chosen.logisticsConfig);
+    assert.deepEqual(rolePreset(await loadSharedAgentSettings({ storage }), 'logistics'), rolePreset(chosen, 'logistics'));
 });
 
 // Upgrading preserves the active permission, rather than a different preset's
@@ -123,9 +127,9 @@ for (const provider of Object.keys(frozen.presets['captured-preset'].modelConfig
         for (const [key, value] of Object.entries(active)) {
             assert.deepEqual(loaded.presets['captured-preset'][key], key === 'modelListAuth' ? 'bearer' : value);
         }
-        assert.equal(loaded.delegateConfig.modelListAuth, 'bearer');
-        assert.equal(loaded.delegateConfig.model, 'delegate-model');
-        assert.equal(loaded.delegateConfig.apiKey, '');
+        assert.equal(rolePreset(loaded, 'delegate').modelListAuth, 'bearer');
+        assert.equal(rolePreset(loaded, 'delegate').model, 'delegate-model');
+        assert.equal(rolePreset(loaded, 'delegate').apiKey, '');
         assert.equal(loaded.presets.other.apiKey, 'fixture-anthropic');
         assert.equal(JSON.stringify(loaded).includes('modelConfigs'), false);
         assert.deepEqual(storage.snapshot().settings, original);
@@ -178,15 +182,15 @@ test('v2 presets upgrade discovery once while preserving fields and later manual
     for (const [name, preset] of Object.entries(original.presets)) {
         for (const [key, value] of Object.entries(preset)) assert.equal(loaded.presets[name][key], key === 'modelListAuth' ? 'bearer' : value);
     }
-    assert.equal(loaded.delegateConfig.modelListAuth, 'bearer');
-    assert.equal(loaded.delegateConfig.apiKey, 'delegate-key');
+    assert.equal(rolePreset(loaded, 'delegate').modelListAuth, 'bearer');
+    assert.equal(rolePreset(loaded, 'delegate').apiKey, 'delegate-key');
     assert.deepEqual(storage.snapshot().settings, original);
     assert.equal((await saveSharedAgentSettings(loaded, { storage })).ok, true);
     assert.deepEqual((await loadSharedAgentSettings({ storage })).presets, loaded.presets);
     loaded.presets.claude.modelListAuth = 'x-api-key';
-    loaded.presets.google.modelListAuth = loaded.delegateConfig.modelListAuth = 'x-goog-api-key';
+    loaded.presets.google.modelListAuth = rolePreset(loaded, 'delegate').modelListAuth = 'x-goog-api-key';
     assert.equal((await saveSharedAgentSettings(loaded, { storage })).ok, true);
     const restored = await loadSharedAgentSettings({ storage });
     assert.deepEqual(restored.presets, loaded.presets);
-    assert.deepEqual(restored.delegateConfig, loaded.delegateConfig);
+    assert.deepEqual(rolePreset(restored, 'delegate'), rolePreset(loaded, 'delegate'));
 });

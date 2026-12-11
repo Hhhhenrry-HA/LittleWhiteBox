@@ -1,4 +1,5 @@
 import { NATIVE_SIMPLE, resolveActiveProviderConfig } from './provider-resolution.js';
+import { AGENT_API_ROLES, isAgentApiRole, rolePreset } from './api-roles.js';
 import { vertexSecrets } from './vertex-config.js';
 import { buildProviderAssistantToolCallMessage, buildProviderToolResultMessage, resolveResultToolCalls } from './runtime/protocol.js';
 import { isWebConfigured, resolveWebProvider } from './web/settings.js';
@@ -19,6 +20,7 @@ const ERRORS = Object.freeze({
     AGENT_SESSION_BUSY: 'The session already has a request in progress.',
     AGENT_INVALID_INPUT: 'Invalid public Agent API input.',
     AGENT_DELEGATE_NOT_CONFIGURED: 'The delegate API is not configured.',
+    AGENT_LOGISTICS_NOT_CONFIGURED: 'The logistics API is not configured.',
     AGENT_NOT_CONFIGURED: 'The selected API has no model configured.',
     AGENT_REQUEST_FAILED: 'The Agent request failed.',
 });
@@ -278,17 +280,26 @@ export function createPublicAgentApi({ isEnabled, loadSettings, loadCore }) {
         const op = operation([], true);
         try {
             const settings = await readSettings(op, secrets);
-            const main = resolveActiveProviderConfig(settings);
-            const delegate = resolveActiveProviderConfig(settings, { role: 'delegate' });
+            const apis = Object.fromEntries(AGENT_API_ROLES.map(({ value: role }) => {
+                const preset = rolePreset(settings, role);
+                const config = preset?.model.trim() ? resolveActiveProviderConfig(settings, { role }) : null;
+                return [role, { configured: !!config, provider: preset?.provider || '', model: preset?.model || '',
+                    ...(config ? simpleNativeCapability(config) : {}) }];
+            }));
             op.check();
             return {
                 enabled: enabled(),
-                main: { configured: Boolean(main.model.trim()), provider: main.provider, model: main.model, ...simpleNativeCapability(main) },
-                delegate: { configured: settings.delegateConfigured === true && Boolean(delegate.model.trim()), provider: delegate.provider, model: delegate.model, ...simpleNativeCapability(delegate) },
+                ...apis,
                 web: { configured: isWebConfigured(settings), provider: resolveWebProvider(settings).id },
             };
         } catch (error) { throw publicError(error, secrets); }
         finally { op.finish(); }
+    }
+
+    function sessionConfig(settings, role = 'main') {
+        if (!rolePreset(settings, role)?.model.trim()) throw failure(role === 'delegate' ? 'AGENT_DELEGATE_NOT_CONFIGURED'
+            : role === 'logistics' ? 'AGENT_LOGISTICS_NOT_CONFIGURED' : 'AGENT_NOT_CONFIGURED');
+        return resolveActiveProviderConfig(settings, { role });
     }
 
     async function previewWireTools(input, options = {}) {
@@ -296,11 +307,11 @@ export function createPublicAgentApi({ isEnabled, loadSettings, loadCore }) {
         let op;
         try {
             validateOptions(options, ['api', 'signal']);
-            requireInput(options.api === undefined || ['main', 'delegate'].includes(options.api));
+            requireInput(options.api === undefined || isAgentApiRole(options.api));
             validateSignal(options.signal);
             op = operation([options.signal], true);
             const settings = await readSettings(op, secrets);
-            const config = resolveActiveProviderConfig(settings, { role: options.api ?? 'main' });
+            const config = sessionConfig(settings, options.api);
             if (config.toolMode !== NATIVE_SIMPLE) return undefined;
             const task = validateChat(input);
             if (!task.tools.length) return undefined;
@@ -316,13 +327,12 @@ export function createPublicAgentApi({ isEnabled, loadSettings, loadCore }) {
         let op;
         try {
             validateOptions(options, ['api', 'signal']);
-            requireInput(options.api === undefined || ['main', 'delegate'].includes(options.api));
+            requireInput(options.api === undefined || isAgentApiRole(options.api));
             validateSignal(options.signal);
             op = operation([options.signal]);
             op.check();
             const settings = await readSettings(op, secrets);
-            if (options.api === 'delegate' && settings.delegateConfigured !== true) throw failure('AGENT_DELEGATE_NOT_CONFIGURED');
-            const resolved = resolveActiveProviderConfig(settings, { role: options.api ?? 'main' });
+            const resolved = sessionConfig(settings, options.api);
             collectSecrets(resolved, secrets);
             // Resolution may contain undefined temperature; JSON snapshots retain its omission.
             const config = JSON.parse(JSON.stringify(resolved));

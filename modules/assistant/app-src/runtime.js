@@ -35,6 +35,7 @@ import { settleAssistantRunFailure } from './runtime/run-failure.js';
 import { callReadableWorkspaceTool } from '../shared/workspace-tool-paths.js';
 import { filterSkillTools, isSkillTool, loadedSkillIds } from '../shared/skill-tools.js';
 import { createResponseDelivery, DELIVERY_FINAL_STEP, isDeliveryTool, TOOL_DELIVER } from '../plugins/delivery/protocol.js';
+import { DELIVERY_PRELUDE_ID_PREFIX } from '../plugins/delivery/history.js';
 import { loadCardIntoConversation } from './runtime/card-load.js';
 import { COMPOSER_COPY } from './ui/composer-copy.js';
 
@@ -731,7 +732,7 @@ export function createAssistantRuntime(deps) {
         signal.throwIfAborted();
         const start = state.messages.length;
         for (const { name, content } of delivery.createPrelude()) {
-            const id = createRequestId('delivery');
+            const id = createRequestId(DELIVERY_PRELUDE_ID_PREFIX);
             const toolResult = delivery.execute(name);
             appendMessage({ role: 'assistant', content, toolCalls: [{ name, id, arguments: '{}' }] });
             appendMessage(buildToolResultMessage({ toolCallId: id, toolName: name, toolResult }));

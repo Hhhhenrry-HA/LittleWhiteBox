@@ -173,7 +173,7 @@ Files:
 Responsibilities:
 
 - `runtime.js` 负责主模型循环、tool calling、审批、context budget、历史压缩、streaming 消息维护
-- 共享 Agent 设置独立保存 `logisticsConfig`（完整的后勤 API 连接）和 `compactionApi`（默认 `main`，可选 `logistics`）。API 页编辑连接，压缩页选择使用者。每次压缩开始时解析一次，所有分段共用它；后勤失败保留原历史，不向主助手发摘要请求。摘要单独保存在会话检查点中，下次主请求以 `user` 文本携带，不重放后勤模型的工具调用、思考或签名。
+- 压缩页保存 `compactionApi`，默认主 API，可选任一共享角色。每次压缩开始时解析一次，所有分段共用它；失败保留原历史。摘要单独保存在会话检查点中，下次主请求以 `user` 文本携带，不重放压缩模型的工具调用、思考或签名。
 - `tooling.js` 负责工具 schema、调用摘要、结果展示摘要
 - `agent-core/runtime/delegate-runner.js` 负责 `DelegateRun` 的子任务执行，不走 host 普通工具通道
 

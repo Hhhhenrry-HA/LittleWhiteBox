@@ -1,6 +1,7 @@
 import { messageImages } from '../../shared/image-tools.js';
 import { createImageResultGallery } from './image-results.js';
-import { deliveredText } from '../../plugins/delivery/history.js';
+import { deliveredText, deliveryPreludeLengthAt } from '../../plugins/delivery/history.js';
+import { DELIVERY_COPY } from '../../plugins/delivery/copy.js';
 import { isTimelineCompaction } from '../state/compaction-history.js';
 import { compactionRow } from './compaction-row.js';
 import { buildMarkdownFragment } from '../../../agent-core/ui/message-markdown.js';
@@ -410,8 +411,20 @@ export function createChatUi(deps) {
     function collectMessageUnits(startIndex, endIndex) {
         const units = [];
         for (let start = startIndex; start < endIndex;) {
+            const preludeLength = deliveryPreludeLengthAt(state.messages, start, endIndex);
+            if (preludeLength) {
+                units.push({ key: state.messages[start], signature: 'delivery-prelude', build() {
+                    const row = document.createElement('div');
+                    row.className = 'xb-assistant-delivery-prelude';
+                    row.textContent = DELIVERY_COPY.title;
+                    return row;
+                } });
+                start += preludeLength;
+                continue;
+            }
             let end = start + 1;
-            while (end < endIndex && state.messages[end].role !== 'user') end++;
+            while (end < endIndex && state.messages[end].role !== 'user'
+                && !deliveryPreludeLengthAt(state.messages, end, endIndex)) end++;
             let firstTool = -1, lastTool = -1;
             for (let index = start; index < end; index++) {
                 if (isAssistantToolCallMessageForWindow(state.messages[index])) {

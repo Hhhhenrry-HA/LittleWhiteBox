@@ -1,5 +1,7 @@
 import { normalizeWebSettings } from './web/settings.js';
 import { PROVIDER_OPTIONS } from './provider-resolution.js';
+import { AGENT_API_ROLES, agentApiRole } from './api-roles.js';
+import { applyPresetLibraryEdit, PRESET_LIBRARY_COPY } from './preset-library.js';
 import { migrateAssistantPermission, upgradeAgentSettings } from './settings-migration.js';
 import {
     AGENT_SETTINGS_CONFIG_VERSION,
@@ -50,6 +52,9 @@ export function mergeSharedAgentSettings(current = {}, patch = {}, options = {})
         Number.isFinite(requestedUpdatedAt) ? requestedUpdatedAt : 0,
         Number(normalizedCurrent.updatedAt || 0) + 1,
     );
+    if (patch.presetLibraryEdit) {
+        return normalizeAgentSettings({ ...applyPresetLibraryEdit(normalizedCurrent, patch.presetLibraryEdit), updatedAt }, normalizeOptions);
+    }
     if (patch.presetSelection) {
         const { presetName, field, value } = patch.presetSelection;
         if (presetName !== normalizedCurrent.currentPresetName) throw new Error('当前预设已改变，请重新选择。');
@@ -59,30 +64,36 @@ export function mergeSharedAgentSettings(current = {}, patch = {}, options = {})
         if (!valid) throw new Error('该选项已不在当前预设中，请重新选择。');
         return { ...normalizedCurrent, presets: { ...normalizedCurrent.presets, [presetName]: { ...preset, [field]: value } }, updatedAt };
     }
-    const presets = patch.presets && typeof patch.presets === 'object' ? patch.presets : normalizedCurrent.presets;
-    return normalizeAgentSettings({
+    if (patch.presetWrite && Object.hasOwn(normalizedCurrent.presets, patch.presetWrite.name) === (patch.presetWrite.create === true)) {
+        throw new Error(PRESET_LIBRARY_COPY.changed);
+    }
+    if (patch.presetWrite?.previous) {
+        const { name, previous, preset } = patch.presetWrite;
+        const latest = JSON.stringify(normalizedCurrent.presets[name]);
+        if (latest !== JSON.stringify(previous) && latest !== JSON.stringify(preset)) throw new Error(PRESET_LIBRARY_COPY.changed);
+    }
+    const presets = patch.presetWrite
+        ? { ...normalizedCurrent.presets, [patch.presetWrite.name]: patch.presetWrite.preset }
+        : patch.presets && typeof patch.presets === 'object' ? patch.presets : normalizedCurrent.presets;
+    const next = normalizeAgentSettings({
         ...normalizedCurrent,
-        logisticsConfig: patch.logisticsConfig ?? normalizedCurrent.logisticsConfig,
+        logisticsPresetName: patch.logisticsPresetName ?? normalizedCurrent.logisticsPresetName,
         compactionApi: patch.compactionApi ?? normalizedCurrent.compactionApi,
+        executionApis: patch.executionApi
+            ? { ...normalizedCurrent.executionApis, [patch.executionApi.scope]: agentApiRole(patch.executionApi.role) }
+            : normalizedCurrent.executionApis,
         workspaceFileName: patch.workspaceFileName ?? normalizedCurrent.workspaceFileName,
         ...normalizeWebSettings(patch, normalizedCurrent),
         currentPresetName: normalizePresetName(patch.currentPresetName || normalizedCurrent.currentPresetName),
-        delegatePresetName: normalizePresetName(
-            patch.delegatePresetName
-            || normalizedCurrent.delegatePresetName
-            || patch.currentPresetName
-            || normalizedCurrent.currentPresetName,
-        ),
-        delegateConfig: patch.delegateConfig && typeof patch.delegateConfig === 'object'
-            ? patch.delegateConfig
-            : normalizedCurrent.delegateConfig,
-        delegateConfigured: typeof patch.delegateConfigured === 'boolean'
-            ? patch.delegateConfigured
-            : normalizedCurrent.delegateConfigured,
+        delegatePresetName: patch.delegatePresetName ?? normalizedCurrent.delegatePresetName,
         presets,
         updatedAt,
         configVersion: AGENT_SETTINGS_CONFIG_VERSION,
     }, normalizeOptions);
+    for (const { presetKey } of AGENT_API_ROLES) {
+        if (next[presetKey] && !Object.hasOwn(next.presets, next[presetKey])) throw new Error('所选预设已不存在，请重新选择。');
+    }
+    return next;
 }
 
 export async function loadSharedAgentSettings(options = {}) {

@@ -1,4 +1,5 @@
 import { normalizeAgentConfig } from '../../agent-core/config.js';
+import { DRAW_AGENT_SCOPE } from './agent-execution.js';
 import { getProviderLabel } from '../../agent-core/provider-resolution.js';
 import {
     loadSharedAgentSettings,
@@ -59,7 +60,7 @@ export function buildDrawAgentSettingsSurfaceMarkup(state = {}) {
             inlineToastText: state.inlineToastText,
             showInlineToast: true,
             showAssistantPermissions: false,
-            showDelegateSettings: false,
+            executionScope: DRAW_AGENT_SCOPE,
             activePage: 'main',
             isBusy: state.configSave?.status === 'saving',
             canDeletePreset: Object.keys(state.config?.presets || {}).length > 1,

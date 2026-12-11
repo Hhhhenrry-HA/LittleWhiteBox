@@ -1,4 +1,4 @@
-import { AGENT_SETTINGS_CONFIG_VERSION, DEFAULT_PERMISSION_MODE, normalizePermissionMode, normalizePresetName } from './config.js';
+import { AGENT_SETTINGS_CONFIG_VERSION, DEFAULT_PERMISSION_MODE, normalizeAgentPreset, normalizePermissionMode, normalizePresetName } from './config.js';
 import { DEFAULT_MODEL_LIST_AUTH } from './model-list-auth.js';
 
 export const ASSISTANT_PERMISSION_KEY = 'permissionMode';
@@ -52,18 +52,48 @@ function upgradeSettingsV1(value) {
 // Remove with v1/v2 import support. No credentials or generation fields change.
 export function upgradeAgentSettings(value = {}) {
     if (value.configVersion === AGENT_SETTINGS_CONFIG_VERSION) return value;
-    const previous = [2, 3, 4].includes(value.configVersion) ? value : upgradeSettingsV1(value);
+    const previous = [2, 3, 4, 5].includes(value.configVersion) ? value : upgradeSettingsV1(value);
     const resetDiscovery = preset => ({ ...preset, modelListAuth: DEFAULT_MODEL_LIST_AUTH });
     const current = { ...previous };
     delete current.jsApiPermission;
     const upgradePreset = ({ permissionMode: _legacyPermission, ...preset }) =>
         previous.configVersion === 2 ? resetDiscovery(preset) : preset;
-    return {
+    return upgradeRoleBindingsV5({
         ...current,
-        configVersion: AGENT_SETTINGS_CONFIG_VERSION,
+        configVersion: 5,
         presets: Object.fromEntries(Object.entries(previous.presets || {}).filter(([, preset]) =>
             preset && typeof preset === 'object').map(([name, preset]) => [name, upgradePreset(preset)])),
         ...(previous.delegateConfig ? { delegateConfig: upgradePreset(previous.delegateConfig) } : {}),
+    });
+}
+
+// Frozen v5: named main presets, an independent delegateConfig and logisticsConfig.
+// Convert at the saved-settings boundary; remove with v1–v5 import support.
+function upgradeRoleBindingsV5(value) {
+    const { delegateConfig, delegateConfigured, logisticsConfig, ...current } = value;
+    const presets = { ...current.presets };
+    function preserve(preset, preferred) {
+        let name = preferred;
+        for (let index = 2; Object.keys(presets).some(key => normalizePresetName(key) === name); index++) name = `${preferred} ${index}`;
+        presets[name] = preset;
+        return name;
+    }
+    const main = current.currentPresetName || Object.keys(presets)[0];
+    const baseName = Object.hasOwn(presets, current.delegatePresetName) ? current.delegatePresetName : main;
+    const base = presets[baseName];
+    const independent = delegateConfig && Object.keys(delegateConfig).length ? { ...base, ...delegateConfig } : null;
+    const configured = delegateConfigured === true || delegateConfigured !== false && (
+        baseName !== main || independent && JSON.stringify(normalizeAgentPreset(independent)) !== JSON.stringify(normalizeAgentPreset(base))
+    );
+    const delegateName = independent && (configured || delegateConfigured === false)
+        ? preserve(independent, '分身') : baseName;
+    return { ...current, configVersion: 6, presets,
+        ...(delegateConfig && {
+            tavilyApiKey: current.tavilyApiKey || delegateConfig.tavilyApiKey,
+            tavilyBaseUrl: current.tavilyBaseUrl || delegateConfig.tavilyBaseUrl,
+        }),
+        delegatePresetName: configured ? delegateName || '' : '',
+        logisticsPresetName: logisticsConfig ? preserve(logisticsConfig, '后勤') : '',
     };
 }
 
@@ -71,7 +101,7 @@ export function upgradeAgentSettings(value = {}) {
 // a disabled gate must not turn into unconfirmed JS execution during upgrade.
 // Remove legacy extraction when these settings files are no longer supported.
 export function readLegacyAssistantPermissionMode(legacy = {}) {
-    if (legacy.configVersion === AGENT_SETTINGS_CONFIG_VERSION
+    if ([5, AGENT_SETTINGS_CONFIG_VERSION].includes(legacy.configVersion)
         || (legacy.configVersion !== 4 && legacy.jsApiPermission !== 'allow')) return normalizePermissionMode();
     const activeName = normalizePresetName(legacy.currentPresetName);
     const presets = Object.fromEntries(Object.entries(legacy.presets || {}).filter(([, preset]) =>

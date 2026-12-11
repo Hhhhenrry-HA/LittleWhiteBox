@@ -44,7 +44,7 @@ import { closeAssistantWorkspace } from './workspace/workspace-lifecycle.js';
 import { ACTIVITY_COPY } from './ui/activity-copy.js';
 import { bindComposerActions, confirmCardReload } from './ui/composer.js';
 import { bindModelPicker } from './ui/model-picker.js';
-import { resolveAgentPreset } from '../../agent-core/provider-resolution.js';
+import { resolveActiveProviderConfig, resolveAgentPreset } from '../../agent-core/provider-resolution.js';
 import { confirmInDialog } from './ui/confirm-dialog.js';
 import { COMPOSER_COPY } from './ui/composer-copy.js';
 import { PREVIEW_SURFACE, STOP_PAGE_CAPTURE } from '../../live-page-inspection/preview-api.js';
@@ -62,6 +62,7 @@ import { bindDeliveryPanel } from '../plugins/delivery/panel.js';
 import { deliverySettingsForRun, loadDeliverySettings, saveDeliverySettings } from '../plugins/delivery/settings.js';
 import { deliveredText } from '../plugins/delivery/history.js';
 import { bindApiPopover } from './ui/api-entry.js';
+import { isAgentApiRole } from '../../agent-core/api-roles.js';
 import { bindContextMeter, renderContextMeter } from './ui/context-meter.js';
 import { buildAppMarkup as buildAssistantAppMarkup } from './ui/app-shell.js';
 import { createChatUi } from './ui/chat-ui.js';
@@ -1065,7 +1066,7 @@ function describeError(error, fallback) {
 }
 
 let compactionChoice;
-const getCompactionApi = () => compactionChoice?.role ?? state.config?.compactionApi ?? 'main';
+const getCompactionApi = () => state.config?.compactionApi ?? 'main';
 
 function chooseCompactionApi(role) {
     compactionChoice = { role, requestId: createRequestId('compaction-api') };
@@ -1093,7 +1094,7 @@ const {
 } = settingsPanel;
 
 function getActiveProviderConfig(options = {}) {
-    if (options.role && options.role !== 'main') return settingsPanel.getActiveProviderConfig(options);
+    if (options.role && options.role !== 'main') return resolveActiveProviderConfig(settingsPanel.getSavedConfig(), options);
     const config = settingsPanel.getSavedConfig();
     return resolveAgentPreset(config.presets[config.currentPresetName], config, config.currentPresetName);
 }
@@ -1592,17 +1593,18 @@ function bindEvents(root) {
     });
 
     const bindPage = bindSettingsMenu(root);
-    openApiPopover = bindApiPopover(root, bindPage);
+    const openApi = bindApiPopover(root, bindPage);
+    openApiPopover = role => {
+        openApi();
+        if (!isAgentApiRole(role)) return;
+        const tab = root.querySelector(`#xb-assistant-config-tab-${role}`);
+        tab.click();
+        tab.focus();
+    };
     deliveryPanel = bindDeliveryPanel(root, { load: loadDeliverySettings, save: saveDeliverySettings,
         getProviderConfig: getActiveProviderConfig, bindPopover: bindPage, onSaved: scheduleContextStatsUpdateForRender });
     compactionPanel = bindCompactionPanel(root, { bindPage, getConfig: () => state.config, getChoice: getCompactionApi, choose: chooseCompactionApi,
-        getMainModel: () => getApiSummary().model,
-        openLogistics() {
-            openApiPopover();
-            const tab = root.querySelector('#xb-assistant-config-tab-logistics');
-            tab.click();
-            tab.focus();
-        } });
+        openApi: openApiPopover });
 
     root.querySelector('#xb-assistant-workspace-backdrop')?.addEventListener('click', () => {
         closeWorkspace();
@@ -2015,7 +2017,7 @@ window.addEventListener('message', (event) => {
     }
 
     if (data.type === 'xb-assistant:open-settings') {
-        openApiPopover?.();
+        openApiPopover?.(data.payload?.role);
         return;
     }
 
@@ -2024,7 +2026,10 @@ window.addEventListener('message', (event) => {
         if (data.payload.ok) {
             state.config.compactionApi = compactionChoice.role;
             compactionChoice = undefined;
+            compactionPanel?.refresh();
         } else {
+            compactionChoice = undefined;
+            compactionPanel?.refresh();
             showToast(ACTIVITY_COPY.compactionApiSaveFailed);
         }
         return;

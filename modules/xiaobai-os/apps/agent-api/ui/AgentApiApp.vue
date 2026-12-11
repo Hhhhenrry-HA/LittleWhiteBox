@@ -7,6 +7,7 @@ import '../../../../agent-core/ui/settings-surface.css';
 import type { XiaobaiOsAppProps } from '../../../shell/app-contract.js';
 import type { AgentApiClientState, AgentApiConnectionResult } from '../types.js';
 import './agent-api.css';
+import { OS_AGENT_SCOPE } from '../../../capabilities/agent/execution.js';
 import { observeBackgroundTask } from '../../../../../shared/common/async-errors.js';
 
 
@@ -131,7 +132,7 @@ function renderPanel(): void {
         configSave: panelState.configSave,
         inlineToastText: panelState.inlineToastText,
         showAssistantPermissions: false,
-        showDelegateSettings: false,
+        executionScope: OS_AGENT_SCOPE,
         showWebSettings: true,
         canDeletePreset: presetCount.value > 1,
     });
@@ -191,7 +192,6 @@ onBeforeUnmount(() => {
             <div class="agent-api-content">
                 <header class="agent-api-header">
                     <h1>API 设置</h1>
-                    <p>与小白助手等功能共用主预设</p>
                 </header>
 
                 <section v-if="clientState.status === 'loading'" class="agent-api-state" aria-live="polite">

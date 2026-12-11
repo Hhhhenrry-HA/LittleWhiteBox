@@ -1,10 +1,10 @@
 import {
     DEFAULT_PRESET_NAME,
-    LOGISTICS_API_LABEL,
     normalizeAgentConfig,
     normalizeMaxTokens,
     normalizePresetName,
 } from './config.js';
+import { agentApiRole, rolePreset, rolePresetName, AGENT_API_COPY, executionApi } from './api-roles.js';
 import { normalizeWebSettings } from './web/settings.js';
 import { normalizeModelListAuth, supportsModelListAuth } from './model-list-auth.js';
 import { VERTEX_PROVIDER, VERTEX_LABEL, vertexRuntimeFields } from './vertex-config.js';
@@ -73,10 +73,16 @@ export function resolveActiveProviderConfig(configValue = {}, options = {}) {
     const config = normalizeAgentConfig(configValue || {});
     const requested = normalizePresetName(options.presetName || config.currentPresetName || DEFAULT_PRESET_NAME);
     const mainName = Object.hasOwn(config.presets, requested) ? requested : config.currentPresetName;
-    const [name, preset] = options.role === 'logistics' ? [LOGISTICS_API_LABEL, config.logisticsConfig]
-        : options.role === 'delegate' ? [config.delegatePresetName, config.delegateConfig] : [mainName, config.presets[mainName]];
-    if (options.role === 'logistics' && !preset?.model.trim()) throw new Error(`请先在 API 配置中填写并保存${LOGISTICS_API_LABEL}的模型。`);
+    const role = agentApiRole(options.role);
+    const name = role === 'main' ? mainName : rolePresetName(config, role);
+    const preset = role === 'main' ? config.presets[name] : rolePreset(config, role);
+    // The default projection is also used by existing editors to show an empty main model.
+    if (!preset || (options.role !== undefined && !preset.model.trim())) throw new Error(AGENT_API_COPY.missing(role));
     return resolveAgentPreset(preset, config, name, options.timeoutMs);
+}
+
+export function resolveExecutionProviderConfig(config, scope, options = {}) {
+    return resolveActiveProviderConfig(config, { ...options, role: executionApi(config, scope) });
 }
 
 export function resolveAgentPreset(providerConfig, settings, name, timeoutMs = AGENT_REQUEST_TIMEOUT_MS) {
@@ -88,6 +94,7 @@ export function resolveAgentPreset(providerConfig, settings, name, timeoutMs = A
         baseUrl: String(providerConfig.baseUrl || ''),
         model: String(providerConfig.model || ''),
         apiKey: String(providerConfig.apiKey || ''),
+        imageInput: providerConfig.imageInput !== false,
         ...vertexRuntimeFields(provider, providerConfig),
         ...(supportsModelListAuth(provider) ? { modelListAuth: normalizeModelListAuth(providerConfig.modelListAuth, provider) } : {}),
         ...normalizeWebSettings(settings),

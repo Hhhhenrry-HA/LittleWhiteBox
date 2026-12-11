@@ -1,0 +1,368 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { setImmediate } from 'node:timers/promises';
+import { createTradingRuntime } from '../apps/crypto-trading/host/runtime.js';
+import { createTradingService } from '../apps/crypto-trading/application/service.js';
+import { CRYPTO_PARTITION } from '../apps/crypto-trading/partition.js';
+import { createStorageId } from '../kernel/identity.js';
+import { SYMBOLS } from '../domains/crypto-trading/instruments.js';
+import { available, project } from '../domains/crypto-trading/ledger.js';
+import { units } from '../domains/crypto-trading/money.js';
+import { userEconomyHarness } from './user-economy-harness.js';
+
+// Contracts and costs: crypto-trading-app-target-design.md, 验收契约.
+const u = value => units(String(value)).toString(), gate = () => Promise.withResolvers();
+async function fixture(t) {
+    let now = 1800000010000, serial = 0;
+    t.mock.method(Date, 'now', () => now);
+    const sockets = [], requests = [], prices = { BTCUSDT: '50000', ETHUSDT: '2000', SOLUSDT: '100', LTCUSDT: '80' };
+    const hooks = { history: async () => [], metadata: async () => {} };
+    const info = { symbols: SYMBOLS.map(symbol => ({ symbol, filters: [
+        { filterType: 'PRICE_FILTER', minPrice: '0.01', maxPrice: '10000000', tickSize: '0.01' },
+        { filterType: 'LOT_SIZE', minQty: '0.00001', maxQty: '9000', stepSize: '0.00001' },
+        { filterType: 'NOTIONAL', minNotional: '5' },
+    ] })) };
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+        if (String(url).includes('exchangeInfo')) { await hooks.metadata(); return Response.json(info); }
+        requests.push(new URL(url)); return Response.json(await hooks.history(new URL(url), init));
+    });
+    t.mock.property(globalThis, 'WebSocket', class { constructor(url) { this.url = url; sockets.push(this); } close() {} });
+    const h = await userEconomyHarness({ additionalPartitions: [CRYPTO_PARTITION] });
+    const service = createTradingService(h.store(CRYPTO_PARTITION), h.transactions, h.economy), runtime = createTradingRuntime(service);
+    t.after(async () => { await runtime.stopBackground(); service.dispose(); });
+    let posted;
+    const activation = { isCurrent: () => true, post(_type, payload) { posted = payload.state; } };
+    await runtime.activate(activation);
+    await setImmediate();
+    const call = (type, payload = {}) => runtime.handleMessage({ type: 'crypto-trading/' + type, payload });
+    await call('exchange', { actionId: 'seed:initial', coins: 100 });
+    const socket = part => sockets.findLast(s => s.url.includes(part));
+    function feed(s, stream, data) { s.onmessage({ data: JSON.stringify({ stream, data }) }); }
+    function depth(symbol = 'BTCUSDT', market = 'futures', price = prices[symbol]) {
+        feed(socket(market === 'spot' ? 'data-stream' : '/public/'), symbol.toLowerCase() + '@depth20@100ms',
+            { u: ++serial, lastUpdateId: serial, b: [[String(Number(price) - 1), '2']], a: [[price, '2']] });
+    }
+    const mark = (symbol = 'BTCUSDT', price = prices[symbol], next = now + 28800000) =>
+        feed(socket('/market/'), symbol.toLowerCase() + '@markPrice@1s', { e: 'markPriceUpdate', p: price, r: '0', E: now, T: next });
+    const barrier = () => call('cancel', { actionId: 'barrier:' + createStorageId(), orderId: 'absent' });
+    async function open(symbol = 'BTCUSDT', next) {
+        mark(symbol, prices[symbol], next); depth(symbol); await barrier();
+        return call('order', { actionId: 'open:' + createStorageId(), symbol, market: 'futures', type: 'market',
+            side: 'buy', intent: 'open', leverage: 5, price: u(prices[symbol]), quantity: u(symbol === 'BTCUSDT' ? '0.001' : '0.01') });
+    }
+    async function until(predicate) {
+        for (let i = 0; i < 100; i++) { await setImmediate(); const state = await barrier(); if (predicate(state)) { return state; } }
+        assert.fail('expected recovery state did not arrive');
+    }
+    return { h, runtime, service, hooks, requests, call, socket, feed, depth, mark, open, barrier, until, posted: () => posted,
+        now: () => now, advance: ms => { now += ms; }, state: () => project(service.data()) };
+}
+
+test('disconnect, refresh and a new runtime preserve partially filled orders and cannot spend a public trade twice', { timeout: 10000 }, async t => {
+    const f = await fixture(t); f.depth('BTCUSDT', 'spot');
+    await f.call('order', { actionId: 'limit:kept', symbol: 'BTCUSDT', market: 'spot', type: 'limit',
+        side: 'buy', intent: 'open', leverage: 1, price: u(40000), quantity: u('0.001') });
+    const trade = (player, id) => player.feed(player.socket('data-stream'), 'btcusdt@aggTrade',
+        { e: 'aggTrade', a: id, p: '40000', q: '0.0005', T: player.now(), m: true });
+    trade(f, 101); await f.barrier();
+    const firstBalance = f.state().spotUsdt;
+    assert.equal(f.state().orders[0].remaining, units('0.0005'));
+    f.socket('data-stream').onclose(); await f.barrier();
+    assert.equal(available(f.state()).usdt, units('60'));
+    await f.call('refresh');
+    assert.equal(f.state().orders[0].id, 'limit:kept');
+    await f.runtime.stopBackground();
+    const h = await userEconomyHarness({ files: f.h.state.files, additionalPartitions: [CRYPTO_PARTITION] });
+    const service = createTradingService(h.store(CRYPTO_PARTITION), h.transactions, h.economy), runtime = createTradingRuntime(service);
+    t.after(async () => { await runtime.stopBackground(); service.dispose(); });
+    f.advance(1000);
+    await runtime.activate({ isCurrent: () => true, post() {} });
+    const restarted = { ...f, service, state: () => project(service.data()),
+        barrier: () => runtime.handleMessage({ type: 'crypto-trading/cancel', payload: { actionId: 'barrier:' + createStorageId(), orderId: 'absent' } }) };
+    assert.equal(restarted.state().orders[0].remaining, units('0.0005'));
+    restarted.depth('BTCUSDT', 'spot');
+    trade(restarted, 101); await restarted.barrier();
+    assert.equal(restarted.state().spotUsdt, firstBalance);
+    restarted.advance(1); trade(restarted, 102); await restarted.barrier();
+    assert.equal(restarted.state().orders.length, 0);
+    assert.equal(restarted.state().assets.BTCUSDT, units('0.000999'));
+    assert.equal(restarted.service.data().events.filter(e => e.kind === 'cancel').length, 0);
+});
+
+test('BTC history in flight never holds cancellation, spot, another contract or free-fund transfers; buffered liquidation survives rebound', { timeout: 10000 }, async t => {
+    const f = await fixture(t); await f.call('transfer', { actionId: 'margin:seed', quantity: u(60) }); await f.open();
+    f.depth('BTCUSDT', 'spot');
+    await f.call('order', { actionId: 'limit:cancel', symbol: 'BTCUSDT', market: 'spot', type: 'limit',
+        side: 'buy', intent: 'open', leverage: 1, price: u(30000), quantity: u('0.001') });
+    const entered = gate(), release = gate();
+    f.hooks.history = async () => { entered.resolve(); await release.promise; return []; };
+    t.after(() => release.resolve());
+    f.advance(6000); f.mark(); await entered.promise;
+    try {
+        await f.call('cancel', { actionId: 'cancel:waiting', orderId: 'limit:cancel' });
+        await f.call('transfer', { actionId: 'withdraw:free', quantity: u(-10) });
+        await f.open('ETHUSDT');
+        f.depth('BTCUSDT', 'spot');
+        await f.call('order', { actionId: 'spot:during', symbol: 'BTCUSDT', market: 'spot', type: 'market',
+            side: 'buy', intent: 'open', leverage: 1, price: u(50000), quantity: u('0.0001') });
+        f.advance(1000); f.mark('BTCUSDT', '100'); await f.barrier();
+        f.advance(1000); f.mark(); await f.barrier();
+        assert.ok(f.state().positions.ETHUSDT);
+        assert.equal(f.state().orders.length, 0);
+        assert.ok(f.state().assets.BTCUSDT > 0n);
+        assert.equal((await f.barrier()).recovery.BTCUSDT.recovering, true);
+    } finally { release.resolve(); }
+    await f.until(state => !state.recovery.BTCUSDT.recovering);
+    assert.equal(f.state().positions.BTCUSDT, undefined);
+    assert.ok(f.state().positions.ETHUSDT);
+    const receipt = f.state().receipts.find(e => e.kind === 'liquidate');
+    assert.deepEqual([receipt.at, receipt.price, receipt.fee, receipt.offline], [f.now() - 1000, u(100), u(0), true]);
+    assert.equal(f.service.data().events.filter(e => e.kind === 'liquidate').length, 1);
+});
+
+test('unpublished funding automatically retries with a later time boundary and debits exactly once against the current wallet', async t => {
+    const f = await fixture(t); await f.call('transfer', { actionId: 'margin:seed', quantity: u(60) });
+    const due = f.now() + 6000; await f.open('BTCUSDT', due);
+    let published = false;
+    f.hooks.history = async url => url.pathname.endsWith('fundingRate') && published
+        ? [{ fundingTime: due + 1, fundingRate: '0.001', markPrice: '50000' }] : [];
+    f.advance(6000); f.mark('BTCUSDT', '50000', due + 28800000);
+    await f.until(state => state.recovery.BTCUSDT.failed);
+    await f.call('transfer', { actionId: 'during:failure', quantity: u(-5) });
+    published = true; f.advance(6000); f.mark();
+    await f.until(state => !state.recovery.BTCUSDT.failed && !state.recovery.BTCUSDT.recovering);
+    f.advance(1000); f.mark(); await f.barrier();
+    assert.equal(f.service.data().events.filter(e => e.kind === 'funding').length, 1);
+    assert.equal(f.state().futuresUsdt, units('44.925'));
+    assert.ok(f.requests.at(-1).searchParams.get('endTime') > String(due));
+});
+
+test('a transient history failure retains already observed liquidation evidence across its automatic retry', async t => {
+    const f = await fixture(t); await f.call('transfer', { actionId: 'margin:seed', quantity: u(60) }); await f.open();
+    let fail = true; f.hooks.history = async () => { if (fail) { throw new Error('temporary network error'); } return []; };
+    f.advance(6000); f.mark('BTCUSDT', '100');
+    await f.until(state => state.recovery.BTCUSDT.failed);
+    f.advance(1000); f.mark(); await f.barrier();
+    fail = false; f.advance(5000); f.mark();
+    await f.until(state => !state.recovery.BTCUSDT.failed && !state.recovery.BTCUSDT.recovering);
+    assert.equal(f.state().positions.BTCUSDT, undefined);
+    assert.equal(f.service.data().events.filter(e => e.kind === 'liquidate').length, 1);
+});
+
+test('stopping during history fetch invalidates a late response and retains the original position for restart', async t => {
+    const f = await fixture(t); await f.call('transfer', { actionId: 'margin:seed', quantity: u(60) }); await f.open();
+    const entered = gate(), release = gate();
+    f.hooks.history = async () => { entered.resolve(); await release.promise; return []; };
+    f.advance(6000); f.mark('BTCUSDT', '100'); await entered.promise;
+    const before = structuredClone(f.service.data()), stopping = f.runtime.stopBackground();
+    release.resolve(); await stopping;
+    assert.deepEqual(f.service.data(), before);
+    assert.ok(f.state().positions.BTCUSDT);
+});
+
+test('explicit current-price recovery invalidates an in-flight historical result for that position', async t => {
+    const f = await fixture(t); await f.call('transfer', { actionId: 'margin:seed', quantity: u(60) }); await f.open();
+    f.advance(130000); f.mark();
+    await f.until(state => state.recovery.BTCUSDT.missingHistory);
+    const entered = gate(), release = gate(), returned = gate();
+    f.hooks.history = async url => {
+        if (url.pathname.endsWith('fundingRate')) { entered.resolve(); await release.promise; return []; }
+        const rows = [], end = Number(url.searchParams.get('endTime'));
+        for (let at = Number(url.searchParams.get('startTime')); at + 60000 <= end; at += 60000) {
+            rows.push([at, '50000', '50000', '100', '50000', '0', at + 59999]);
+        }
+        returned.resolve(); return rows;
+    };
+    f.advance(6000); f.mark(); await entered.promise;
+    await f.call('resume', { actionId: 'resume:explicit', symbol: 'BTCUSDT' });
+    const resumed = structuredClone(f.service.data());
+    release.resolve(); await returned.promise;
+    for (let i = 0; i < 5; i++) { await setImmediate(); await f.barrier(); }
+    assert.deepEqual(f.service.data(), resumed);
+    assert.ok(f.state().positions.BTCUSDT);
+});
+
+test('fast history, delayed history and a failed write settle the same trigger price, fee and saved balance', async t => {
+    const f = await fixture(t);
+    await f.call('transfer', { actionId: 'margin:seed', quantity: u(60) });
+    const results = [];
+    for (const scenario of ['fast', 'delayed', 'rejected', 'unknown', 'accepted-without-reply']) {
+        await f.open();
+        const entered = gate(), release = gate();
+        f.hooks.history = async url => {
+            if (url.pathname.endsWith('fundingRate')) { entered.resolve(); await release.promise; return []; }
+            const rows = [];
+            for (let at = +url.searchParams.get('startTime'); at + 60000 <= +url.searchParams.get('endTime'); at += 60000) {
+                rows.push([at, '50000', '50000', '50000', '50000', '0', at + 59999]);
+            }
+            return rows;
+        };
+        f.advance(6000); f.mark(); await entered.promise;
+        if (scenario === 'fast') { release.resolve(); await f.until(s => !s.recovery.BTCUSDT.recovering); }
+        const openingBalance = f.state().futuresUsdt;
+        f.advance(1000); const trigger = f.now();
+        f.depth('BTCUSDT', 'futures', '40100'); f.mark('BTCUSDT', '40100'); await f.barrier();
+        f.advance(1000); f.depth(); f.mark(); await f.barrier();
+        if (scenario === 'rejected' || scenario === 'unknown' || scenario === 'accepted-without-reply') { f.h.state.mode = scenario; }
+        release.resolve();
+        if (scenario === 'rejected' || scenario === 'unknown') {
+            for (let i = 0; i < 10 && !f.posted()?.recovery.BTCUSDT.failed; i++) { await new Promise(resolve => setTimeout(resolve, 50)); }
+            assert.ok(f.posted()?.recovery.BTCUSDT.failed && f.posted().positions.BTCUSDT);
+            f.h.state.mode = 'confirmed'; f.advance(6000); f.mark();
+        }
+        await f.until(s => !s.positions.BTCUSDT && !s.recovery.BTCUSDT.recovering).catch(error => {
+            throw new Error(scenario + ': ' + JSON.stringify(f.posted()?.recovery.BTCUSDT), { cause: error });
+        });
+        f.h.state.mode = 'confirmed';
+        const saved = project(f.h.document().partitions[CRYPTO_PARTITION.key]);
+        const receipt = saved.receipts.find(r => r.kind === 'liquidate' && r.at === trigger);
+        assert.ok(receipt);
+        results.push([receipt.price, receipt.fee, receipt.offline, (saved.futuresUsdt - openingBalance).toString()]);
+        assert.equal(saved.positions.BTCUSDT, undefined);
+        f.advance(1000);
+    }
+    assert.deepEqual(results, Array(5).fill([u(40099), u('0.099'), false, u(0)]));
+});
+
+test('continuing after missing candles settles a known trigger and the published funding before it', async t => {
+    const f = await fixture(t); await f.call('transfer', { actionId: 'margin:seed', quantity: u(60) });
+    const due = f.now() + 60000; await f.open('BTCUSDT', due);
+    f.hooks.history = async url => url.pathname.endsWith('fundingRate') ? [{ fundingTime: due, fundingRate: '0.001', markPrice: '50000' }] : [];
+    f.advance(130000); const at = f.now(); f.mark('BTCUSDT', '39000', due + 28800000);
+    await f.until(s => s.recovery.BTCUSDT.missingHistory);
+    f.advance(1000); f.depth(); f.mark('BTCUSDT', '50000', due + 28800000); await f.barrier();
+    await f.call('resume', { actionId: 'resume:known', symbol: 'BTCUSDT' });
+    const saved = project(f.h.document().partitions[CRYPTO_PARTITION.key]);
+    assert.equal(saved.positions.BTCUSDT, undefined);
+    assert.deepEqual(saved.receipts.filter(r => r.kind === 'liquidate' || r.kind === 'funding').map(r => [r.kind, r.at, r.change ?? r.price]),
+        [['funding', due, u('-0.05')], ['liquidate', at, u(39000)]]);
+    assert.ok(f.service.data().events.some(e => e.kind === 'check' && e.gap));
+});
+
+test('a missing middle or final funding period holds the checkpoint until all three are settled exactly once', async t => {
+    const f = await fixture(t); await f.call('transfer', { actionId: 'margin:seed', quantity: u(60) });
+    const interval = 28800000, first = f.now() + 6000, second = first + interval, third = second + interval; await f.open('BTCUSDT', first);
+    let periods = [first];
+    f.hooks.history = async url => {
+        if (url.pathname.endsWith('fundingRate')) {
+            return periods.map(at => ({ fundingTime: at + 1, fundingRate: '0.001', markPrice: '50000' }));
+        }
+        if (url.pathname.endsWith('fundingInfo')) { return [{ symbol: 'BTCUSDT', fundingIntervalHours: 8 }]; }
+        const candles = [];
+        for (let at = +url.searchParams.get('startTime'); at + 60000 <= +url.searchParams.get('endTime'); at += 60000) {
+            candles.push([at, '50000', '50000', '50000', '50000', '0', at + 59999]);
+        }
+        return candles;
+    };
+    f.advance(second + 1000 - f.now()); f.mark('BTCUSDT', '50000', second + interval);
+    await f.until(s => s.recovery.BTCUSDT.failed);
+    assert.ok(f.state().checks.BTCUSDT.at < second);
+    periods = [first, third]; f.advance(third + 1000 - f.now()); f.mark('BTCUSDT', '50000', third + interval);
+    await f.barrier();
+    await f.until(state => state.recovery.BTCUSDT.failed && !state.recovery.BTCUSDT.recovering);
+    assert.ok(f.state().checks.BTCUSDT.at < second);
+    periods = [first, second, third]; f.advance(6000); f.mark('BTCUSDT', '50000', third + interval);
+    await f.until(s => !s.recovery.BTCUSDT.failed && !s.recovery.BTCUSDT.recovering);
+    assert.deepEqual(f.state().receipts.filter(e => e.kind === 'funding').map(e => [e.at, e.change]), periods.map(at => [at + 1, u('-0.05')]));
+    assert.equal(f.state().futuresUsdt, units('49.825'));
+});
+
+for (const sequence of ['history-first', 'deposit-first']) {
+    test('late deposits cannot rescue a previously liquidated position: ' + sequence, async t => {
+        const f = await fixture(t); await f.call('transfer', { actionId: 'margin:seed', quantity: u(40) });
+        const due = f.now() + 60000; await f.open('BTCUSDT', due);
+        await f.call('transfer', { actionId: 'withdraw:all', quantity: (-f.state().futuresUsdt).toString() });
+        const entered = gate(), release = gate();
+        f.hooks.history = async url => {
+            if (url.pathname.endsWith('fundingRate')) {
+                entered.resolve(); await release.promise; return [{ fundingTime: due, fundingRate: '0.001', markPrice: '50000' }];
+            }
+            const rows = [];
+            for (let at = +url.searchParams.get('startTime'); at + 60000 <= +url.searchParams.get('endTime'); at += 60000) {
+                rows.push([at, '50000', '50000', at > due ? '40170' : '50000', '50000', '0', at + 59999]);
+            }
+            return rows;
+        };
+        f.advance(240000); f.mark('BTCUSDT', '50000', due + 28800000); await entered.promise;
+        const deposit = () => f.call('transfer', { actionId: 'deposit:later', quantity: u(10) });
+        try { if (sequence === 'deposit-first') { await deposit(); } } finally { release.resolve(); }
+        await f.until(s => !s.recovery.BTCUSDT.recovering && !s.recovery.BTCUSDT.failed);
+        if (sequence === 'history-first') { await deposit(); }
+        const saved = project(f.h.document().partitions[CRYPTO_PARTITION.key]);
+        assert.equal(saved.positions.BTCUSDT, undefined); assert.equal(saved.futuresUsdt, units('10'));
+        assert.equal(saved.receipts.filter(e => e.kind === 'liquidate').length, 1);
+        assert.equal(f.service.data().events.find(e => e.kind === 'funding').freeDebit, '0');
+    });
+}
+
+for (const mode of ['rejected', 'unknown', 'accepted-without-reply']) {
+    test('a matched order retries its original fill without another public trade: ' + mode, async t => {
+        const f = await fixture(t);
+        f.depth('BTCUSDT', 'spot');
+        await f.call('order', { actionId: 'limit:original', symbol: 'BTCUSDT', market: 'spot', type: 'limit',
+            side: 'buy', intent: 'open', leverage: 1, price: u(40000), quantity: u('0.001') });
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        const ws = f.socket('data-stream'); f.h.state.mode = mode;
+        const print = () => f.feed(ws, 'btcusdt@aggTrade', { e: 'aggTrade', a: 501, p: '40000', q: '0.0005', T: f.now(), m: true });
+        print(); await setImmediate(); print(); await setImmediate();
+        f.h.state.mode = 'confirmed'; f.advance(6000); t.mock.timers.tick(6000); await setImmediate(); await f.barrier();
+        const saved = project(f.h.document().partitions[CRYPTO_PARTITION.key]);
+        assert.equal(saved.orders[0].remaining, units('0.0005')); assert.equal(saved.spotUsdt, units('80'));
+        assert.equal(saved.receipts.filter(e => e.kind === 'fill').length, 1); assert.equal(f.socket('data-stream'), ws);
+    });
+}
+
+test('a pending maker open settles its captured risk mark before a later rebound or cancellation', async t => {
+    const f = await fixture(t); await f.call('transfer', { actionId: 'margin:seed', quantity: u(60) });
+    f.depth(); f.mark(); await f.barrier();
+    await f.call('order', { actionId: 'maker:open', symbol: 'BTCUSDT', market: 'futures', type: 'limit',
+        side: 'buy', intent: 'open', leverage: 5, price: u(49000), quantity: u('0.001') });
+    f.h.state.mode = 'rejected'; f.advance(1);
+    f.feed(f.socket('/market/'), 'btcusdt@aggTrade', { e: 'aggTrade', a: 501, p: '49000', q: '0.001', T: f.now(), m: true });
+    await setImmediate(); f.advance(1000); f.depth('BTCUSDT', 'futures', '39000'); f.mark('BTCUSDT', '39000');
+    f.advance(1000); f.depth(); f.mark(); await setImmediate();
+    f.h.state.mode = 'confirmed';
+    await f.call('cancel', { actionId: 'cancel:after', orderId: 'maker:open' });
+    const saved = project(f.h.document().partitions[CRYPTO_PARTITION.key]);
+    assert.equal(saved.positions.BTCUSDT, undefined); assert.equal(saved.orders.length, 0);
+    assert.deepEqual(saved.receipts.filter(r => r.symbol).map(r => [r.kind, r.price]), [['fill', u(49000)], ['liquidate', u(38999)]]);
+});
+
+test('a single stale depth stream resets only its own queue and rejects trades from before its fresh snapshot', async t => {
+    const f = await fixture(t); f.depth('BTCUSDT', 'spot');
+    await f.call('order', { actionId: 'limit:stale-book', symbol: 'BTCUSDT', market: 'spot', type: 'limit',
+        side: 'buy', intent: 'open', leverage: 1, price: u(40000), quantity: u('0.001') });
+    f.advance(6000); f.depth('ETHUSDT', 'spot'); const staleAt = f.now();
+    f.advance(300); f.depth('BTCUSDT', 'spot');
+    const trade = (id, at) => f.feed(f.socket('data-stream'), 'btcusdt@aggTrade',
+        { e: 'aggTrade', a: id, p: '40000', q: '0.001', T: at, m: true });
+    trade(1, staleAt); await f.barrier(); assert.equal(f.state().orders[0].remaining, units('0.001'));
+    f.advance(1); trade(2, f.now()); await f.barrier(); assert.equal(f.state().orders.length, 0);
+});
+
+test('the first specification failure retries in the background and an order works without reconnecting', async t => {
+    const f = await fixture(t);
+    await f.runtime.stopBackground();
+    // A cold market instance must have no cached trading specifications.
+    let failed = 0;
+    f.hooks.metadata = async () => { failed++; throw new Error('offline'); };
+    const runtime = createTradingRuntime(f.service);
+    t.after(() => runtime.stopBackground());
+    await runtime.activate({ isCurrent: () => true, post() {} });
+    await setImmediate();
+    const socket = f.socket('data-stream');
+    const call = (type, payload) => runtime.handleMessage({ type: 'crypto-trading/' + type, payload });
+    const barrier = () => call('cancel', { actionId: 'barrier:' + createStorageId(), orderId: 'absent' });
+    assert.equal(failed, 2);
+    assert.equal((await barrier()).specifications.spot.BTCUSDT, undefined);
+    f.hooks.metadata = async () => {};
+    f.advance(6000); f.depth('BTCUSDT', 'spot');
+    const deadline = performance.now() + 2500;
+    while (!(await barrier()).specifications.spot.BTCUSDT && performance.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    await call('order', { actionId: 'limit:after-metadata', symbol: 'BTCUSDT', market: 'spot', type: 'limit',
+        side: 'buy', intent: 'open', leverage: 1, price: u(40000), quantity: u('0.001') });
+    assert.equal(f.socket('data-stream'), socket);
+    assert.equal(f.state().orders.length, 1);
+});
