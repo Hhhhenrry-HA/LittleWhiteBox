@@ -24,7 +24,6 @@ import { INVALID_LOOKUP_SCOPE, describeInvalidLookupScope } from '../shared/look
 import { hostToolErrorFacts } from '../shared/host-tool-error.js';
 import { normalizeMemoryFiles } from './memory/memory-files.js';
 import {
-    DEFAULT_PRESET_NAME,
     normalizeAssistantConfig,
 } from '../../agent-core/config.js';
 import { describeModelRequestFailure } from './runtime/model-request-error.js';
@@ -44,7 +43,7 @@ import { closeAssistantWorkspace } from './workspace/workspace-lifecycle.js';
 import { ACTIVITY_COPY } from './ui/activity-copy.js';
 import { bindComposerActions, confirmCardReload } from './ui/composer.js';
 import { bindModelPicker } from './ui/model-picker.js';
-import { resolveActiveProviderConfig, resolveAgentPreset } from '../../agent-core/provider-resolution.js';
+import { resolveActiveProviderConfig } from '../../agent-core/provider-resolution.js';
 import { confirmInDialog } from './ui/confirm-dialog.js';
 import { COMPOSER_COPY } from './ui/composer-copy.js';
 import { PREVIEW_SURFACE, STOP_PAGE_CAPTURE } from '../../live-page-inspection/preview-api.js';
@@ -1083,8 +1082,8 @@ const settingsPanel = createSettingsPanel({
         beginConfigSave(requestId);
         post('xb-assistant:save-config', { ...payload, requestId });
     },
-    getRuntimeSummaryText: ({ draft, providerLabel }) => state.runtime
-        ? `预设「${draft.currentPresetName || DEFAULT_PRESET_NAME}」 · ${providerLabel} · 已索引 ${state.runtime.indexedFileCount || 0} 个前端源码文件`
+    getRuntimeSummaryText: ({ roleLabel, providerLabel }) => state.runtime
+        ? `${roleLabel} · ${providerLabel} · 已索引 ${state.runtime.indexedFileCount || 0} 个前端源码文件`
         : providerLabel,
 });
 
@@ -1094,9 +1093,7 @@ const {
 } = settingsPanel;
 
 function getActiveProviderConfig(options = {}) {
-    if (options.role && options.role !== 'main') return resolveActiveProviderConfig(settingsPanel.getSavedConfig(), options);
-    const config = settingsPanel.getSavedConfig();
-    return resolveAgentPreset(config.presets[config.currentPresetName], config, config.currentPresetName);
+    return resolveActiveProviderConfig(settingsPanel.getSavedConfig(), options);
 }
 
 function isRuntimeImageEnabled(options = {}) {
@@ -1107,7 +1104,7 @@ function isRuntimeImageEnabled(options = {}) {
 function getApiSummary() {
     const config = settingsPanel.getSavedConfig();
     const presetName = config.currentPresetName;
-    const { model, provider, savedModels } = config.presets[presetName];
+    const { model, provider, savedModels } = config.mainConfig;
     return { presetName, model, provider, models: savedModels };
 }
 
@@ -1460,7 +1457,6 @@ function render() {
         configSave: state.configSave,
         inlineToastText: state.toast,
         isBusy: state.isBusy,
-        canDeletePreset: (state.config?.presetNames || []).length > 1,
         configLoadError: state.configLoadError,
     });
 }

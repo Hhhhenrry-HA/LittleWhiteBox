@@ -74,8 +74,9 @@ export function resolveActiveProviderConfig(configValue = {}, options = {}) {
     const requested = normalizePresetName(options.presetName || config.currentPresetName || DEFAULT_PRESET_NAME);
     const mainName = Object.hasOwn(config.presets, requested) ? requested : config.currentPresetName;
     const role = agentApiRole(options.role);
-    const name = role === 'main' ? mainName : rolePresetName(config, role);
-    const preset = role === 'main' ? config.presets[name] : rolePreset(config, role);
+    const explicitPreset = role === 'main' && Boolean(options.presetName);
+    const name = explicitPreset ? mainName : rolePresetName(config, role);
+    const preset = explicitPreset ? config.presets[name] : rolePreset(config, role);
     // The default projection is also used by existing editors to show an empty main model.
     if (!preset || (options.role !== undefined && !preset.model.trim())) throw new Error(AGENT_API_COPY.missing(role));
     return resolveAgentPreset(preset, config, name, options.timeoutMs);

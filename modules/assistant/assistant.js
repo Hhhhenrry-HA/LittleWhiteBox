@@ -57,8 +57,6 @@ import {
 } from "./shared/lookup-scope.js";
 import {
     AGENT_SETTINGS_CONFIG_VERSION,
-    DEFAULT_PRESET_NAME,
-    buildDefaultPreset,
     normalizeAssistantSettings,
 } from "../agent-core/config.js";
 import {
@@ -274,14 +272,18 @@ function getAssistantSettings() {
 
 function buildRuntimeConfig() {
     const settings = getAssistantSettings();
-    const currentPreset = settings.presets?.[settings.currentPresetName] || buildDefaultPreset();
+    const currentPreset = settings.mainConfig;
     return {
         ...currentPreset,
         configVersion: CONFIG_VERSION,
         updatedAt: Number(settings.updatedAt) || 0,
         provider: currentPreset.provider || 'openai-compatible',
         workspaceFileName: settings.workspaceFileName || DEFAULT_WORKSPACE_FILE,
-        currentPresetName: settings.currentPresetName || DEFAULT_PRESET_NAME,
+        currentPresetName: settings.currentPresetName,
+        mainConfig: currentPreset,
+        delegateConfig: settings.delegateConfig,
+        delegateConfigured: settings.delegateConfigured,
+        logisticsConfig: settings.logisticsConfig,
         compactionApi: settings.compactionApi,
         executionApis: settings.executionApis,
         logisticsPresetName: settings.logisticsPresetName,

@@ -8,22 +8,25 @@ import { createTransferClient } from './client.js';
 
 export function createPayments(service: TradingService, changed: () => void, request = createTransferClient()) {
     let busy = false, error = '', queue: Promise<unknown> = Promise.resolve(), active: AbortController | null = null;
-    let registeredAccount = '';
     function view(state = project(service.data())) {
-        const key = service.data().transferKey;
-        const account = key ? accountId(key) : '';
-        return { account, registered: !!account && registeredAccount === account, busy, error, items: state.payments.slice().reverse() };
+        const { transferKey, transferRegistered } = service.data();
+        return { account: transferKey ? accountId(transferKey) : '', registered: !!transferRegistered, busy, error, items: state.payments.slice().reverse() };
     }
     function check(guard: () => boolean) { if (!guard()) { throw new Error('trade_activation'); } }
-    async function identity(guard: () => boolean, signal: AbortSignal) {
+    async function register(key: string, guard: () => boolean, signal: AbortSignal, preservedKey?: string) {
         check(guard);
-        if (!service.data().transferKey) { await service.setTransferKey(createAccountKey(), guard); }
-        check(guard);
-        const key = service.data().transferKey!;
         const result = await request(key, 'PUT', '/v1/account', signal);
         if ((result.account as { id?: string })?.id !== accountId(key)) { throw new Error('payment_protocol'); }
         check(guard);
-        registeredAccount = accountId(key); changed();
+        await service.confirmTransferKey(key, guard, preservedKey); changed();
+    }
+    async function identity(guard: () => boolean, signal: AbortSignal) {
+        check(guard);
+        if (!service.data().transferKey) { await service.reserveTransferKey(createAccountKey(), guard); }
+        check(guard);
+        const { transferKey: key, transferRegistered } = service.data();
+        if (!key) { throw new Error('payment_account'); }
+        if (!transferRegistered) { await register(key, guard, signal); check(guard); }
         return key;
     }
     async function dispatch(key: string, p: PaymentRecord, guard: () => boolean, signal: AbortSignal) {
@@ -134,11 +137,9 @@ export function createPayments(service: TradingService, changed: () => void, req
                 const key = parseAccountBackup(text);
                 await service.recover(); check(guard);
                 const previous = service.data().transferKey;
-                const response = await request(key, 'PUT', '/v1/account', signal);
-                if ((response.account as { id?: string })?.id !== accountId(key)) { throw new Error('payment_protocol'); }
-                check(guard);
-                await service.setTransferKey(key, guard, previous && accountId(previous) === preservedAccount ? previous : undefined);
-                registeredAccount = accountId(key); changed();
+                if (key !== previous || !service.data().transferRegistered) {
+                    await register(key, guard, signal, previous && accountId(previous) === preservedAccount ? previous : undefined);
+                }
             });
         },
         inspect(id: string, guard: () => boolean) {

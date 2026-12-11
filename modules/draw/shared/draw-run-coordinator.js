@@ -38,6 +38,7 @@ export function createScenePlannerEnvelope({ runId, imageProvider, prepared, gen
     const agent = structuredClone(prepared.agent);
     removeWebSettings(agent.providerConfig);
     delete agent.providerConfig.modelListAuth;
+    delete agent.providerConfig.imageInput;
     return JSON.parse(JSON.stringify({ version: 1, runId, sourceHash, imageProvider: String(imageProvider || ''),
         planner: prepared.planner, agent, generationRecipe }));
 }

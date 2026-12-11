@@ -9,6 +9,8 @@ import { COPY } from '../copy.js';
 echarts.use([CandlestickChart, BarChart, GridComponent, DataZoomComponent, CanvasRenderer]);
 const props = defineProps<{ data: Chart | null; interval: string }>();
 const root = ref<HTMLElement | null>(null), selected = ref<number | null>(null);
+const guideX = ref<number | null>(null);
+let pointer: [number, number] | null = null, pinching = false;
 const detail = computed(() => selected.value === null ? undefined : props.data?.candles.find(c => c.time === selected.value));
 const labels = new Intl.DateTimeFormat('zh-CN', props.interval === '1d' ? { month:'2-digit', day:'2-digit' } :
     { ...(props.interval === '4h' ? { month:'2-digit', day:'2-digit' } as const : {}), hour:'2-digit', minute:'2-digit' });
@@ -30,6 +32,7 @@ function rememberWindow() {
     const [range] = chart.getOption().dataZoom as { start: number; end: number }[];
     const first = Math.round((times.length - 1) * range.start / 100), last = Math.round((times.length - 1) * range.end / 100);
     windowRange = { first: times[first], last: times[last], count: last - first + 1, live: last === times.length - 1 };
+    updateGuide();
 }
 function update() {
     if (!chart) { return; }
@@ -44,23 +47,43 @@ function update() {
             { data: candles.map(c => ({ value: c.volume, itemStyle: { color: c.close >= c.open ? '#209a8566' : '#d34e6866' } })) }],
     });
     times = next;
+    updateGuide();
 }
 let tap: { id: number; x: number; y: number; at: number } | null = null;
+function pointedCandle() {
+    if (!pointer || !chart || ![0, 1].some(gridIndex => chart!.containPixel({ gridIndex }, pointer!))) { return; }
+    const index = Math.round(Number(chart.convertFromPixel({ xAxisIndex: 0 }, pointer[0])));
+    return props.data?.candles[index];
+}
+function updateGuide() {
+    const candle = pointer ? pointedCandle() : detail.value;
+    if (pointer && selected.value !== candle?.time) { selected.value = null; }
+    const x = chart && candle ? Number(chart.convertToPixel({ xAxisIndex: 0 }, String(candle.time))) : NaN;
+    guideX.value = chart && Number.isFinite(x) && chart.containPixel({ gridIndex: 0 }, [x, chart.getHeight() / 2]) ? x : null;
+}
+function track(e: PointerEvent) {
+    if (!root.value) { return; }
+    const rect = root.value.getBoundingClientRect();
+    pointer = [e.clientX - rect.left, e.clientY - rect.top]; updateGuide();
+}
 function down(e: PointerEvent) {
-    if (!e.isPrimary || e.button !== 0) { tap = null; selected.value = null; return; }
+    pinching = !e.isPrimary;
+    if (pinching || e.button !== 0) { clearGesture(); return; }
+    track(e);
     tap = { id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp };
 }
-function clearGesture() { tap = null; selected.value = null; }
+function leave() { tap = null; pointer = null; updateGuide(); }
+function clearGesture() { selected.value = null; leave(); }
 function move(e: PointerEvent) {
-    if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 5) { clearGesture(); }
+    if (!e.isPrimary || (pinching && e.pointerType === 'touch')) { return; }
+    if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 5) { tap = null; selected.value = null; }
+    track(e);
 }
 function up(e: PointerEvent) {
     const start = tap; tap = null;
     if (!start || start.id !== e.pointerId || e.timeStamp - start.at > 450 || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5 || !root.value || !chart) { return; }
-    const rect = root.value.getBoundingClientRect(), point = [e.clientX - rect.left, e.clientY - rect.top];
-    if (!chart.containPixel({ gridIndex: 0 }, point)) { selected.value = null; return; }
-    const index = Math.round(Number(chart.convertFromPixel({ xAxisIndex: 0 }, point[0])));
-    const time = props.data?.candles[index]?.time ?? null;
+    track(e);
+    const time = pointedCandle()?.time ?? null;
     selected.value = selected.value === time ? null : time;
 }
 onMounted(() => {
@@ -78,7 +101,7 @@ onMounted(() => {
             { type:'bar', xAxisIndex:1, yAxisIndex:1, data:[] }],
     });
     chart.on('datazoom', rememberWindow);
-    observer = new ResizeObserver(() => { if (chart && root.value && (chart.getWidth() !== root.value.clientWidth || chart.getHeight() !== root.value.clientHeight)) { chart.resize(); } });
+    observer = new ResizeObserver(() => { if (chart && root.value && (chart.getWidth() !== root.value.clientWidth || chart.getHeight() !== root.value.clientHeight)) { chart.resize(); updateGuide(); } });
     observer.observe(root.value!); update();
 });
 watch(() => props.data?.revision, update);
@@ -89,8 +112,9 @@ onBeforeUnmount(() => { observer?.disconnect(); chart?.dispose(); });
         <div
             ref="root" class="ct-candles" role="img" :aria-label="COPY.chartLabel"
             @pointerdown.capture="down" @pointermove.capture="move" @pointerup.capture="up" @pointercancel="clearGesture"
-            @pointerleave="tap = null" @wheel.capture.passive="clearGesture"
+            @pointerleave="leave" @wheel.capture.passive="clearGesture"
         />
+        <div v-if="guideX !== null" class="ct-candle-guide" :style="{ left: guideX + 'px' }" aria-hidden="true" />
         <div v-if="detail" class="ct-candle-detail">
             <time>{{ new Date(detail.time).toLocaleString('zh-CN') }}</time>
             <dl><template v-for="k in ['open','high','low','close','volume'] as const" :key="k"><dt>{{ COPY.candle[k] }}</dt><dd>{{ detail[k] }}</dd></template></dl>

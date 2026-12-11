@@ -22,7 +22,7 @@ function logisticsSettings(settings) {
 export const DEFAULT_PERMISSION_MODE = 'default';
 export const AGENT_PERMISSION_MODE_LABEL = '执行权限';
 export const DEFAULT_MAX_TOKENS = 32000;
-export const AGENT_SETTINGS_CONFIG_VERSION = 6;
+export const AGENT_SETTINGS_CONFIG_VERSION = 7;
 export const AGENT_PERMISSION_MODE_OPTIONS = Object.freeze([
     { value: 'default', label: '默认权限' },
     { value: 'full', label: '完全权限' },
@@ -100,7 +100,7 @@ function normalizePresets(input = {}, legacyPresetName) {
         .filter(([, preset]) => preset && typeof preset === 'object')
         .map(([name, preset]) => [normalizePresetName(name), normalizeAgentPreset(preset)]));
 
-    if (!Object.keys(presets).length) {
+    if (!Object.keys(presets).length && !Object.hasOwn(input, 'mainConfig')) {
         presets[DEFAULT_PRESET_NAME] = buildDefaultPreset();
     }
 
@@ -108,8 +108,9 @@ function normalizePresets(input = {}, legacyPresetName) {
 }
 
 function resolveCurrentPresetName(presets, requestedName) {
+    if (requestedName === '') return '';
     const normalizedName = normalizePresetName(requestedName);
-    return Object.hasOwn(presets, normalizedName) ? normalizedName : Object.keys(presets)[0];
+    return Object.hasOwn(presets, normalizedName) ? normalizedName : Object.keys(presets)[0] || '';
 }
 
 function resolveLegacyTavilyValue(input = {}, legacyPresetName, currentPresetName, fieldName, normalizeValue) {
@@ -179,6 +180,11 @@ export function normalizeAgentSettings(saved = {}, options = {}) {
     const presets = normalizePresets(saved, legacyPresetName);
     const currentPresetName = resolveCurrentPresetName(presets, saved.currentPresetName);
     const delegatePresetName = String(saved.delegatePresetName || '');
+    const values = { ...saved, currentPresetName, presets };
+    const mainConfig = normalizeAgentPreset(rolePreset(values));
+    const delegate = Object.hasOwn(saved, 'delegateConfig') ? saved.delegateConfig : rolePreset(values, 'delegate');
+    const delegateConfig = delegate ? normalizeAgentPreset(delegate) : null;
+    const logistics = rolePreset(values, 'logistics');
     const webSettings = normalizeWebSettings(saved, resolveGlobalTavilySettings(saved, legacyPresetName, currentPresetName));
 
     return {
@@ -186,6 +192,10 @@ export function normalizeAgentSettings(saved = {}, options = {}) {
         currentPresetName,
         ...logisticsSettings(saved),
         delegatePresetName,
+        mainConfig,
+        delegateConfig,
+        delegateConfigured: Boolean(delegateConfig?.model.trim()) && saved.delegateConfigured !== false,
+        logisticsConfig: logistics ? normalizeAgentPreset(logistics) : null,
         presets,
         ...webSettings,
         updatedAt: Number(saved.updatedAt) || 0,
@@ -194,31 +204,11 @@ export function normalizeAgentSettings(saved = {}, options = {}) {
 }
 
 export function normalizeAgentConfig(config = {}) {
-    const legacyPresetName = normalizePresetName(config.currentPresetName || config.presetDraftName || DEFAULT_PRESET_NAME);
-    const presets = normalizePresets(config, legacyPresetName);
-    const currentPresetName = resolveCurrentPresetName(presets, config.currentPresetName);
-    const delegatePresetName = String(config.delegatePresetName || '');
-    const currentPreset = presets[currentPresetName] || buildDefaultPreset();
-    const delegateConfig = rolePreset({ ...config, presets }, 'delegate') || null;
-    const logisticsConfig = rolePreset({ ...config, presets }, 'logistics') || null;
-    const delegateConfigured = Boolean(delegateConfig?.model.trim());
-    const webSettings = normalizeWebSettings(config, resolveGlobalTavilySettings(config, legacyPresetName, currentPresetName));
-
+    const settings = normalizeAgentSettings(config);
     return {
-        ...currentPreset,
-        configVersion: AGENT_SETTINGS_CONFIG_VERSION,
-        workspaceFileName: String(config.workspaceFileName || ''),
-        updatedAt: Number(config.updatedAt) || 0,
-        currentPresetName,
-        ...logisticsSettings(config),
-        logisticsConfig,
-        delegatePresetName,
-        delegateConfig,
-        delegateConfigured,
-        presetDraftName: normalizePresetName(config.presetDraftName || currentPresetName),
-        presetNames: Object.keys(presets),
-        presets,
-        ...webSettings,
+        ...settings.mainConfig, ...settings,
+        presetDraftName: settings.currentPresetName,
+        presetNames: Object.keys(settings.presets),
     };
 }
 

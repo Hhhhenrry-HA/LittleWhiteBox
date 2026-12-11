@@ -71,10 +71,15 @@ test('a failed first registration never advertises a usable receiving identity, 
     assert.equal(a.payments.view().registered, true);
     assert.equal(a.service.data().transferKey, key);
     const restarted = await player(t, cloud, a.h.state.files);
-    assert.equal(restarted.payments.view().registered, false);
-    await restarted.payments.sync(guard);
+    assert.equal(restarted.payments.view().registered, true);
+    const registrations = cloud.requests.filter(r => r.path === '/v1/account').length;
+    cloud.state.offline = '/v2/inbox';
+    await assert.rejects(restarted.payments.sync(guard), /payment_network/);
     assert.equal(restarted.payments.view().registered, true);
     assert.equal(restarted.payments.view().account, a.payments.view().account);
+    cloud.state.offline = '';
+    await restarted.payments.sync(guard);
+    assert.equal(cloud.requests.filter(r => r.path === '/v1/account').length, registrations);
 });
 
 test('replacing an identity requires its exact backup acknowledgement, preserving access to late money on the old number', async t => {

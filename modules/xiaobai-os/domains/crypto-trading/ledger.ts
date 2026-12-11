@@ -10,6 +10,15 @@ export function pnl(position: Position, price: bigint, quantity = position.quant
     const value = mul(price, quantity);
     return position.side === 'buy' ? value - basis : basis - value;
 }
+/** Percentage in fixed-point units, relative to the entry notional / leverage of these lots. */
+export function returnOnEntryMargin(profit: bigint, basis: bigint, leverage: number): bigint | null {
+    return basis > 0n ? profit * 100n * UNIT * BigInt(leverage) / basis : null;
+}
+function closedResult(realized: bigint, openFee: bigint, closeFee: bigint, funding: bigint, basis: bigint, leverage: number) {
+    const net = realized - openFee - closeFee + funding;
+    return { pnl: realized.toString(), openFee: openFee.toString(), funding: funding.toString(),
+        net: net.toString(), netRoe: returnOnEntryMargin(net, basis, leverage)?.toString() };
+}
 export function liquidationPrice(position: Position): bigint {
     let floor = 0n;
     for (const tier of CONTRACTS[position.symbol].tiers) {
@@ -74,9 +83,9 @@ function settleFill(state: TradingState, event: Extract<Event, { kind: 'fill' }>
         const openFee = position.openFees * q / position.quantity, funding = position.funding * q / position.quantity;
         if (margin + realized - fee < 0n) { throw new Error('trade_risk'); }
         state.futuresUsdt += margin + realized - fee;
-        receipt.pnl = realized.toString(); receipt.openFee = openFee.toString(); receipt.funding = funding.toString();
-        receipt.net = (realized - openFee - fee + funding).toString();
-        position.basis -= position.basis * q / position.quantity;
+        const closedBasis = position.basis * q / position.quantity;
+        Object.assign(receipt, closedResult(realized, openFee, fee, funding, closedBasis, position.leverage));
+        position.basis -= closedBasis;
         position.margin -= margin; position.openFees -= openFee; position.funding -= funding;
         position.quantity -= q;
         if (!position.quantity) { delete state.positions[order.symbol]; }
@@ -123,8 +132,7 @@ export function replayEvent(state: TradingState, event: Event): void {
         state.futuresUsdt += returned; state.fees += fee;
         state.receipts.push({ id: event.id, kind: event.kind, symbol: event.symbol, at: event.at, market: 'futures', side: p.side,
             price: event.price, quantity: p.quantity.toString(), fee: fee.toString(), feeAsset: 'USDT', feeQuote: fee.toString(),
-            pnl: (returned - p.margin + fee).toString(), openFee: p.openFees.toString(), funding: p.funding.toString(),
-            net: (returned - p.margin - p.openFees + p.funding).toString(), offline: event.offline });
+            ...closedResult(returned - p.margin + fee, p.openFees, fee, p.funding, p.basis, p.leverage), offline: event.offline });
         delete state.positions[event.symbol];
         state.orders = state.orders.filter(order => order.market !== 'futures' || order.symbol !== event.symbol);
     } else if (event.kind === 'check') { state.checks[event.symbol] = { at: event.at, mark: amount(event.price), nextFunding: event.nextFunding ?? 0 }; }
@@ -162,6 +170,7 @@ export function validateTrading(value: unknown): asserts value is TradingData {
     const data = value as TradingData;
     if (data.version !== 3 || !Array.isArray(data.events)) { throw new Error('trade_invalid'); }
     if (data.transferKey !== undefined && (typeof data.transferKey !== 'string' || !/^[0-9a-f]{64}$/.test(data.transferKey))) { throw new Error('trade_invalid'); }
+    if (data.transferRegistered !== undefined && (data.transferRegistered !== true || !data.transferKey)) { throw new Error('trade_invalid'); }
     if (data.receiptClaim !== undefined && (!data.transferKey || !data.receiptClaim
         || ![data.receiptClaim.transferId, data.receiptClaim.token].every(v => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v)))) { throw new Error('trade_invalid'); }
     const kinds = ['exchange', 'transfer', 'order', 'cancel', 'fill', 'funding', 'liquidate', 'check', 'payment', 'payment-confirm'];

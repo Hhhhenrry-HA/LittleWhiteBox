@@ -17,7 +17,7 @@ export type Event =
     | { kind: 'liquidate'; symbol: Symbol; id: string; at: number; price: string; offline: boolean }
     | { kind: 'check'; symbol: Symbol; id: string; at: number; price: string; nextFunding?: number; gap?: boolean };
 export interface ReceiptClaim { transferId: string; token: string }
-export interface TradingData { version: 3; events: Event[]; transferKey?: string; receiptClaim?: ReceiptClaim }
+export interface TradingData { version: 3; events: Event[]; transferKey?: string; transferRegistered?: true; receiptClaim?: ReceiptClaim }
 export interface PaymentRecord {
     id: string; sender: string; recipient: string; quantity: string; direction: 'out' | 'in'; at: number; confirmedAt: number | null;
 }
@@ -29,7 +29,7 @@ export interface Position {
 export interface Receipt {
     id: string; kind: Event['kind']; at: number; symbol?: Symbol; market?: Market; side?: Side;
     quantity?: string; price?: string; fee?: string; feeAsset?: string; feeQuote?: string;
-    pnl?: string; net?: string; openFee?: string; funding?: string; change?: string; offline?: boolean;
+    pnl?: string; net?: string; netRoe?: string; openFee?: string; funding?: string; change?: string; offline?: boolean;
 }
 export interface TradingState {
     payments: PaymentRecord[];

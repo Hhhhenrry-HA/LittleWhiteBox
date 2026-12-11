@@ -16,6 +16,7 @@ type SaveRequest = { requestId: string; payload?: UnknownRecord };
 type Panel = {
     getActiveProviderConfigFromForm: (root: ParentNode) => UnknownRecord;
     syncConfigToForm: (root: ParentNode) => void;
+    acceptSavedConfig: (config: UnknownRecord) => void;
     bindSettingsPanelEvents: (root: ParentNode) => void;
     completePresetSave: (requestId: string, outcome: { ok: boolean; config?: UnknownRecord }) => boolean;
 };
@@ -44,7 +45,6 @@ const panelState = reactive({
 });
 
 const configReady = computed(() => clientState.value.status === 'ready' && panelState.config !== null);
-const presetCount = computed(() => Object.keys((panelState.config?.presets as UnknownRecord) || {}).length);
 const connectionBusy = computed(() => connectionStatus.value === 'testing');
 
 function describeError(error: unknown): string {
@@ -134,7 +134,6 @@ function renderPanel(): void {
         showAssistantPermissions: false,
         executionScope: OS_AGENT_SCOPE,
         showWebSettings: true,
-        canDeletePreset: presetCount.value > 1,
     });
     panel.syncConfigToForm(root);
     panel.bindSettingsPanelEvents(root);
@@ -143,9 +142,8 @@ function renderPanel(): void {
 function applyClientState(next: AgentApiClientState): void {
     clientState.value = structuredClone(next);
     if (next.status === 'ready' && next.config) {
-        panelState.config = normalizeAgentConfig(next.config);
-        panelState.configDraft = null;
-        panelState.configDirty = false;
+        if (panelState.config) {panel.acceptSavedConfig(next.config);}
+        else {panelState.config = normalizeAgentConfig(next.config);}
         panelState.configFormSyncPending = true;
     }
     observeBackgroundTask(nextTick(renderPanel), { source: import.meta.url, operation: "applyClientState" });

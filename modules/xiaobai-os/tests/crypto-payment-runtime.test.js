@@ -100,7 +100,7 @@ test('payments overlapping offline risk reconciliation cannot suppress liquidati
 
 test('waiting for CF never occupies the market queue and a failed payment stays local to payments', async t => {
     const f = await fixture(t), entered = gate(), release = gate();
-    f.hooks.cloud = async path => { if (path === '/v1/account') { entered.resolve(); await release.promise; throw new Error('offline'); } };
+    f.hooks.cloud = async path => { if (path.startsWith('/v1/accounts/')) { entered.resolve(); await release.promise; throw new Error('offline'); } };
     const sending = f.send(); const rejected = assert.rejects(sending, /payment_network/); await entered.promise;
     try {
         await f.call('transfer', { actionId: 'still:trade', quantity: u(9) });

@@ -1,5 +1,5 @@
 import type { XiaobaiOsAppActivationContext, XiaobaiOsAppRuntime } from '../../../types.js';
-import { available, liquidationPrice, pnl, project } from '../../../domains/crypto-trading/ledger.js';
+import { available, liquidationPrice, pnl, project, returnOnEntryMargin } from '../../../domains/crypto-trading/ledger.js';
 import { amount, UNIT } from '../../../domains/crypto-trading/money.js';
 import { executeOrder, MakerQueue, validateOrder } from '../../../domains/crypto-trading/orders.js';
 import { RULES } from '../../../domains/crypto-trading/rules.js';
@@ -86,18 +86,20 @@ export function createTradingRuntime(service: TradingService): XiaobaiOsAppRunti
     }
     function view(): TradingView {
         const data = service.data(), state = account(), free = available(state), positions: Partial<Record<Symbol, PositionView>> = {};
-        let equity = state.futuresUsdt;
+        let equity: bigint | null = state.futuresUsdt;
         for (const symbol of SYMBOLS) {
             const p = state.positions[symbol]; if (!p) { continue; }
-            const mark = amount(market.quotes.futures[symbol].mark), unrealized = mark > 0n ? pnl(p, mark) : 0n;
-            equity += p.margin + unrealized;
+            const quote = market.quotes.futures[symbol], mark = amount(quote.mark);
+            const unrealized = quote.markAt && mark > 0n ? pnl(p, mark) : null;
+            equity = equity !== null && unrealized !== null ? equity + p.margin + unrealized : null;
             positions[symbol] = { symbol, side: p.side, quantity: p.quantity.toString(), entry: (p.basis * UNIT / p.quantity).toString(),
-                margin: p.margin.toString(), basis: p.basis.toString(), leverage: p.leverage, pnl: unrealized.toString(), liquidation: liquidationPrice(p).toString() };
+                margin: p.margin.toString(), basis: p.basis.toString(), leverage: p.leverage, pnl: unrealized?.toString() ?? null,
+                roe: unrealized === null ? null : returnOnEntryMargin(unrealized, p.basis, p.leverage)?.toString() ?? null, liquidation: liquidationPrice(p).toString() };
         }
         return { payments: payments.view(state), revision: data.events.length, ready: initialized && !loading, status: service.files.getFileState(),
             message: (unsettled.size ? COPY.fillPending : fault) || (loading ? COPY.loading : ''), recovery: structuredClone(recovery), wallet: service.economy.getPlayerBalance(),
             usdt: state.spotUsdt.toString(), assets: symbolMap(s => state.assets[s].toString()), futures: state.futuresUsdt.toString(),
-            totalFutures: equity.toString(), feeTotal: state.fees.toString(),
+            totalFutures: equity?.toString() ?? null, feeTotal: state.fees.toString(),
             free: { usdt: free.usdt.toString(), assets: symbolMap(s => free.assets[s].toString()), futures: free.futures.toString(), closable: symbolMap(s => free.closable[s].toString()) },
             positions, orders: state.orders.map(o => ({ ...o, remaining: o.remaining.toString() })),
             receipts: state.receipts.slice(-100).reverse(), quotes: structuredClone(market.quotes),
@@ -221,7 +223,8 @@ export function createTradingRuntime(service: TradingService): XiaobaiOsAppRunti
     // Only account access joins the market queue; CF requests never hold it.
     const payments = createPayments({ ...service,
         commit: (...args) => serialize(() => service.commit(...args), false),
-        setTransferKey: (...args) => serialize(() => service.setTransferKey(...args), false),
+        reserveTransferKey: (...args) => serialize(() => service.reserveTransferKey(...args), false),
+        confirmTransferKey: (...args) => serialize(() => service.confirmTransferKey(...args), false),
         setReceiptClaim: (...args) => serialize(() => service.setReceiptClaim(...args), false),
         recover: () => serialize(() => service.recover(), false),
     }, emit);

@@ -62,6 +62,46 @@ async function fixture(t) {
         now: () => now, advance: ms => { now += ms; }, state: () => project(service.data()) };
 }
 
+for (const side of ['buy', 'sell']) {
+    test('100x ' + side + ': mark, return on margin, equity and partial-close receipts reconcile to the saved wallet', async t => {
+        const f = await fixture(t);
+        await f.call('transfer', { actionId: 'seed:margin', quantity: u(60) });
+        const long = side === 'buy', symbol = 'BTCUSDT', closeSide = long ? 'sell' : 'buy';
+        const entry = 50000, exit = long ? 50500 : 49500;
+        f.mark(symbol, String(entry)); f.depth(symbol, 'futures', String(long ? entry : entry + 1));
+        const order = (id, direction, intent, quantity) => f.call('order', { actionId: id, symbol, market: 'futures',
+            type: 'market', side: direction, intent, leverage: 100, price: u(entry), quantity: u(quantity),
+            ...(intent === 'open' && { marginBudget: u(10) }) });
+        const opened = await order('open:100x', side, 'open', '0.02');
+        assert.deepEqual([opened.positions[symbol].basis, opened.positions[symbol].margin, opened.free.futures], [u(1000), u(10), u('49.5')]);
+        f.advance(500); f.mark(symbol, String(long ? 49950 : 50050));
+        const loss = await f.barrier();
+        assert.deepEqual([loss.positions[symbol].pnl, loss.positions[symbol].roe, loss.totalFutures], [u(-1), u(-10), u('58.5')]);
+        f.advance(500); f.mark(symbol, String(exit)); f.depth(symbol, 'futures', String(long ? exit + 1 : exit));
+        const win = await f.barrier();
+        assert.deepEqual([win.positions[symbol].pnl, win.positions[symbol].roe, win.totalFutures], [u(10), u(100), u('69.5')]);
+        const partial = await order('close:half', closeSide, 'close', '0.01');
+        assert.deepEqual([partial.positions[symbol].pnl, partial.positions[symbol].roe], [u(5), u(100)]);
+        const closed = await order('close:rest', closeSide, 'close', '0.01');
+        const saved = project(f.h.document().partitions[CRYPTO_PARTITION.key]);
+        const net = long ? '8.995' : '9.005';
+        assert.deepEqual(closed.receipts.filter(r => r.net !== undefined).map(r => [r.pnl, r.net, r.netRoe]),
+            Array(2).fill([u(5), u(long ? '4.4975' : '4.5025'), u(long ? '89.95' : '90.05')]));
+        assert.equal(saved.futuresUsdt, units('60') + units(net));
+        assert.equal(closed.totalFutures, saved.futuresUsdt.toString());
+        assert.equal(saved.positions[symbol], undefined);
+    });
+}
+
+test('a saved position without a mark has no quoted profit or equity; free funds remain available', async t => {
+    const f = await fixture(t);
+    await f.call('transfer', { actionId: 'seed:margin', quantity: u(60) }); await f.open();
+    await f.runtime.stopBackground();
+    const restored = await f.runtime.activate({ isCurrent: () => true, post() {} });
+    assert.deepEqual([restored.positions.BTCUSDT.pnl, restored.positions.BTCUSDT.roe, restored.totalFutures], [null, null, null]);
+    assert.equal(restored.free.futures, u('49.975'));
+});
+
 test('disconnect, refresh and a new runtime preserve partially filled orders and cannot spend a public trade twice', { timeout: 10000 }, async t => {
     const f = await fixture(t); f.depth('BTCUSDT', 'spot');
     await f.call('order', { actionId: 'limit:kept', symbol: 'BTCUSDT', market: 'spot', type: 'limit',

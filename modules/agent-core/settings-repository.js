@@ -1,12 +1,11 @@
 import { normalizeWebSettings } from './web/settings.js';
 import { PROVIDER_OPTIONS } from './provider-resolution.js';
 import { AGENT_API_ROLES, agentApiRole } from './api-roles.js';
-import { applyPresetLibraryEdit, PRESET_LIBRARY_COPY } from './preset-library.js';
+import { applyPresetLibraryEdit } from './preset-library.js';
 import { migrateAssistantPermission, upgradeAgentSettings } from './settings-migration.js';
 import {
     AGENT_SETTINGS_CONFIG_VERSION,
     normalizeAgentSettings,
-    normalizePresetName,
 } from './config.js';
 
 export const SHARED_AGENT_SETTINGS_KEY = 'settings';
@@ -58,23 +57,20 @@ export function mergeSharedAgentSettings(current = {}, patch = {}, options = {})
     if (patch.presetSelection) {
         const { presetName, field, value } = patch.presetSelection;
         if (presetName !== normalizedCurrent.currentPresetName) throw new Error('当前预设已改变，请重新选择。');
-        const preset = normalizedCurrent.presets[presetName];
+        const preset = normalizedCurrent.mainConfig;
         const valid = field === 'model' ? preset.savedModels.includes(value)
             : field === 'provider' && PROVIDER_OPTIONS.some(option => option.value === value);
         if (!valid) throw new Error('该选项已不在当前预设中，请重新选择。');
-        return { ...normalizedCurrent, presets: { ...normalizedCurrent.presets, [presetName]: { ...preset, [field]: value } }, updatedAt };
+        return { ...normalizedCurrent, mainConfig: { ...preset, [field]: value }, updatedAt };
     }
-    if (patch.presetWrite && Object.hasOwn(normalizedCurrent.presets, patch.presetWrite.name) === (patch.presetWrite.create === true)) {
-        throw new Error(PRESET_LIBRARY_COPY.changed);
+    const presets = patch.presets ?? normalizedCurrent.presets;
+    let formChanges = {};
+    if (patch.formWrite) {
+        const { role, name, preset } = patch.formWrite;
+        const { formKey, presetKey } = AGENT_API_ROLES.find(item => item.value === agentApiRole(role));
+        formChanges = { [formKey]: preset, [presetKey]: Object.hasOwn(presets, name) ? name : '',
+            ...(role === 'delegate' && { delegateConfigured: true }) };
     }
-    if (patch.presetWrite?.previous) {
-        const { name, previous, preset } = patch.presetWrite;
-        const latest = JSON.stringify(normalizedCurrent.presets[name]);
-        if (latest !== JSON.stringify(previous) && latest !== JSON.stringify(preset)) throw new Error(PRESET_LIBRARY_COPY.changed);
-    }
-    const presets = patch.presetWrite
-        ? { ...normalizedCurrent.presets, [patch.presetWrite.name]: patch.presetWrite.preset }
-        : patch.presets && typeof patch.presets === 'object' ? patch.presets : normalizedCurrent.presets;
     const next = normalizeAgentSettings({
         ...normalizedCurrent,
         logisticsPresetName: patch.logisticsPresetName ?? normalizedCurrent.logisticsPresetName,
@@ -84,8 +80,9 @@ export function mergeSharedAgentSettings(current = {}, patch = {}, options = {})
             : normalizedCurrent.executionApis,
         workspaceFileName: patch.workspaceFileName ?? normalizedCurrent.workspaceFileName,
         ...normalizeWebSettings(patch, normalizedCurrent),
-        currentPresetName: normalizePresetName(patch.currentPresetName || normalizedCurrent.currentPresetName),
+        currentPresetName: patch.currentPresetName ?? normalizedCurrent.currentPresetName,
         delegatePresetName: patch.delegatePresetName ?? normalizedCurrent.delegatePresetName,
+        ...formChanges,
         presets,
         updatedAt,
         configVersion: AGENT_SETTINGS_CONFIG_VERSION,

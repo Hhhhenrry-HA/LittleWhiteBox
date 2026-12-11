@@ -57,12 +57,18 @@ export function createTradingService(store: PartitionStore<TradingData>, files: 
         });
     }
     return { data, prepare, read: () => store.read(), commit, files, economy, dispose: unsubscribe,
-        setTransferKey(key: string, guard?: () => boolean, preservedKey?: string) {
+        reserveTransferKey(key: string, guard: () => boolean) {
+            return updatePaymentData(current => current.transferKey ? undefined : { ...current, transferKey: key }, guard);
+        },
+        confirmTransferKey(key: string, guard: () => boolean, preservedKey?: string) {
             return updatePaymentData(current => {
-                if (current.transferKey === key) { return; }
-                if (current.receiptClaim || project(current).payments.some(p => p.direction === 'out' && p.confirmedAt === null)) { throw new Error('payment_pending'); }
-                if (current.transferKey && current.transferKey !== preservedKey) { throw new Error('payment_backup_required'); }
-                return { ...current, transferKey: key };
+                if (current.transferKey === key) {
+                    if (current.transferRegistered) { return; }
+                } else {
+                    if (current.receiptClaim || project(current).payments.some(p => p.direction === 'out' && p.confirmedAt === null)) { throw new Error('payment_pending'); }
+                    if (current.transferKey && current.transferKey !== preservedKey) { throw new Error('payment_backup_required'); }
+                }
+                return { ...current, transferKey: key, transferRegistered: true };
             }, guard);
         },
         setReceiptClaim(key: string, claim: ReceiptClaim, operation: 'start' | 'finish', guard: () => boolean) {

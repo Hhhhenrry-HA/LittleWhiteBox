@@ -1684,11 +1684,13 @@ export function injectAssistantStyles(rootId) {
         .xb-assistant-delivery-prelude {
             display: flex;
             align-items: center;
+            justify-self: stretch;
             gap: 8px;
             margin-inline: 4px;
             color: var(--xb-assistant-text-soft);
             font-size: .75rem;
             line-height: 1.5;
+            white-space: nowrap;
         }
         .xb-assistant-delivery-prelude::before {
             content: '';

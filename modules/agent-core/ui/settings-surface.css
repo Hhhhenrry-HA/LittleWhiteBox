@@ -365,7 +365,7 @@
 
 .xb-assistant-config .xb-agent-execution {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     align-items: end;
     gap: .35rem .6rem;
     margin-block-end: .7rem;

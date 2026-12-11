@@ -37,7 +37,7 @@ export function createSummaryAgentSettings(root, send, setHtml) {
         }
         if (state.configFormSyncPending) { panel.syncConfigToForm(form); state.configFormSyncPending = false; }
         syncAgentSettingsPanelFeedback(form, { configSave: state.configSave, inlineToastText: state.inlineToastText,
-            isBusy: state.configSave.status === 'saving', canDeletePreset: Object.keys(state.config.presets).length > 1 });
+            isBusy: state.configSave.status === 'saving' });
     }
     const panel = createAgentSettingsPanel({ state, render,
         showToast: message => { state.inlineToastText = message; render(); },
