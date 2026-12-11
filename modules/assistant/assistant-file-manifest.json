@@ -23548,7 +23548,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/build-assistant-file-manifest.mjs",
       "relativePath": "scripts/build-assistant-file-manifest.mjs",
       "extension": ".mjs",
-      "sizeBytes": 6625
+      "sizeBytes": 6602
     },
     {
       "source": "littlewhitebox",
@@ -23772,7 +23772,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/host/official.json",
       "relativePath": "scripts/host/official.json",
       "extension": ".json",
-      "sizeBytes": 238
+      "sizeBytes": 252
     },
     {
       "source": "littlewhitebox",
@@ -23793,7 +23793,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/host/test-host.mjs",
       "relativePath": "scripts/host/test-host.mjs",
       "extension": ".mjs",
-      "sizeBytes": 894
+      "sizeBytes": 902
     },
     {
       "source": "littlewhitebox",
@@ -24710,7 +24710,7 @@
       "publicPath": "index.html",
       "relativePath": "index.html",
       "extension": ".html",
-      "sizeBytes": 734570
+      "sizeBytes": 734837
     },
     {
       "source": "sillytavern-public",
@@ -24878,7 +24878,7 @@
       "publicPath": "locales/fr-fr.json",
       "relativePath": "locales/fr-fr.json",
       "extension": ".json",
-      "sizeBytes": 165008
+      "sizeBytes": 165005
     },
     {
       "source": "sillytavern-public",
@@ -24997,7 +24997,7 @@
       "publicPath": "script.js",
       "relativePath": "script.js",
       "extension": ".js",
-      "sizeBytes": 494994
+      "sizeBytes": 497669
     },
     {
       "source": "sillytavern-public",
@@ -25018,7 +25018,7 @@
       "publicPath": "scripts/RossAscends-mods.js",
       "relativePath": "scripts/RossAscends-mods.js",
       "extension": ".js",
-      "sizeBytes": 53987
+      "sizeBytes": 54086
     },
     {
       "source": "sillytavern-public",
@@ -25053,14 +25053,14 @@
       "publicPath": "scripts/authors-note.js",
       "relativePath": "scripts/authors-note.js",
       "extension": ".js",
-      "sizeBytes": 23333
+      "sizeBytes": 23351
     },
     {
       "source": "sillytavern-public",
       "publicPath": "scripts/autocomplete/AutoComplete.js",
       "relativePath": "scripts/autocomplete/AutoComplete.js",
       "extension": ".js",
-      "sizeBytes": 38811
+      "sizeBytes": 39044
     },
     {
       "source": "sillytavern-public",
@@ -25144,7 +25144,7 @@
       "publicPath": "scripts/bookmarks.js",
       "relativePath": "scripts/bookmarks.js",
       "extension": ".js",
-      "sizeBytes": 26355
+      "sizeBytes": 26627
     },
     {
       "source": "sillytavern-public",
@@ -25193,7 +25193,7 @@
       "publicPath": "scripts/chats.js",
       "relativePath": "scripts/chats.js",
       "extension": ".js",
-      "sizeBytes": 87164
+      "sizeBytes": 87329
     },
     {
       "source": "sillytavern-public",
@@ -25207,7 +25207,7 @@
       "publicPath": "scripts/custom-request.js",
       "relativePath": "scripts/custom-request.js",
       "extension": ".js",
-      "sizeBytes": 25967
+      "sizeBytes": 25992
     },
     {
       "source": "sillytavern-public",
@@ -25256,7 +25256,7 @@
       "publicPath": "scripts/extensions.js",
       "relativePath": "scripts/extensions.js",
       "extension": ".js",
-      "sizeBytes": 87677
+      "sizeBytes": 88263
     },
     {
       "source": "sillytavern-public",
@@ -25403,7 +25403,7 @@
       "publicPath": "scripts/extensions/caption/index.js",
       "relativePath": "scripts/extensions/caption/index.js",
       "extension": ".js",
-      "sizeBytes": 32993
+      "sizeBytes": 33659
     },
     {
       "source": "sillytavern-public",
@@ -25417,7 +25417,7 @@
       "publicPath": "scripts/extensions/caption/settings.html",
       "relativePath": "scripts/extensions/caption/settings.html",
       "extension": ".html",
-      "sizeBytes": 25043
+      "sizeBytes": 22271
     },
     {
       "source": "sillytavern-public",
@@ -25487,7 +25487,7 @@
       "publicPath": "scripts/extensions/expressions/index.js",
       "relativePath": "scripts/extensions/expressions/index.js",
       "extension": ".js",
-      "sizeBytes": 103913
+      "sizeBytes": 109613
     },
     {
       "source": "sillytavern-public",
@@ -25697,7 +25697,7 @@
       "publicPath": "scripts/extensions/quick-reply/src/ui/SettingsUi.js",
       "relativePath": "scripts/extensions/quick-reply/src/ui/SettingsUi.js",
       "extension": ".js",
-      "sizeBytes": 22818
+      "sizeBytes": 22846
     },
     {
       "source": "sillytavern-public",
@@ -25823,7 +25823,7 @@
       "publicPath": "scripts/extensions/shared.js",
       "relativePath": "scripts/extensions/shared.js",
       "extension": ".js",
-      "sizeBytes": 32461
+      "sizeBytes": 32895
     },
     {
       "source": "sillytavern-public",
@@ -26040,7 +26040,7 @@
       "publicPath": "scripts/extensions/tts/google-native.js",
       "relativePath": "scripts/extensions/tts/google-native.js",
       "extension": ".js",
-      "sizeBytes": 6815
+      "sizeBytes": 6918
     },
     {
       "source": "sillytavern-public",
@@ -26124,7 +26124,7 @@
       "publicPath": "scripts/extensions/tts/minimax.js",
       "relativePath": "scripts/extensions/tts/minimax.js",
       "extension": ".js",
-      "sizeBytes": 41606
+      "sizeBytes": 40878
     },
     {
       "source": "sillytavern-public",
@@ -26285,7 +26285,7 @@
       "publicPath": "scripts/group-chats.js",
       "relativePath": "scripts/group-chats.js",
       "extension": ".js",
-      "sizeBytes": 88733
+      "sizeBytes": 88784
     },
     {
       "source": "sillytavern-public",
@@ -26383,7 +26383,7 @@
       "publicPath": "scripts/macros/definitions/core-macros.js",
       "relativePath": "scripts/macros/definitions/core-macros.js",
       "extension": ".js",
-      "sizeBytes": 21284
+      "sizeBytes": 21290
     },
     {
       "source": "sillytavern-public",
@@ -26418,7 +26418,7 @@
       "publicPath": "scripts/macros/definitions/variable-macros.js",
       "relativePath": "scripts/macros/definitions/variable-macros.js",
       "extension": ".js",
-      "sizeBytes": 11940
+      "sizeBytes": 16951
     },
     {
       "source": "sillytavern-public",
@@ -26432,7 +26432,7 @@
       "publicPath": "scripts/macros/engine/MacroCstWalker.js",
       "relativePath": "scripts/macros/engine/MacroCstWalker.js",
       "extension": ".js",
-      "sizeBytes": 57594
+      "sizeBytes": 58231
     },
     {
       "source": "sillytavern-public",
@@ -26474,7 +26474,7 @@
       "publicPath": "scripts/macros/engine/MacroLexer.js",
       "relativePath": "scripts/macros/engine/MacroLexer.js",
       "extension": ".js",
-      "sizeBytes": 19453
+      "sizeBytes": 19916
     },
     {
       "source": "sillytavern-public",
@@ -26495,7 +26495,14 @@
       "publicPath": "scripts/macros/macro-system.js",
       "relativePath": "scripts/macros/macro-system.js",
       "extension": ".js",
-      "sizeBytes": 3365
+      "sizeBytes": 3396
+    },
+    {
+      "source": "sillytavern-public",
+      "publicPath": "scripts/message-formatter.js",
+      "relativePath": "scripts/message-formatter.js",
+      "extension": ".js",
+      "sizeBytes": 10793
     },
     {
       "source": "sillytavern-public",
@@ -26509,7 +26516,7 @@
       "publicPath": "scripts/openai.js",
       "relativePath": "scripts/openai.js",
       "extension": ".js",
-      "sizeBytes": 299442
+      "sizeBytes": 307267
     },
     {
       "source": "sillytavern-public",
@@ -26523,28 +26530,28 @@
       "publicPath": "scripts/popup.js",
       "relativePath": "scripts/popup.js",
       "extension": ".js",
-      "sizeBytes": 46470
+      "sizeBytes": 47025
     },
     {
       "source": "sillytavern-public",
       "publicPath": "scripts/power-user.js",
       "relativePath": "scripts/power-user.js",
       "extension": ".js",
-      "sizeBytes": 171836
+      "sizeBytes": 172896
     },
     {
       "source": "sillytavern-public",
       "publicPath": "scripts/preset-manager.js",
       "relativePath": "scripts/preset-manager.js",
       "extension": ".js",
-      "sizeBytes": 45863
+      "sizeBytes": 46318
     },
     {
       "source": "sillytavern-public",
       "publicPath": "scripts/reasoning.js",
       "relativePath": "scripts/reasoning.js",
       "extension": ".js",
-      "sizeBytes": 66869
+      "sizeBytes": 68726
     },
     {
       "source": "sillytavern-public",
@@ -26607,7 +26614,7 @@
       "publicPath": "scripts/slash-commands.js",
       "relativePath": "scripts/slash-commands.js",
       "extension": ".js",
-      "sizeBytes": 293902
+      "sizeBytes": 295254
     },
     {
       "source": "sillytavern-public",
@@ -26810,7 +26817,7 @@
       "publicPath": "scripts/st-context.js",
       "relativePath": "scripts/st-context.js",
       "extension": ".js",
-      "sizeBytes": 10759
+      "sizeBytes": 10862
     },
     {
       "source": "sillytavern-public",
@@ -26852,7 +26859,7 @@
       "publicPath": "scripts/tags.js",
       "relativePath": "scripts/tags.js",
       "extension": ".js",
-      "sizeBytes": 118394
+      "sizeBytes": 118581
     },
     {
       "source": "sillytavern-public",
@@ -27230,7 +27237,7 @@
       "publicPath": "scripts/templates/userReset.html",
       "relativePath": "scripts/templates/userReset.html",
       "extension": ".html",
-      "sizeBytes": 1027
+      "sizeBytes": 1029
     },
     {
       "source": "sillytavern-public",
@@ -27279,7 +27286,7 @@
       "publicPath": "scripts/textgen-models.js",
       "relativePath": "scripts/textgen-models.js",
       "extension": ".js",
-      "sizeBytes": 47560
+      "sizeBytes": 49349
     },
     {
       "source": "sillytavern-public",
@@ -27293,14 +27300,14 @@
       "publicPath": "scripts/tokenizers.js",
       "relativePath": "scripts/tokenizers.js",
       "extension": ".js",
-      "sizeBytes": 42851
+      "sizeBytes": 42875
     },
     {
       "source": "sillytavern-public",
       "publicPath": "scripts/tool-calling.js",
       "relativePath": "scripts/tool-calling.js",
       "extension": ".js",
-      "sizeBytes": 48346
+      "sizeBytes": 48987
     },
     {
       "source": "sillytavern-public",
@@ -27363,7 +27370,7 @@
       "publicPath": "scripts/utils.js",
       "relativePath": "scripts/utils.js",
       "extension": ".js",
-      "sizeBytes": 112276
+      "sizeBytes": 113042
     },
     {
       "source": "sillytavern-public",
@@ -27384,14 +27391,14 @@
       "publicPath": "scripts/world-info.js",
       "relativePath": "scripts/world-info.js",
       "extension": ".js",
-      "sizeBytes": 259580
+      "sizeBytes": 265081
     },
     {
       "source": "sillytavern-public",
       "publicPath": "style.css",
       "relativePath": "style.css",
       "extension": ".css",
-      "sizeBytes": 144084
+      "sizeBytes": 144457
     },
     {
       "source": "sillytavern-public",
