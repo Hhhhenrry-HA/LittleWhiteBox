@@ -22,6 +22,7 @@ const props = defineProps<XiaobaiOsAppProps>();
 const state = ref(structuredClone(toRaw(props.initialState as TradingView)));
 const page = ref<Market | 'assets' | 'markets'>('markets'), side = ref<'buy' | 'sell'>('buy'), intent = ref<'open' | 'close'>('open');
 const orderType = ref<'limit' | 'market'>('limit'), price = ref(''), quantity = ref(''), leverage = ref(5);
+const sizing = ref<'margin' | 'quantity'>('margin'), marginInput = ref('');
 const busy = ref(false), error = ref(''), notice = ref('');
 const tab = ref<'orders' | 'position' | 'fills'>('orders'), chart = ref(false), interval = ref('1m');
 const chartBusy = ref(false), chartOrigin = ref(false);
@@ -37,13 +38,24 @@ const pendingOrder = ref<Record<string, unknown> | null>(null);
 const aphorism = ref(0), now = ref(Date.now());
 let unsubscribe = () => {}, clock: ReturnType<typeof setInterval> | null = null, aphorismClock: ReturnType<typeof setInterval> | null = null, noticeTimer: ReturnType<typeof setTimeout> | null = null;
 let generation = 0;
+let awaitingFirstPrice = true;
 const market = computed<Market>(() => page.value === 'futures' ? 'futures' : 'spot');
 const quote = computed(() => state.value.quotes[market.value][selected.value]);
 const book = computed(() => state.value.books[market.value][selected.value]);
-const stale = computed(() => !book.value || now.value - book.value.at > RULES.quoteLifetime || (market.value === 'futures' && (!quote.value.markAt || now.value - quote.value.markAt > RULES.quoteLifetime)));
+const spec = computed(() => state.value.specifications[market.value][selected.value]);
+const stale = computed(() => !spec.value || !book.value || now.value - book.value.at > RULES.quoteLifetime || (market.value === 'futures' && (!quote.value.markAt || now.value - quote.value.markAt > RULES.quoteLifetime)));
+const quoteStale = computed(() => !quote.value.at || now.value - quote.value.at > RULES.quoteLifetime);
+const connection = computed(() => !quote.value.at ? COPY.quoteUnavailable : quoteStale.value ? COPY.stale : !chart.value && stale.value ? COPY.waitingBook : '');
 const disabled = computed(() => busy.value || !state.value.ready || state.value.status !== 'ready');
-const chosenPrice = computed(() => orderType.value === 'limit' ? readUnits(price.value) : BigInt((side.value === 'buy' ? book.value?.asks : book.value?.bids)?.[0]?.[0] ?? '0'));
-const q = computed(() => readUnits(quantity.value));
+const chosenPrice = computed(() => pendingOrder.value ? BigInt(String(pendingOrder.value.price)) : orderType.value === 'limit' ? readUnits(price.value) : BigInt((side.value === 'buy' ? book.value?.asks : book.value?.bids)?.[0]?.[0] ?? '0'));
+const marginSizing = computed(() => market.value === 'futures' && intent.value === 'open' && sizing.value === 'margin');
+const q = computed(() => {
+    if (pendingOrder.value) { return BigInt(String(pendingOrder.value.quantity)); }
+    if (!marginSizing.value) { return readUnits(quantity.value); }
+    if (!spec.value || chosenPrice.value <= 0n) { return 0n; }
+    const step = BigInt(orderType.value === 'market' ? spec.value.marketStep : spec.value.step);
+    return readUnits(marginInput.value) * BigInt(leverage.value) * UNIT / chosenPrice.value / step * step;
+});
 const notional = computed(() => mul(chosenPrice.value, q.value));
 const estimatedFee = computed(() => mul(market.value === 'spot' && side.value === 'buy' ? q.value : notional.value, feeRate(market.value, false)));
 const estimatedMargin = computed(() => ceilDiv(notional.value, BigInt(leverage.value)));
@@ -83,9 +95,9 @@ const fundingCountdown = computed(() => {
     const remaining = Math.max(0, Math.floor((quote.value.fundingAt - now.value) / 1000));
     return [Math.floor(remaining / 3600), Math.floor(remaining / 60) % 60, remaining % 60].map(v => String(v).padStart(2, '0')).join(':');
 });
-const visibleCandles = computed(() => {
+const visibleChart = computed(() => {
     const c = state.value.chart;
-    return c?.symbol === selected.value && c.market === market.value && c.interval === interval.value ? c.candles : [];
+    return c?.symbol === selected.value && c.market === market.value && c.interval === interval.value ? c : null;
 });
 const fundsMaximum = computed(() => {
     if (sheet.value === 'exchange') { return direction.value === 1 ? BigInt(state.value.wallet) * UNIT : BigInt(state.value.free.usdt) / UNIT * UNIT; }
@@ -103,7 +115,8 @@ async function request(type: string, payload: unknown = {}) {
 function openSheet(which: typeof sheet.value) { sheet.value = which; error.value = ''; funds.value = ''; direction.value = 1; actionId.value = `crypto:${createStorageId()}`; }
 function closeSheet() { if (!busy.value) { sheet.value = null; pendingOrder.value = null; error.value = ''; } }
 function resetOrder() {
-    intent.value = 'open'; side.value = 'buy'; price.value = ''; quantity.value = ''; interval.value = '1m';
+    intent.value = 'open'; side.value = 'buy'; awaitingFirstPrice = quote.value.price === '0';
+    price.value = awaitingFirstPrice ? '' : decimal(BigInt(quote.value.price)); quantity.value = ''; marginInput.value = ''; interval.value = '1m';
     tab.value = page.value === 'futures' ? 'position' : 'orders'; error.value = ''; notice.value = '';
     leverage.value = position.value?.leverage ?? Math.min(leverage.value, CONTRACTS[selected.value].maxLeverage);
 }
@@ -115,10 +128,14 @@ function selectPair(symbol: Symbol, fromList = false) {
 }
 function showPosition(symbol: Symbol) { selected.value = symbol; switchPage('futures'); }
 function tradeFromChart() { chart.value = false; chartOrigin.value = false; }
-function pickPrice(value: string) { orderType.value = 'limit'; price.value = decimal(BigInt(value)); }
+function keepEnteredPrice() { awaitingFirstPrice = false; }
+function pickPrice(value: string) { keepEnteredPrice(); orderType.value = 'limit'; price.value = decimal(BigInt(value)); }
 function chooseFraction(percent: number) {
     const spec = state.value.specifications[market.value][selected.value]; if (!spec || chosenPrice.value <= 0n) { return; }
     const available = BigInt(availableBalance.value) * BigInt(percent) / 100n;
+    if (marginSizing.value) {
+        marginInput.value = decimal(available * UNIT / (UNIT + RULES.takerFee * BigInt(leverage.value))); return;
+    }
     const step = BigInt(orderType.value === 'market' ? spec.marketStep : spec.step);
     let result = balanceUnit.value !== 'USDT' ? available : available * UNIT / chosenPrice.value;
     if (market.value === 'futures' && intent.value === 'open') { result = available * UNIT * UNIT * BigInt(leverage.value) / chosenPrice.value / (UNIT + RULES.takerFee * BigInt(leverage.value)); }
@@ -130,7 +147,8 @@ function beginOrder() {
     if (q.value <= 0n || chosenPrice.value <= 0n) { error.value = errorText('trade_amount'); return; }
     openSheet('order');
     pendingOrder.value = { symbol: selected.value, market: market.value, side: side.value, intent: intent.value, type: orderType.value,
-        price: chosenPrice.value.toString(), quantity: q.value.toString(), leverage: leverage.value };
+        price: chosenPrice.value.toString(), quantity: q.value.toString(), leverage: leverage.value,
+        ...(marginSizing.value ? { marginBudget: readUnits(marginInput.value).toString() } : {}) };
 }
 async function submit() {
     if (busy.value) { return; } busy.value = true; error.value = ''; const opened = sheet.value;
@@ -144,7 +162,7 @@ async function submit() {
             const n = readUnits(funds.value); if (n <= 0n || n > fundsMaximum.value) { throw new Error('trade_amount'); }
             await request('transfer', { actionId: actionId.value, quantity: (n * BigInt(direction.value)).toString() }); notice.value = COPY.transferSuccess;
         } else if (opened === 'resume') { await request('resume', { symbol: selected.value, actionId: actionId.value }); }
-        sheet.value = null; pendingOrder.value = null; quantity.value = '';
+        sheet.value = null; pendingOrder.value = null; quantity.value = ''; marginInput.value = '';
     } catch (caught) { error.value = errorText(caught); }
     finally { busy.value = false; }
 }
@@ -183,7 +201,7 @@ function syncPayments() {
     if (!state.value.payments.account || state.value.payments.busy) { return; }
     void request('payments/sync').catch(caught => console.error(COPY.payments, caught));
 }
-watch([() => quote.value.price, selected, market], ([value]) => { if (!price.value && value !== '0') { price.value = decimal(BigInt(value)); } });
+watch(() => quote.value.price, value => { if (awaitingFirstPrice && value !== '0') { price.value = decimal(BigInt(value)); awaitingFirstPrice = false; } });
 watch(() => position.value?.leverage, value => { if (value && page.value === 'futures') { leverage.value = value; } });
 watch(notice, value => { if (noticeTimer) { clearTimeout(noticeTimer); } if (value) { noticeTimer = setTimeout(() => { notice.value = ''; }, 3000); } });
 onMounted(() => {
@@ -191,7 +209,7 @@ onMounted(() => {
     unsubscribe = props.bridge.subscribe(message => { if (message.type === 'crypto-trading/state') { apply((message.payload as { state: TradingView }).state); } });
     clock = setInterval(() => { now.value = Date.now(); }, 1000);
     aphorismClock = setInterval(() => { aphorism.value = (aphorism.value + 1) % APHORISMS.length; }, 21000);
-    if (quote.value.price !== '0') { price.value = decimal(BigInt(quote.value.price)); }
+    if (quote.value.price !== '0') { price.value = decimal(BigInt(quote.value.price)); awaitingFirstPrice = false; }
 });
 onBeforeUnmount(() => { window.removeEventListener('online', syncPayments); generation++; unsubscribe(); if (clock) { clearInterval(clock); } if (aphorismClock) { clearInterval(aphorismClock); } if (noticeTimer) { clearTimeout(noticeTimer); } });
 </script>
@@ -199,18 +217,20 @@ onBeforeUnmount(() => { window.removeEventListener('online', syncPayments); gene
 <template>
     <main class="ct-app">
         <header class="ct-header"><h1>{{ COPY.title }}</h1><div><button type="button" class="ct-text" @click="openSheet('fees')">{{ COPY.feeRules }}</button></div></header>
-        <aside v-if="(error && !sheet) || state.message || recovery.message || recovery.recovering || !['ready', 'loading'].includes(state.status)" class="ct-notice" role="status"><span>{{ (error && !sheet ? error : '') || (recovery.recovering ? COPY.restoring : state.status === 'unconfirmed' ? COPY.uncertain : recovery.message || state.message || COPY.failed) }}</span><button type="button" :disabled="busy" @click="refresh">{{ state.status === 'unconfirmed' ? COPY.save : COPY.refresh }}</button><button v-if="recovery.missingHistory" type="button" @click="openSheet('resume')">{{ COPY.resume }}</button></aside>
+        <aside v-if="(error && !sheet) || state.message || recovery.message || recovery.recovering || !['ready', 'loading', 'saving'].includes(state.status)" class="ct-notice" role="status"><span>{{ (error && !sheet ? error : '') || (recovery.recovering ? COPY.restoring : state.status === 'unconfirmed' ? COPY.uncertain : recovery.message || state.message || COPY.failed) }}</span><button type="button" :disabled="busy" @click="refresh">{{ state.status === 'unconfirmed' ? COPY.save : COPY.refresh }}</button><button v-if="recovery.missingHistory" type="button" @click="openSheet('resume')">{{ COPY.resume }}</button></aside>
         <div v-if="notice" class="ct-toast" role="status" @click="notice = ''">{{ notice }}</div>
         <div class="ct-scroll">
             <MarketList v-if="page === 'markets'" :quotes="state.quotes[listMarket]" :market="listMarket" :now="now" @market="listMarket = $event" @select="selectPair($event, true)" />
             <template v-else-if="page !== 'assets'">
                 <div class="ct-pair"><div><button type="button" class="ct-pair-picker" :aria-label="COPY.selectPair" @click="openSheet('pairs')"><strong>{{ page === 'spot' ? instrument.base + '/USDT' : selected }}</strong><TradeIcon name="chevron" /></button><span v-if="page === 'futures'" class="ct-perpetual">{{ COPY.perpetual }}</span><small :class="Number(quote.change) < 0 ? 'is-down' : 'is-up'">{{ Number(quote.change) > 0 ? '+' : '' }}{{ Number(quote.change).toFixed(2) }}%</small></div><button type="button" :aria-label="chart ? COPY.trade : COPY.chart" :aria-pressed="chart" @click="chart = !chart"><TradeIcon :name="chart ? 'spot' : 'futures'" /></button></div>
-                <div class="ct-aphorism"><div><span :key="aphorism">{{ APHORISMS[aphorism] }}</span></div></div>
-                <div v-if="stale" class="ct-connection"><i />{{ quote.price === '0' ? COPY.quoteUnavailable : COPY.stale }}<button type="button" :disabled="busy" @click="refresh">{{ COPY.reconnect }}</button></div>
+                <div class="ct-market-strip">
+                    <div class="ct-aphorism"><div><span :key="aphorism">{{ APHORISMS[aphorism] }}</span></div></div>
+                    <div v-if="connection" class="ct-connection"><i />{{ connection }}<button type="button" :disabled="busy" @click="refresh">{{ COPY.reconnect }}</button></div>
+                </div>
                 <template v-if="chart">
                     <div class="ct-chart-price"><strong :class="Number(quote.change) < 0 ? 'is-down' : 'is-up'">{{ quote.price === '0' ? '—' : display(quote.price) }}</strong><span>USDT</span></div>
-                    <div class="ct-periods"><button v-for="period in ['1m', '15m', '1h', '4h', '1d']" :key="period" type="button" :class="{ active: interval === period }" @click="changeInterval(period)">{{ period }}</button><span v-if="chartBusy">…</span></div>
-                    <Candles :candles="visibleCandles" :interval="interval" />
+                    <div class="ct-periods"><button v-for="period in ['1m', '15m', '1h', '4h', '1d']" :key="period" type="button" :class="{ active: interval === period }" @click="changeInterval(period)">{{ period }}</button><span v-if="visibleChart?.historyDelayed">{{ COPY.chartRetry }}</span><span v-else-if="chartBusy">…</span></div>
+                    <Candles :key="market + selected + interval" :data="visibleChart" :interval="interval" />
                 </template>
                 <div v-if="!chart" class="ct-terminal">
                     <form class="ct-order-form" @submit.prevent="beginOrder">
@@ -218,10 +238,14 @@ onBeforeUnmount(() => { window.removeEventListener('online', syncPayments); gene
                         <div v-if="page === 'futures'" class="ct-open-close"><button type="button" :class="{ active: intent === 'open' }" @click="intent = 'open'">{{ COPY.open }}</button><button type="button" :class="{ active: intent === 'close' }" @click="closePosition">{{ COPY.close }}</button></div>
                         <div class="ct-side"><button type="button" class="buy" :class="{ active: side === 'buy' }" @click="side = 'buy'">{{ page === 'spot' ? COPY.buy : intent === 'open' ? COPY.long : COPY.closeShort }}</button><button type="button" class="sell" :class="{ active: side === 'sell' }" @click="side = 'sell'">{{ page === 'spot' ? COPY.sell : intent === 'open' ? COPY.short : COPY.closeLong }}</button></div>
                         <select v-model="orderType" :aria-label="COPY.limit"><option value="limit">{{ COPY.limit }}</option><option value="market">{{ COPY.market }}</option></select>
-                        <label class="ct-input"><input v-if="orderType === 'limit'" v-model="price" inputmode="decimal" :aria-label="COPY.price" :placeholder="COPY.price"><span v-else class="ct-market-price">{{ COPY.market }}</span><span>USDT</span></label>
-                        <label class="ct-input"><input v-model="quantity" inputmode="decimal" :aria-label="COPY.quantity" :placeholder="COPY.quantity"><span>{{ instrument.base }}</span></label>
+                        <label class="ct-input"><input v-if="orderType === 'limit'" v-model="price" inputmode="decimal" :aria-label="COPY.price" :placeholder="COPY.price" @input="keepEnteredPrice"><span v-else class="ct-market-price">{{ COPY.market }}</span><span>USDT</span></label>
+                        <div v-if="page === 'futures' && intent === 'open'" class="ct-size-mode">
+                            <button v-for="mode in ['margin','quantity'] as const" :key="mode" type="button" :aria-pressed="sizing === mode" @click="sizing = mode">{{ COPY[mode] }}</button>
+                        </div>
+                        <label v-if="marginSizing" class="ct-input"><input v-model="marginInput" inputmode="decimal" :aria-label="COPY.margin" :placeholder="COPY.margin"><span>USDT</span></label>
+                        <label v-else class="ct-input"><input v-model="quantity" inputmode="decimal" :aria-label="COPY.quantity" :placeholder="COPY.quantity"><span>{{ instrument.base }}</span></label>
                         <div class="ct-fractions"><button v-for="percent in [25, 50, 75, 100]" :key="percent" type="button" @click="chooseFraction(percent)">{{ percent }}%</button></div>
-                        <dl class="ct-estimate"><div><dt>{{ COPY.available }}</dt><dd>{{ display(availableBalance, balanceUnit !== 'USDT' ? 8 : 2) }} <button type="button" :aria-label="page === 'spot' ? COPY.exchange : COPY.transfer" @click="openSheet(page === 'spot' ? 'exchange' : 'transfer')"><TradeIcon name="swap" /></button></dd></div><div><dt>{{ COPY.total }}</dt><dd>{{ display(notional) }} <small>USDT</small></dd></div><div v-if="page === 'futures' && intent === 'open'"><dt>{{ COPY.margin }}</dt><dd>{{ display(estimatedMargin) }}</dd></div><div><dt>{{ COPY.fee }}</dt><dd>{{ display(estimatedFee, page === 'spot' && side === 'buy' ? 8 : 4) }}<small>{{ page === 'spot' && side === 'buy' ? ' ' + instrument.base : ' USDT' }}</small></dd></div></dl>
+                        <dl class="ct-estimate"><div><dt>{{ COPY.available }}</dt><dd>{{ display(availableBalance, balanceUnit !== 'USDT' ? 8 : 2) }} <button type="button" :aria-label="page === 'spot' ? COPY.exchange : COPY.transfer" @click="openSheet(page === 'spot' ? 'exchange' : 'transfer')"><TradeIcon name="swap" /></button></dd></div><div><dt>{{ COPY.total }}</dt><dd>{{ display(notional) }} <small>USDT</small></dd></div><div v-if="page === 'futures' && intent === 'open'"><dt>{{ marginSizing ? COPY.quantity : COPY.margin }}</dt><dd>{{ marginSizing ? decimal(q) : display(estimatedMargin) }} <small>{{ marginSizing ? instrument.base : 'USDT' }}</small></dd></div><div><dt>{{ COPY.fee }}</dt><dd>{{ display(estimatedFee, page === 'spot' && side === 'buy' ? 8 : 4) }}<small>{{ page === 'spot' && side === 'buy' ? ' ' + instrument.base : ' USDT' }}</small></dd></div></dl>
                         <button class="ct-submit" :class="side === 'buy' ? 'buy' : 'sell'" type="submit" :disabled="disabled || stale || (page === 'futures' && (recovery.recovering || recovery.failed))">{{ busy ? COPY.pending : page === 'futures' && (recovery.recovering || recovery.failed) ? COPY.settling : buttonLabel }}</button>
                     </form>
                     <OrderBook :base="instrument.base" :book="book" :price="quote.price" :change="quote.change" @price="pickPrice" />

@@ -96,5 +96,22 @@
 .ct-change-pill.is-down { background:color-mix(in srgb,var(--ct-red) 10%,transparent); }
 .ct-market-row.selected .ct-market-name b { color:var(--ct-accent); }
 .ct-market-list.is-compact { padding:0; }
+.ct-market-strip { height:32px; display:flex; align-items:center; gap:10px; margin:0 18px 6px; }
+.ct-market-strip .ct-aphorism { flex:1; min-width:0; margin:0; height:100%; overflow:hidden; }
+.ct-market-strip .ct-connection { flex:none; margin:0; white-space:nowrap; }
+.ct-size-mode { display:flex; gap:14px; }
+.ct-size-mode button { min-height:26px; font-size:12px; color:var(--ct-muted); }
+.ct-size-mode button[aria-pressed=true] { color:var(--ct-ink); box-shadow:inset 0 -2px var(--ct-accent); }
+.ct-scroll { overflow-anchor:none; scrollbar-gutter:stable; }
+.ct-book-levels button span,.ct-book-price { white-space:nowrap; }
+.ct-notice,.ct-toast { position:absolute; inset:auto 8px calc(64px + env(safe-area-inset-bottom)) 8px; z-index:5; border-radius:5px; box-shadow:0 2px 10px #0002; }
+.ct-notice { z-index:6; }
+.ct-app { position:relative; }
+.ct-estimate>div { flex-wrap:nowrap; }
+.ct-chart-panel { position:relative; }
+.ct-candle-detail { position:absolute; right:8px; top:6px; pointer-events:none; padding:7px 10px; border:1px solid var(--ct-line); border-radius:5px; background:var(--ct-bg); color:var(--ct-ink); font-size:11px; font-variant-numeric:tabular-nums; box-shadow:0 2px 8px #0001; }
+.ct-candle-detail time { display:block; color:var(--ct-muted); margin-bottom:3px; }
+.ct-candle-detail dl { display:grid; grid-template-columns:auto auto; column-gap:12px; }
+.ct-candle-detail dd { text-align:right; }
 @media(max-width:350px) { .ct-market-list { padding-inline:12px; }.ct-market-columns,.ct-market-row { grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) 76px; gap:8px; }.ct-market-name .ct-coin { display:none; }.ct-market-last { font-size:14px; }.ct-market-name b { font-size:15px; }.ct-change-pill { font-size:12px; } }
 @media(min-width:600px) { .ct-market-list { padding-inline:32px; }.ct-market-columns,.ct-market-row { grid-template-columns:minmax(0,1.6fr) 1fr 120px; gap:28px; }.ct-market-row { min-height:92px; }.ct-market-last { font-size:18px; }.ct-market-name b { font-size:18px; } }

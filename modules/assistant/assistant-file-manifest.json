@@ -15372,7 +15372,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/apps/crypto-trading/copy.ts",
       "relativePath": "modules/xiaobai-os/apps/crypto-trading/copy.ts",
       "extension": ".ts",
-      "sizeBytes": 8382
+      "sizeBytes": 8728
     },
     {
       "source": "littlewhitebox",
@@ -15386,14 +15386,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/apps/crypto-trading/host/runtime.ts",
       "relativePath": "modules/xiaobai-os/apps/crypto-trading/host/runtime.ts",
       "extension": ".ts",
-      "sizeBytes": 26675
+      "sizeBytes": 26966
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/apps/crypto-trading/market/binance.ts",
       "relativePath": "modules/xiaobai-os/apps/crypto-trading/market/binance.ts",
       "extension": ".ts",
-      "sizeBytes": 13418
+      "sizeBytes": 16846
     },
     {
       "source": "littlewhitebox",
@@ -15491,7 +15491,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/apps/crypto-trading/ui/Candles.vue",
       "relativePath": "modules/xiaobai-os/apps/crypto-trading/ui/Candles.vue",
       "extension": ".vue",
-      "sizeBytes": 3037
+      "sizeBytes": 6686
     },
     {
       "source": "littlewhitebox",
@@ -15505,14 +15505,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/apps/crypto-trading/ui/OrderBook.vue",
       "relativePath": "modules/xiaobai-os/apps/crypto-trading/ui/OrderBook.vue",
       "extension": ".vue",
-      "sizeBytes": 2110
+      "sizeBytes": 2084
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/apps/crypto-trading/ui/PaymentsSheet.vue",
       "relativePath": "modules/xiaobai-os/apps/crypto-trading/ui/PaymentsSheet.vue",
       "extension": ".vue",
-      "sizeBytes": 13654
+      "sizeBytes": 13786
     },
     {
       "source": "littlewhitebox",
@@ -15533,7 +15533,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/apps/crypto-trading/ui/TradingApp.vue",
       "relativePath": "modules/xiaobai-os/apps/crypto-trading/ui/TradingApp.vue",
       "extension": ".vue",
-      "sizeBytes": 33430
+      "sizeBytes": 35822
     },
     {
       "source": "littlewhitebox",
@@ -15547,7 +15547,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/apps/crypto-trading/ui/trading.css",
       "relativePath": "modules/xiaobai-os/apps/crypto-trading/ui/trading.css",
       "extension": ".css",
-      "sizeBytes": 18440
+      "sizeBytes": 19860
     },
     {
       "source": "littlewhitebox",
@@ -21525,7 +21525,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/docs/crypto-trading-app-target-design.md",
       "relativePath": "modules/xiaobai-os/docs/crypto-trading-app-target-design.md",
       "extension": ".md",
-      "sizeBytes": 13165
+      "sizeBytes": 13472
     },
     {
       "source": "littlewhitebox",
@@ -21945,7 +21945,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/domains/crypto-trading/orders.ts",
       "relativePath": "modules/xiaobai-os/domains/crypto-trading/orders.ts",
       "extension": ".ts",
-      "sizeBytes": 9745
+      "sizeBytes": 10158
     },
     {
       "source": "littlewhitebox",
@@ -23114,14 +23114,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/tests/crypto-multi.test.js",
       "relativePath": "modules/xiaobai-os/tests/crypto-multi.test.js",
       "extension": ".js",
-      "sizeBytes": 11781
+      "sizeBytes": 12967
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/tests/crypto-payment-runtime.test.js",
       "relativePath": "modules/xiaobai-os/tests/crypto-payment-runtime.test.js",
       "extension": ".js",
-      "sizeBytes": 7510
+      "sizeBytes": 7781
     },
     {
       "source": "littlewhitebox",
@@ -23135,14 +23135,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/tests/crypto-recovery-runtime.test.js",
       "relativePath": "modules/xiaobai-os/tests/crypto-recovery-runtime.test.js",
       "extension": ".js",
-      "sizeBytes": 24627
+      "sizeBytes": 24891
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/tests/crypto-trading.test.js",
       "relativePath": "modules/xiaobai-os/tests/crypto-trading.test.js",
       "extension": ".js",
-      "sizeBytes": 14492
+      "sizeBytes": 15308
     },
     {
       "source": "littlewhitebox",
@@ -24374,7 +24374,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/style.css",
       "relativePath": "style.css",
       "extension": ".css",
-      "sizeBytes": 14427
+      "sizeBytes": 14395
     },
     {
       "source": "littlewhitebox",

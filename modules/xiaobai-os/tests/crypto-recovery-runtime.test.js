@@ -24,6 +24,10 @@ async function fixture(t) {
     ] })) };
     t.mock.method(globalThis, 'fetch', async (url, init) => {
         if (String(url).includes('exchangeInfo')) { await hooks.metadata(); return Response.json(info); }
+        if (String(url).includes('ticker/24hr')) {
+            const symbol = new URL(url).searchParams.get('symbol');
+            return Response.json({ symbol, closeTime: now, lastPrice: prices[symbol], quoteVolume: '1000', priceChangePercent: '1' });
+        }
         requests.push(new URL(url)); return Response.json(await hooks.history(new URL(url), init));
     });
     t.mock.property(globalThis, 'WebSocket', class { constructor(url) { this.url = url; sockets.push(this); } close() {} });

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { setImmediate } from 'node:timers/promises';
 import { units, decimal } from '../domains/crypto-trading/money.js';
 import { project, validateTrading } from '../domains/crypto-trading/ledger.js';
 import { SYMBOLS } from '../domains/crypto-trading/instruments.js';
@@ -30,7 +31,11 @@ function run(data, o) {
 }
 function transport(t) {
     const sockets = [];
-    t.mock.method(globalThis, 'fetch', async url => ({ ok: true, json: async () => String(url).includes('exchangeInfo') ? info : [] }));
+    t.mock.method(globalThis, 'fetch', async url => {
+        const symbol = new URL(url).searchParams.get('symbol');
+        return Response.json(String(url).includes('exchangeInfo') ? info : String(url).includes('ticker/24hr')
+            ? { symbol, closeTime: Date.now(), lastPrice: String(prices[symbol]), quoteVolume: '1000', priceChangePercent: '1' } : []);
+    });
     const original = globalThis.WebSocket;
     globalThis.WebSocket = class { constructor(url) { this.url = url; sockets.push(this); } close() {} };
     t.after(() => { globalThis.WebSocket = original; });
@@ -148,6 +153,19 @@ test('placing orders cannot freshen an old mark; fresh LTC remains tradable', as
     feed(depth, 'LTCUSDT', 'depth20@100ms', { u: 1, b: [['50', '20']], a: [['50', '20']] });
     const result = await call('order', { ...order('LTCUSDT', 'futures', 'ltc', { quantity: u('0.1') }), actionId: 'test:ltc' });
     assert.ok(result.positions.LTCUSDT); assert.equal(project(service.data()).positions.BTCUSDT.quantity, units('0.001'));
+});
+
+test('futures snapshots show the right contract without creating execution evidence or overwriting a newer tick', async t => {
+    const sockets = transport(t), callbacks = [];
+    const market = createMarket({ book() { callbacks.push('book'); }, trade() { callbacks.push('trade'); }, mark() { callbacks.push('mark'); },
+        changed() {}, disconnected() {}, error(error) { throw error; } });
+    t.after(() => market.stop()); market.start();
+    feed(sockets.find(s => s.url.includes('/market/')), 'LTCUSDT', 'ticker', { e:'24hrTicker', c:'123', P:'5', q:'9000', E:Date.now()+1000 });
+    await setImmediate();
+    assert.equal(market.quotes.futures.BTCUSDT.price, u(prices.BTCUSDT));
+    assert.equal(market.quotes.futures.LTCUSDT.price, u(123));
+    assert.equal(market.quotes.futures.BTCUSDT.markAt, 0);
+    assert.deepEqual(market.books.futures, {}); assert.deepEqual(callbacks, []);
 });
 
 test('each chart interval consumes its live stream; abandoned symbol ticks cannot replace it', async t => {

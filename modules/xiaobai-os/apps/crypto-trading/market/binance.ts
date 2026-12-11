@@ -9,10 +9,10 @@ const WS = { spot: 'wss://data-stream.binance.vision/stream?streams=', futures: 
 export interface Quote {
     price: string; change: string; volume: string; at: number; mark: string; markAt: number; funding: string; fundingAt: number;
 }
-export interface Chart { market: Market; symbol: Symbol; interval: string; candles: Candle[] }
+export interface Chart { market: Market; symbol: Symbol; interval: string; candles: Candle[]; revision: number; historyDelayed: boolean }
 export interface MarketCallbacks {
     book(book: Book): void; trade(trade: Trade): void; mark(symbol: Symbol, price: string, at: number, next: number): void;
-    changed(): void; disconnected(market: Market): void; error(error: unknown): void;
+    changed(): void; disconnected(market: Market, depthLost: boolean): void; error(error: unknown): void;
 }
 const initialQuote = (): Quote => ({ price: '0', change: '0', volume: '0', at: 0, mark: '0', markAt: 0, funding: '0', fundingAt: 0 });
 const integer = (value: unknown) => {
@@ -63,16 +63,38 @@ export function createMarket(callbacks: MarketCallbacks) {
     const metadataRetry: Record<Market, { loading: boolean; at: number }> = { spot: { loading: false, at: 0 }, futures: { loading: false, at: 0 } };
     type SocketKey = Market | 'futuresDepth' | 'chart';
     const sockets: Partial<Record<SocketKey, WebSocket>> = {}, reconnects: Partial<Record<SocketKey, ReturnType<typeof setTimeout>>> = {};
-    const lastMessages = new Map<WebSocket, number>();
+    const deadlines = new Map<WebSocket, number>();
     let active = false, generation = 0, abort = new AbortController(), watchdog: ReturnType<typeof setInterval> | null = null;
-    let chart: Chart | null = null, chartGeneration = 0;
+    let chart: Chart | null = null, reconnectChart: (() => void) | undefined, stopSnapshot: (() => void) | undefined;
+    let chartRevision = 0;
+    let tickerRetries = symbolMap(() => 0);
+    // Display quotes only. A REST snapshot must never drive fills or risk settlement.
+    async function readFuturesTicker(symbol: Symbol) {
+        const retries = tickerRetries, now = Date.now(), quote = quotes.futures[symbol];
+        if (now < retries[symbol] || (quote.at && now - quote.at < RULES.quoteLifetime)) { return; }
+        retries[symbol] = Infinity;
+        try {
+            const row = await publicGet('futures', 'ticker/24hr', { symbol }, abort.signal) as Record<string, unknown>;
+            if (retries !== tickerRetries) { return; }
+            if (row.symbol !== symbol) { throw new Error('trade_protocol'); }
+            const at = time(row.closeTime);
+            if (at > quote.at) {
+                Object.assign(quote, { price: money(row.lastPrice), change: String(row.priceChangePercent), volume: money(row.quoteVolume), at });
+                callbacks.changed();
+            }
+        } catch (error) { if (retries === tickerRetries) { callbacks.error(error); } }
+        finally { retries[symbol] = Date.now() + RULES.quoteLifetime; }
+    }
     function disconnect(market: Market, key: SocketKey, ws: WebSocket) {
         if (sockets[key] !== ws) { return; }
-        delete sockets[key]; lastMessages.delete(ws); ws.close();
+        delete sockets[key]; deadlines.delete(ws); ws.close();
         if (key === 'futures') { for (const symbol of SYMBOLS) { quotes.futures[symbol].markAt = 0; } }
-        if (key !== 'chart') { books[market] = {}; callbacks.disconnected(market); }
+        if (key !== 'chart') {
+            if (key !== 'futures') { books[market] = {}; }
+            callbacks.disconnected(market, key !== 'futures');
+        }
         if (active) { reconnects[key] = setTimeout(() => {
-            if (key === 'chart') { if (chart) { void history(chart.market, chart.symbol, chart.interval).catch(callbacks.error); } }
+            if (key === 'chart') { reconnectChart?.(); }
             else { connect(market, key === 'futuresDepth'); }
         }, 3500); }
     }
@@ -100,7 +122,8 @@ export function createMarket(callbacks: MarketCallbacks) {
         });
         const endpoint = depthOnly ? 'wss://fstream.binance.com/public/stream?streams=' : WS[market];
         const ws = new WebSocket(endpoint + streams.join('/')); sockets[key] = ws;
-        ws.onopen = () => { if (sockets[key] === ws) { lastMessages.set(ws, Date.now()); } };
+        deadlines.set(ws, Date.now() + 12000);
+        ws.onopen = () => { if (sockets[key] === ws) { deadlines.set(ws, Date.now() + RULES.quoteLifetime); } };
         ws.onmessage = message => {
             if (sockets[key] !== ws) { return; }
             try {
@@ -115,58 +138,79 @@ export function createMarket(callbacks: MarketCallbacks) {
                     if (books[market][symbol] && BigInt(book.sequence) < BigInt(books[market][symbol]!.sequence)) { return; }
                     books[market][symbol] = book; callbacks.book(book);
                 } else if (d.e === 'aggTrade') {
-                    quote.price = money(d.p); quote.at = time(d.T);
+                    if (time(d.T) >= quote.at) { quote.price = money(d.p); quote.at = time(d.T); }
                     callbacks.trade({ symbol, market, at: time(d.T), id: String(d.a), price: money(d.p), quantity: money(d.q), seller: d.m === true });
                 } else if (d.e === '24hrTicker') {
-                    Object.assign(quote, { price: money(d.c), change: String(d.P), volume: money(d.q), at: time(d.E) });
+                    Object.assign(quote, { change: String(d.P), volume: money(d.q) });
+                    if (time(d.E) >= quote.at) { quote.price = money(d.c); quote.at = time(d.E); }
                 } else if (d.e === 'markPriceUpdate') {
                     Object.assign(quote, { mark: money(d.p), markAt: time(d.E), funding: money(d.r), fundingAt: time(d.T) });
                     callbacks.mark(symbol, quote.mark, quote.markAt, quote.fundingAt);
                 }
-                lastMessages.set(ws, Date.now()); callbacks.changed();
+                deadlines.set(ws, Date.now() + RULES.quoteLifetime); callbacks.changed();
             } catch (error) { callbacks.error(error); disconnect(market, key, ws); }
         };
         ws.onclose = () => disconnect(market, key, ws);
         ws.onerror = () => { callbacks.error(new Error('trade_network')); disconnect(market, key, ws); };
     }
     function stopChart() {
-        chartGeneration++; clearTimeout(reconnects.chart);
-        const ws = sockets.chart; delete sockets.chart; ws?.close(); chart = null;
+        reconnectChart = undefined; stopSnapshot?.(); stopSnapshot = undefined; clearTimeout(reconnects.chart);
+        const ws = sockets.chart; delete sockets.chart; if (ws) { deadlines.delete(ws); ws.close(); } chart = null;
     }
     async function history(market: Market, symbol: Symbol, interval: string): Promise<void> {
+        const previous = chart?.market === market && chart.symbol === symbol && chart.interval === interval ? chart.candles : [];
         stopChart();
-        const g = chartGeneration, current = generation;
-        const next: Chart = { market, symbol, interval, candles: [] }; chart = next;
-        const ws = new WebSocket(WS[market] + symbol.toLowerCase() + '@kline_' + interval); sockets.chart = ws;
-        ws.onmessage = message => {
-            if (sockets.chart !== ws) { return; }
-            try {
-                const k = JSON.parse(String(message.data)).data.k;
-                const item: Candle = { time: time(k.t), open: Number(k.o), high: Number(k.h), low: Number(k.l), close: Number(k.c), volume: Number(k.v) };
-                if (next.candles.at(-1)?.time === item.time) { next.candles[next.candles.length - 1] = item; }
-                else if (!next.candles.length || item.time > next.candles.at(-1)!.time) { next.candles.push(item); }
-                if (next.candles.length > 240) { next.candles.shift(); }
-                callbacks.changed();
-            } catch (error) { callbacks.error(error); disconnect(market, 'chart', ws); }
-        };
-        ws.onclose = () => disconnect(market, 'chart', ws);
-        ws.onerror = () => { callbacks.error(new Error('trade_network')); disconnect(market, 'chart', ws); };
-        callbacks.changed();
-        const rows = decodeCandles(await publicGet(market, 'klines', { symbol, interval, limit: '120' }, abort.signal));
-        if (current !== generation || g !== chartGeneration) { return; }
-        // Live candles win over the REST snapshot if a tick arrived during its request.
-        const merged = new Map(rows.map(c => [c.time, c]));
-        for (const candle of next.candles) { merged.set(candle.time, candle); }
-        next.candles = [...merged.values()].sort((a, b) => a.time - b.time).slice(-240);
-        callbacks.changed();
+        const next: Chart = { market, symbol, interval, candles: previous.slice(), revision: ++chartRevision, historyDelayed: false }; chart = next;
+        const controller = new AbortController();
+        let loading: Promise<void> | undefined, retry: ReturnType<typeof setTimeout> | undefined;
+        let liveDuringSnapshot: Map<number, Candle> | undefined;
+        stopSnapshot = () => { clearTimeout(retry); controller.abort(); };
+        function snapshot(): Promise<void> {
+            if (loading) { return loading; }
+            clearTimeout(retry);
+            const live = new Map<number, Candle>(); liveDuringSnapshot = live;
+            loading = publicGet(market, 'klines', { symbol, interval, limit: '120' }, controller.signal).then(raw => {
+                if (chart !== next) { return; }
+                const merged = new Map(next.candles.map(c => [c.time, c]));
+                for (const candle of decodeCandles(raw)) { merged.set(candle.time, candle); }
+                for (const candle of live.values()) { merged.set(candle.time, candle); }
+                next.candles = [...merged.values()].sort((a, b) => a.time - b.time).slice(-240);
+                next.historyDelayed = false; next.revision = ++chartRevision; callbacks.changed();
+            }).catch(error => {
+                if (chart !== next) { return; }
+                next.historyDelayed = true; callbacks.error(error); callbacks.changed();
+                retry = setTimeout(() => { void snapshot().catch(callbacks.error); }, 5000);
+            }).finally(() => { loading = undefined; liveDuringSnapshot = undefined; });
+            return loading;
+        }
+        function connectChart() {
+            const ws = new WebSocket(WS[market] + symbol.toLowerCase() + '@kline_' + interval); sockets.chart = ws;
+            deadlines.set(ws, Date.now() + 15000);
+            ws.onmessage = message => {
+                if (sockets.chart !== ws) { return; }
+                try {
+                    const k = JSON.parse(String(message.data)).data.k;
+                    const item: Candle = { time: time(k.t), open: Number(k.o), high: Number(k.h), low: Number(k.l), close: Number(k.c), volume: Number(k.v) };
+                    liveDuringSnapshot?.set(item.time, item); deadlines.set(ws, Date.now() + 15000);
+                    if (next.candles.at(-1)?.time === item.time) { next.candles[next.candles.length - 1] = item; }
+                    else if (!next.candles.length || item.time > next.candles.at(-1)!.time) { next.candles.push(item); }
+                    if (next.candles.length > 240) { next.candles.shift(); }
+                    next.revision = ++chartRevision; callbacks.changed();
+                } catch (error) { callbacks.error(error); disconnect(market, 'chart', ws); }
+            };
+            ws.onclose = () => disconnect(market, 'chart', ws);
+            ws.onerror = () => { callbacks.error(new Error('trade_network')); disconnect(market, 'chart', ws); };
+        }
+        reconnectChart = () => { connectChart(); void snapshot().catch(callbacks.error); };
+        connectChart(); callbacks.changed(); await snapshot();
     }
     function stop() {
-        active = false; generation++; abort.abort(); stopChart();
+        active = false; generation++; tickerRetries = symbolMap(() => 0); abort.abort(); stopChart();
         if (watchdog) { clearInterval(watchdog); watchdog = null; }
         for (const key of ['spot', 'futures', 'futuresDepth'] as const) {
             clearTimeout(reconnects[key]); const ws = sockets[key]; delete sockets[key]; ws?.close();
         }
-        lastMessages.clear(); books.spot = {}; books.futures = {};
+        deadlines.clear(); books.spot = {}; books.futures = {};
         for (const symbol of SYMBOLS) { quotes.futures[symbol].markAt = 0; }
     }
     function start() {
@@ -176,18 +220,22 @@ export function createMarket(callbacks: MarketCallbacks) {
             connect(market); void metadata(market).catch(callbacks.error);
         }
         connect('futures', true);
+        for (const symbol of SYMBOLS) { void readFuturesTicker(symbol).catch(callbacks.error); }
         watchdog = setInterval(() => {
             for (const key of ['spot', 'futures', 'futuresDepth'] as const) {
                 const ws = sockets[key];
-                const last = ws && lastMessages.get(ws);
-                if (ws && last !== undefined && Date.now() - last > RULES.quoteLifetime) { disconnect(key === 'spot' ? 'spot' : 'futures', key, ws); }
+                const deadline = ws && deadlines.get(ws);
+                if (ws && deadline !== undefined && Date.now() > deadline) { disconnect(key === 'spot' ? 'spot' : 'futures', key, ws); }
             }
             for (const market of ['spot', 'futures'] as const) {
                 if (SYMBOLS.some(symbol => !specifications[market][symbol])) { void metadata(market).catch(callbacks.error); }
             }
+            for (const symbol of SYMBOLS) { void readFuturesTicker(symbol).catch(callbacks.error); }
+            const ws = sockets.chart;
+            if (chart && ws && Date.now() > (deadlines.get(ws) ?? Infinity)) { disconnect(chart.market, 'chart', ws); }
         }, 1000);
     }
     return { quotes, books, specifications, get chart() { return chart; }, start, stop, stopChart, isActive: () => active,
-        retry() { stop(); callbacks.disconnected('spot'); callbacks.disconnected('futures'); start(); }, history };
+        retry() { stop(); callbacks.disconnected('spot', true); callbacks.disconnected('futures', true); start(); }, history };
 }
 export type TradingMarket = ReturnType<typeof createMarket>;

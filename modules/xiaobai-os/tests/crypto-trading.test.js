@@ -130,6 +130,19 @@ test('slippage cannot create fractional contract lots or bypass exposure limits 
     assert.equal(atRisk(p, trigger + units('0.01')), true);
 });
 
+test('opening with a margin budget rejects higher execution cost without debiting the wallet', () => {
+    const data = funded(200);
+    data.events.push({ kind: 'transfer', id: 'fund-contract', at: 2, quantity: u(100) });
+    const o = order('margin', { market: 'futures' }), depth = book('futures');
+    depth.asks = [[u(50000), u('0.0005')], [u(50100), u('0.0005')]];
+    assert.throws(() => executeOrder(data, o, structuredClone(depth), spec, units(10)), /trade_margin_budget/);
+    assert.equal(project(data).futuresUsdt, units(100));
+    data.events.push(...executeOrder(data, o, depth, spec, units('10.01')));
+    const state = project(data);
+    assert.equal(state.positions.BTCUSDT.margin, units('10.01'));
+    assert.equal(state.positions.BTCUSDT.margin + state.futuresUsdt + state.fees, units(100));
+});
+
 test('stale depth reports a disconnect immediately even if WebSocket close never completes', async t => {
     const original = globalThis.WebSocket, sockets = [], disconnected = [];
     globalThis.WebSocket = class {

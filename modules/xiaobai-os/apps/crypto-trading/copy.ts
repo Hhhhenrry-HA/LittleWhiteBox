@@ -3,6 +3,8 @@ import { CONTRACTS, contractLimit } from '../../domains/crypto-trading/rules.js'
 import type { Symbol } from '../../domains/crypto-trading/types.js';
 
 export const COPY = Object.freeze({
+    candle: { open: '开', high: '高', low: '低', close: '收', volume: '量' },
+    chartRetry: '历史行情重试中',
     title: '币圈交易', markets: '行情', spot: '现货', futures: '合约', assets: '资产', buy: '买入', sell: '卖出',
     search: '搜索币种', selectPair: '选择交易对', coin: '币种', turnover: '24h 成交额', lastPrice: '最新价', change: '24h 涨跌',
     noMatches: '暂无匹配币种', viewPosition: '查看持仓', allPositions: '全部持仓',
@@ -22,7 +24,7 @@ export const COPY = Object.freeze({
     confirmOrder: '确认委托', session: '断线保留委托，重连后继续撮合', filled: '已成交', remaining: '未成交',
     feePaid: '手续费', openFee: '开仓手续费', profit: '价差盈亏', net: '净盈亏',
     liquidated: '强平结算', offline: '离线参考价结算', simulationClearing: '逐仓整仓清算；清算费按名义额收取，上限为剩余逐仓权益。',
-    quoteUnavailable: '行情连接中', stale: '行情已中断', loading: '正在读取资产', saving: '正在保存',
+    quoteUnavailable: '行情连接中', stale: '最新价延迟', waitingBook: '交易数据同步中', loading: '正在读取资产', saving: '正在保存',
     restoring: '正在核对离线持仓', uncertain: '保存结果待确认', failed: '操作未完成',
     recoveryRetry: '将自动重试。', settling: '持仓核对中', fillPending: '成交正在补记，请保持酒馆开启。',
     gaps: '部分标记价缺失。跳过缺失行情，已知强平和资金费仍会结算。', resume: '按当前行情恢复',
@@ -35,6 +37,7 @@ export const COPY = Object.freeze({
     orderBook: '买卖盘口', ask: '卖盘', bid: '买盘', askLoading: '卖盘加载中', bidLoading: '买盘加载中',
     chartLabel: '价格 K 线与成交量，可缩放', walletExchange: '币圈交易兑换', valuationTime: '估值截至',
     payments: '收付款', receive: '收款', send: '转账', paymentRecords: '收发记录', accountNumber: '收款号',
+    paymentNetworkHint: '使用中国大陆网络时，收款和转账需先开启 VPN。',
     copyAccount: '复制收款号', copied: '已复制', recipient: '对方收款号', paymentAmount: '转账金额', sendNow: '确认转账',
     paymentWaiting: '待确认', paymentSent: '已转出', paymentReceived: '已收款', paymentDelivered: '已到账', paymentUnclaimed: '待收款',
     paymentSuccess: '转账已提交', accountBackup: '备份账户', accountRestore: '恢复账户', accountRestoreConfirm: '确认恢复',
@@ -52,6 +55,7 @@ export const riskTier = (symbol: Symbol) => `开仓上限 ${display(contractLimi
 export const ERRORS: Readonly<Record<string, string>> = Object.freeze({
     trade_amount: '请检查价格、数量与最小步长。', trade_minimum: '交易额低于该市场的最小要求。',
     trade_balance: '可用余额不足。', trade_stale: '行情已过期，重连后再下单。', trade_position: '可平仓位已变化，请重新确认。',
+    trade_margin_budget: '成交所需保证金已超过填写金额，请重新确认。',
     trade_direction: '已有仓位或委托，请保持同一方向与杠杆，或先平仓、撤单。', trade_limit: '仓位超过当前风险档上限。',
     trade_leverage: '杠杆超出可选范围。', trade_risk: '仓位已触及清算风险，请先完成风险结算。',
     trade_revision: '账户已变化，请重新确认。', trade_activation: '页面已切换，请重新打开。',

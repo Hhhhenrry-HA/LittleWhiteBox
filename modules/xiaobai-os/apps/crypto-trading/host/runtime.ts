@@ -14,7 +14,7 @@ import { createPayments } from '../payments/service.js';
 import { CRYPTO_APP } from '../descriptor.js';
 
 export function createTradingRuntime(service: TradingService): XiaobaiOsAppRuntime {
-    let activation: XiaobaiOsAppActivationContext | null = null, initialized = false, loading = false, fault = '', marketFault = '';
+    let activation: XiaobaiOsAppActivationContext | null = null, initialized = false, loading = false, fault = '';
     const recovery = symbolMap<RecoveryState>(() => ({ recovering: false, failed: false, missingHistory: false, message: '' }));
     const restoreNeeded = symbolMap(() => true), processedMark = symbolMap(() => 0), fundingDue = symbolMap(() => 0);
     let operations: Promise<unknown> = Promise.resolve(), publishTimer: ReturnType<typeof setTimeout> | null = null;
@@ -95,7 +95,7 @@ export function createTradingRuntime(service: TradingService): XiaobaiOsAppRunti
                 margin: p.margin.toString(), basis: p.basis.toString(), leverage: p.leverage, pnl: unrealized.toString(), liquidation: liquidationPrice(p).toString() };
         }
         return { payments: payments.view(state), revision: data.events.length, ready: initialized && !loading, status: service.files.getFileState(),
-            message: (unsettled.size ? COPY.fillPending : fault) || marketFault || (loading ? COPY.loading : ''), recovery: structuredClone(recovery), wallet: service.economy.getPlayerBalance(),
+            message: (unsettled.size ? COPY.fillPending : fault) || (loading ? COPY.loading : ''), recovery: structuredClone(recovery), wallet: service.economy.getPlayerBalance(),
             usdt: state.spotUsdt.toString(), assets: symbolMap(s => state.assets[s].toString()), futures: state.futuresUsdt.toString(),
             totalFutures: equity.toString(), feeTotal: state.fees.toString(),
             free: { usdt: free.usdt.toString(), assets: symbolMap(s => free.assets[s].toString()), futures: free.futures.toString(), closable: symbolMap(s => free.closable[s].toString()) },
@@ -227,7 +227,6 @@ export function createTradingRuntime(service: TradingService): XiaobaiOsAppRunti
     }, emit);
     const market = createMarket({
         book(book) {
-            marketFault = '';
             const old = shadowBooks[book.market][book.symbol];
             if (!old || book.at - old.at > RULES.quoteLifetime) {
                 matchingFrom[book.market][book.symbol] = book.at;
@@ -277,10 +276,12 @@ export function createTradingRuntime(service: TradingService): XiaobaiOsAppRunti
             const mark = { price, at, next, bid: fresh ? book.bids[0]?.[0] : undefined, ask: fresh ? book.asks[0]?.[0] : undefined };
             background(() => settleMark(symbol, mark));
         },
-        disconnected(which) {
-            shadowBooks[which] = {}; maker.reset(which); emit();
+        disconnected(which, depthLost) {
+            if (depthLost) { shadowBooks[which] = {}; }
+            else { for (const symbol of SYMBOLS) { matchingFrom[which][symbol] = Date.now(); } }
+            maker.reset(which); emit();
         },
-        error(error) { marketFault = errorText(error); emit(); },
+        error(error) { console.warn('[LittleWhiteBox] crypto-trading market', error); emit(); },
     });
     async function initialize() {
         if (initialized && service.economy.isOpen()) { return; }
@@ -381,7 +382,8 @@ export function createTradingRuntime(service: TradingService): XiaobaiOsAppRunti
                     await service.commit(id, data => {
                         if (which === 'futures') { assertFuturesReady(symbol, Date.now()); }
                         validateOrder(data, order, spec, candidate, Date.now());
-                        const events = executeOrder(data, order, candidate, spec);
+                        const budget = which === 'futures' && order.intent === 'open' && payload.marginBudget !== undefined ? amount(String(payload.marginBudget)) : undefined;
+                        const events = executeOrder(data, order, candidate, spec, budget);
                         return which === 'futures' ? checkpoint(events, symbol, at, id) : events;
                     }, guard);
                     if (shadowBooks[which][symbol]?.sequence === candidate.sequence) { shadowBooks[which][symbol] = candidate; }

@@ -124,6 +124,7 @@ onBeforeUnmount(() => { mounted = false; });
             <nav v-if="!detail && mode !== 'restore'" class="ct-payment-tabs" :aria-label="COPY.payments">
                 <button v-for="item in ['receive', 'send', 'records'] as const" :key="item" type="button" :class="{ active: mode === item }" @click="changeMode(item)">{{ item === 'records' ? COPY.paymentRecords : COPY[item] }}</button>
             </nav>
+            <p v-if="!detail && (mode === 'receive' || mode === 'send')" class="ct-decision-note">{{ COPY.paymentNetworkHint }}</p>
             <template v-if="detail">
                 <div class="ct-payment-amount" :class="detail.direction === 'in' ? 'is-up' : ''">{{ detail.direction === 'in' ? '+' : '−' }}{{ decimal(BigInt(detail.quantity)) }} <small>USDT</small></div>
                 <p class="ct-payment-status">{{ remote ? (remote.state === 'received' ? COPY.paymentDelivered : COPY.paymentUnclaimed) : status(detail) }}</p>

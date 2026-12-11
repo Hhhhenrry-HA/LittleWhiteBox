@@ -28,10 +28,10 @@ export function validateOrder(data: TradingData, order: Order, spec: Specificati
 }
 
 /** Consumes a local copy of a book; caller commits it only with the resulting order. */
-export function executeOrder(data: TradingData, order: Order, book: Book, spec: Specification): Event[] {
+export function executeOrder(data: TradingData, order: Order, book: Book, spec: Specification, marginBudget?: bigint): Event[] {
     const events: Event[] = [{ kind: 'order', id: order.id, at: order.at, order }];
     const levels = order.side === 'buy' ? book.asks : book.bids;
-    let remaining = amount(order.quantity), fillIndex = 0;
+    let remaining = amount(order.quantity), fillIndex = 0, filledMargin = 0n;
     for (const level of levels) {
         if (!remaining) { break; }
         const price = amount(level[0]);
@@ -55,11 +55,16 @@ export function executeOrder(data: TradingData, order: Order, book: Book, spec: 
         const step = amount(order.type === 'market' ? spec.marketStep : spec.step);
         q = q / step * step;
         if (!q) { break; }
+        if (marginBudget !== undefined) { filledMargin += openingCost(mul(q, price), order.leverage, 0n); }
         const fill: Event = { kind: 'fill', id: `${order.id}:fill:${++fillIndex}`, at: order.at, orderId: order.id,
             quantity: q.toString(), price: level[0], maker: false };
         // A closing fill which exceeds its isolated collateral is handled by risk settlement.
         project({ ...data, events: [...data.events, ...events, fill] });
         events.push(fill); level[1] = (amount(level[1]) - q).toString(); remaining -= q;
+    }
+    if (marginBudget !== undefined) {
+        const resting = order.type === 'limit' ? openingCost(mul(remaining, amount(order.price)), order.leverage, 0n) : 0n;
+        if (filledMargin + resting > marginBudget) { throw new Error('trade_margin_budget'); }
     }
     if (remaining && order.type === 'market') { events.push({ kind: 'cancel', id: `${order.id}:ioc`, at: order.at, orderId: order.id, reason: 'ioc' }); }
     return events;

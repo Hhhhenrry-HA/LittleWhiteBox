@@ -31,8 +31,13 @@ async function fixture(t) {
         const result = await worker.fetch(new Request(url, init), { DB: db.DB });
         hooks.afterCloud(path); return result;
     };
-    t.mock.method(globalThis, 'fetch', async (url, init) => String(url).includes('workers.dev') ? cloud(url, init)
-        : Response.json(String(url).includes('exchangeInfo') ? info : await hooks.history(url)));
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+        if (String(url).includes('workers.dev')) { return cloud(url, init); }
+        if (String(url).includes('ticker/24hr')) {
+            return Response.json({ symbol: new URL(url).searchParams.get('symbol'), closeTime: Date.now(), lastPrice: '50', quoteVolume: '1000', priceChangePercent: '1' });
+        }
+        return Response.json(String(url).includes('exchangeInfo') ? info : await hooks.history(url));
+    });
     t.mock.property(globalThis, 'WebSocket', class { constructor(url) { this.url = url; sockets.push(this); } close() {} });
     const h = await userEconomyHarness({ additionalPartitions: [CRYPTO_PARTITION] });
     const service = createTradingService(h.store(CRYPTO_PARTITION), h.transactions, h.economy), runtime = createTradingRuntime(service);

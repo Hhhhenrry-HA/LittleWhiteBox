@@ -1,5 +1,5 @@
 {
-  "buildId": "0ccc792a0dd47c2db8cc",
+  "buildId": "517c4b3627a7070ae3db",
   "entries": {
     "apps/assistant": {
       "file": "apps/assistant-DrxSt4VW.js",
@@ -36,7 +36,7 @@
       ]
     },
     "apps/story-summary": {
-      "file": "apps/story-summary-CImvqqTB.js",
+      "file": "apps/story-summary-BPE0Kcla.js",
       "css": [
         "assets/settings-ui-BTCFlfxm.css"
       ]
@@ -56,7 +56,7 @@
       "css": []
     },
     "apps/xiaobai-os": {
-      "file": "apps/xiaobai-os-BoUgkNV-.js",
+      "file": "apps/xiaobai-os-H-70GfrE.js",
       "css": [
         "assets/xiaobai-os-D4R4PS39.css"
       ]
@@ -245,7 +245,7 @@
         "assets/settings-ui-BTCFlfxm.css"
       ]
     },
-    "apps/story-summary-CImvqqTB.js": {
+    "apps/story-summary-BPE0Kcla.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/relation-graph-BrxgKE8-.js",
@@ -258,7 +258,7 @@
         "shared/settings-ui-fAUw_Yqx.js",
         "shared/save-feedback-B9sRxgn1.js",
         "shared/message-markdown-BtMeLxZ9.js",
-        "shared/installCanvasRenderer-DTBQV33D.js"
+        "shared/installCanvasRenderer-BjTRikb4.js"
       ],
       "dynamicImports": [
         "shared/space-Cxuo6UN4.js"
@@ -319,11 +319,11 @@
       "dynamicImports": [],
       "css": []
     },
-    "apps/xiaobai-os-BoUgkNV-.js": {
+    "apps/xiaobai-os-H-70GfrE.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/async-errors-C4kfchr9.js",
-        "shared/app-launchers-DcUlkWrU.js",
+        "shared/app-launchers-CE6QRnQt.js",
         "shared/assets-JBx8FfXs.js",
         "shared/runtime-dom.esm-bundler-CW-xx6Zd.js",
         "shared/app-navigation-Cs0J27VZ.js",
@@ -337,7 +337,7 @@
         "shared/WalletApp-DfPLh1Xq.js",
         "shared/ShopApp-Dsqmyl8v.js",
         "shared/BankApp-DUewS3PE.js",
-        "shared/TradingApp-DF676B1h.js",
+        "shared/TradingApp-DhwyTct_.js",
         "shared/GameApp-OLemLNTk.js",
         "shared/MapApp-BAulR_uC.js",
         "shared/MessagesApp-egC48u7e.js",
@@ -378,7 +378,7 @@
         "shared/iframe-messaging-DZnW7l62.js",
         "shared/json-candidate-CmEyWwSp.js",
         "shared/context-policy-B1icddP0.js",
-        "shared/app-launchers-DcUlkWrU.js",
+        "shared/app-launchers-CE6QRnQt.js",
         "shared/descriptor-BHYI0Jr_.js",
         "shared/copy-CGQzjaOC.js",
         "shared/error-guidance-Cpmi65bN.js",
@@ -396,7 +396,7 @@
         "shared/money-bDEl9beE.js",
         "shared/identity-DoMvVzR2.js",
         "shared/sha256-DNGVGh9J.js",
-        "shared/protocol-D1prbWtz.js",
+        "shared/protocol-hvbjJ8rJ.js",
         "shared/after-ai-gate-2lWO2ftz.js",
         "shared/sheet-copy-Cg4mGTK5.js",
         "shared/execution-DlpXmvLw.js",
@@ -844,17 +844,17 @@
         "assets/TasksApp-BqlgLkmU.css"
       ]
     },
-    "shared/TradingApp-DF676B1h.js": {
+    "shared/TradingApp-DhwyTct_.js": {
       "imports": [
         "shared/identity-DoMvVzR2.js",
-        "shared/protocol-D1prbWtz.js",
+        "shared/protocol-hvbjJ8rJ.js",
         "shared/runtime-dom.esm-bundler-CW-xx6Zd.js",
-        "shared/installCanvasRenderer-DTBQV33D.js",
+        "shared/installCanvasRenderer-BjTRikb4.js",
         "shared/app-navigation-Cs0J27VZ.js"
       ],
       "dynamicImports": [],
       "css": [
-        "assets/TradingApp-rPa6PTZD.css"
+        "assets/TradingApp-B9mJruVs.css"
       ]
     },
     "shared/WalletApp-DfPLh1Xq.js": {
@@ -1070,7 +1070,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/app-launchers-DcUlkWrU.js": {
+    "shared/app-launchers-CE6QRnQt.js": {
       "imports": [
         "shared/descriptor-BHYI0Jr_.js"
       ],
@@ -2057,7 +2057,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/installCanvasRenderer-DTBQV33D.js": {
+    "shared/installCanvasRenderer-BjTRikb4.js": {
       "imports": [
         "shared/rolldown-runtime-W-g5d7YK.js"
       ],
@@ -2516,7 +2516,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/protocol-D1prbWtz.js": {
+    "shared/protocol-hvbjJ8rJ.js": {
       "imports": [
         "shared/rolldown-runtime-W-g5d7YK.js",
         "shared/sha256-DNGVGh9J.js"
