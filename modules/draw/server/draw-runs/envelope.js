@@ -2,6 +2,7 @@
 
 const { MAX_TIMEOUT_MS } = require('../providers/upstream.js');
 const vertexContract = require('../../../agent-core/vertex-contract.cjs');
+const { NATIVE_SIMPLE, TOOL_MODE_OPTIONS, isToolModeProvider } = require('../../../agent-core/tool-mode-contract.cjs');
 const { normalizeImageApiContext } = require('../providers/image-api.js');
 const { validateReferenceImages } = require('../../shared/reference-image-contract.cjs');
 const { readOpenAiImageApi } = require('../../shared/multimodal-image-protocol.cjs');
@@ -286,7 +287,8 @@ function validateAgent(value) {
     }
     requirePositiveNumber(config.maxTokens, 'agent.providerConfig.maxTokens');
     requirePositiveNumber(config.timeoutMs, 'agent.providerConfig.timeoutMs');
-    if (config.toolMode !== 'native' && config.toolMode !== 'tagged-json') {
+    if (!TOOL_MODE_OPTIONS.some(option => option.value === config.toolMode)
+        || (config.toolMode === NATIVE_SIMPLE && !isToolModeProvider(config.provider))) {
         throw invalid('agent.providerConfig.toolMode is invalid');
     }
     assertPlainObject(config.reasoning, 'agent.providerConfig.reasoning');

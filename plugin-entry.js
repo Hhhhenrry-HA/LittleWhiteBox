@@ -321,6 +321,13 @@ function syncSelectionDraw() {
     else cleanupSelectionImage();
 }
 
+function setSelectionDrawEnabled(enabled) {
+    if (settings.selectionDrawEnabled === enabled) return;
+    settings.selectionDrawEnabled = enabled;
+    syncSelectionDraw();
+    saveSettingsDebounced();
+}
+
 function installDrawFacade() {
     function joinDrawTags(...parts) {
         return parts
@@ -483,6 +490,8 @@ function installDrawFacade() {
 
     window.xiaobaixDraw = {
         mountMessageImages: mountChatMessageImages,
+        getSelectionDrawEnabled: () => settings.selectionDrawEnabled,
+        setSelectionDrawEnabled,
         generate: publicDrawApi.generate,
         getPresets: publicDrawApi.getPresets,
         getProvider() {
@@ -1010,13 +1019,6 @@ async function setupSettings() {
                 syncFeatureActionButtons();
                 syncTauriTavernEnabledState();
             }, { source: import.meta.url, operation: "callback" }));
-        $("#xiaobaix_selection_draw_enabled")
-            .prop('checked', settings.selectionDrawEnabled)
-            .on('change', function () {
-                settings.selectionDrawEnabled = this.checked;
-                syncSelectionDraw();
-                saveSettingsDebounced();
-            });
         syncFeatureActionButtons();
 
         // variables mode selector
@@ -1185,7 +1187,7 @@ async function setupSettings() {
             settings.drawProvider = 'disabled';
             extension_settings[EXT_ID].drawProvider = 'disabled';
             $('#xiaobaix_draw_provider').val('disabled');
-            setChecked('xiaobaix_selection_draw_enabled', DEFAULT_SELECTION_DRAW_ENABLED);
+            setSelectionDrawEnabled(DEFAULT_SELECTION_DRAW_ENABLED);
             await cleanupDrawProvider(previousDrawProvider);
             refreshChatMessageImages();
             notifyTavernDrawStatusChanged();

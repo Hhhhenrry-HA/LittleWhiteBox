@@ -4,14 +4,16 @@
 import { observeAsyncCallback } from '../../../shared/common/async-errors.js';
 import { SCENE_SELECTION_COPY } from './scene-selection.js';
 import { DRAW_RUN_SUBMISSION_COPY } from './draw-capsule-copy.js';
+import { isDrawRunCancelledError } from './draw-run-production.js';
 import { DRAW_LAYERS } from './draw-visuals.js';
+import { SELECTION_IMAGE_LABEL } from './selection-image-control.js';
 import { MIN_SELECTION_LENGTH, SELECTION_CONTEXT_CHARS } from './selection-locate.js';
 
 const BUTTON_ID = 'xb-selection-image-btn';
 
 let initialized = false;
-// 按钮点击时浏览器会先清空文字选区，触发目标必须在选区阶段缓存
-let pendingTarget = null;
+// Keep the same anchor from selection through settlement, even if the browser clears its selection.
+let buttonTarget = null;
 let selectionTimer = 0;
 
 function ensureStyle() {
@@ -66,7 +68,7 @@ function resolveSelectionTarget(selection) {
     const after = document.createRange();
     after.selectNodeContents(mesText);
     after.setStart(range.endContainer, range.endOffset);
-    return { mesid, text, range, chat: context.chat, chatId: context.chatId, message, sourceText: message.mes,
+    return { mesid, text, range: range.cloneRange(), mesText, chatViewport: mesText.closest('#chat'), chat: context.chat, chatId: context.chatId, message, sourceText: message.mes,
         swipeIndex: message.swipe_id ?? 0, contextBefore: before.toString().slice(-SELECTION_CONTEXT_CHARS),
         contextAfter: after.toString().slice(0, SELECTION_CONTEXT_CHARS) };
 }
@@ -74,13 +76,30 @@ function resolveSelectionTarget(selection) {
 function placeButton(target) {
     const button = getButton();
     if (!button) return;
+    if (!target.mesText.isConnected || !target.mesText.contains(target.range.commonAncestorContainer)) {
+        button.style.display = 'none';
+        return;
+    }
     const rect = target.range.getBoundingClientRect();
-    button.style.display = 'flex';
     const viewport = window.visualViewport;
-    const minX = (viewport?.offsetLeft ?? 0) + 8;
-    const maxX = minX + (viewport?.width ?? document.documentElement.clientWidth) - button.offsetWidth - 16;
-    const minY = (viewport?.offsetTop ?? 0) + 8;
-    const maxY = minY + (viewport?.height ?? document.documentElement.clientHeight) - button.offsetHeight - 16;
+    const left = viewport?.offsetLeft ?? 0;
+    const topEdge = viewport?.offsetTop ?? 0;
+    const right = left + (viewport?.width ?? document.documentElement.clientWidth);
+    const bottom = topEdge + (viewport?.height ?? document.documentElement.clientHeight);
+    const chatRect = target.chatViewport?.getBoundingClientRect();
+    if (!rect.width || !rect.height
+        || rect.right <= Math.max(left, chatRect?.left ?? left)
+        || rect.left >= Math.min(right, chatRect?.right ?? right)
+        || rect.bottom <= Math.max(topEdge, chatRect?.top ?? topEdge)
+        || rect.top >= Math.min(bottom, chatRect?.bottom ?? bottom)) {
+        button.style.display = 'none';
+        return;
+    }
+    button.style.display = 'flex';
+    const minX = left + 8;
+    const maxX = right - button.offsetWidth - 8;
+    const minY = topEdge + 8;
+    const maxY = bottom - button.offsetHeight - 8;
     let top;
     if (window.matchMedia('(pointer: coarse)').matches) {
         const composer = document.getElementById('send_form')?.getBoundingClientRect();
@@ -96,9 +115,13 @@ function placeButton(target) {
 }
 
 function hideButton() {
-    pendingTarget = null;
+    buttonTarget = null;
     const button = getButton();
     if (button) button.style.display = 'none';
+}
+
+function followSelection() {
+    if (buttonTarget) placeButton(buttonTarget);
 }
 
 function setBusy(button, busy) {
@@ -107,7 +130,7 @@ function setBusy(button, busy) {
     const icon = document.createElement('i');
     icon.className = busy ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-image';
     icon.setAttribute('aria-hidden', 'true');
-    button.replaceChildren(icon, busy ? '补图中…' : '画此处');
+    button.replaceChildren(icon, busy ? '补图中…' : SELECTION_IMAGE_LABEL);
 }
 
 async function triggerGeneration(target) {
@@ -120,8 +143,6 @@ async function triggerGeneration(target) {
         window.toastr?.warning('当前画图后端暂不支持选段生图');
         return;
     }
-    const button = getButton();
-    setBusy(button, true);
     try {
         const result = await facade.generateSelectionImage({
             messageId: target.mesid, selectionText: target.text, expectedSourceText: target.sourceText,
@@ -133,14 +154,9 @@ async function triggerGeneration(target) {
         else if (Number(result?.success) > 0) window.toastr?.success(`选段配图完成（${result.success}/${result.total}）`);
         else window.toastr?.error('选段配图未生成任何图片');
     } catch (error) {
-        if (!error?.drawTaskReported && error?.name !== 'AbortError' && error?.name !== 'StoppingException') {
+        if (!isDrawRunCancelledError(error) && error?.name !== 'StoppingException') {
             console.error('[SelectionImage] 选段生图失败:', error);
             window.toastr?.error(error?.message || '选段生图失败');
-        }
-    } finally {
-        if (getButton() === button) {
-            setBusy(button, false);
-            hideButton();
         }
     }
 }
@@ -150,7 +166,7 @@ function syncSelectedPassage() {
     if (!button || button.disabled) return;
     const target = resolveSelectionTarget(window.getSelection());
     if (!target) { hideButton(); return; }
-    pendingTarget = target;
+    buttonTarget = target;
     placeButton(target);
 }
 
@@ -160,7 +176,8 @@ function handleMouseUp(event) {
 }
 
 // iOS/iPadOS 触屏选词只触发 selectionchange/touchend，不会触发 mouseup，需在此兜底
-function handleSelectionChange() {
+function handleSelectionChange(event) {
+    if (event.type === 'touchend' && event.target instanceof Element && event.target.closest('#' + BUTTON_ID)) return;
     clearTimeout(selectionTimer);
     selectionTimer = window.setTimeout(syncSelectedPassage, 200);
 }
@@ -176,9 +193,10 @@ function ensureButton() {
     button.addEventListener('mousedown', event => event.preventDefault());
     button.addEventListener('click', observeAsyncCallback(async (event) => {
         event.stopPropagation();
-        const target = pendingTarget;
-        pendingTarget = null;
-        if (!target || button.disabled) { hideButton(); return; }
+        if (button.disabled) return;
+        const target = buttonTarget;
+        clearTimeout(selectionTimer);
+        if (!target) return;
         const context = window.SillyTavern?.getContext?.();
         if (!context || context.chat !== target.chat || context.chatId !== target.chatId || context.chat?.[target.mesid] !== target.message
             || (target.message.swipe_id ?? 0) !== target.swipeIndex) {
@@ -190,11 +208,22 @@ function ensureButton() {
             hideButton();
             return;
         }
-        await triggerGeneration(target);
+        setBusy(button, true);
+        placeButton(target);
+        try {
+            await triggerGeneration(target);
+        } finally {
+            if (getButton() === button) {
+                setBusy(button, false);
+                hideButton();
+            }
+        }
     }, { source: import.meta.url, operation: 'generateSelectionImage' }));
     document.body.appendChild(button);
-    document.addEventListener('scroll', hideButton, true);
-    window.addEventListener('resize', hideButton);
+    document.addEventListener('scroll', followSelection, true);
+    window.addEventListener('resize', followSelection);
+    window.visualViewport?.addEventListener('scroll', followSelection);
+    window.visualViewport?.addEventListener('resize', followSelection);
 }
 
 export function initSelectionImage() {
@@ -210,13 +239,15 @@ export function initSelectionImage() {
 export function cleanupSelectionImage() {
     if (!initialized) return;
     initialized = false;
-    pendingTarget = null;
+    buttonTarget = null;
     clearTimeout(selectionTimer);
     document.removeEventListener('mouseup', handleMouseUp);
     document.removeEventListener('selectionchange', handleSelectionChange);
     document.removeEventListener('touchend', handleSelectionChange);
-    document.removeEventListener('scroll', hideButton, true);
-    window.removeEventListener('resize', hideButton);
+    document.removeEventListener('scroll', followSelection, true);
+    window.removeEventListener('resize', followSelection);
+    window.visualViewport?.removeEventListener('scroll', followSelection);
+    window.visualViewport?.removeEventListener('resize', followSelection);
     getButton()?.remove();
     document.getElementById(`${BUTTON_ID}-style`)?.remove();
 }

@@ -15,6 +15,7 @@ import {
     resolveAgentPreset,
     TOOL_MODE_OPTIONS,
     getProviderLabel,
+    isToolModeProvider,
     normalizeTemperature,
     shouldSendTemperature,
 } from '../provider-resolution.js';
@@ -29,7 +30,7 @@ import {
 } from '../reasoning-config.js';
 import { WEB_PROVIDERS, normalizeWebSettings } from '../web/settings.js';
 import { bindWebSettingsGuide, readWebSettingsForm, syncWebSettingsForm } from './web-settings.js';
-import { connectionFieldPrefix, isToolModeProvider, syncBaseUrlHint, syncModelListAuthControls } from './connection-fields.js';
+import { connectionFieldPrefix, syncBaseUrlHint, syncModelListAuthControls } from './connection-fields.js';
 import { SAMPLING_PARAMETERS, normalizeSampling } from '../sampling.js';
 import { readSamplingForm, syncSamplingForm, bindSamplingSettings, validateSamplingForm } from './sampling-settings.js';
 import { normalizeVertexConfig, vertexRuntimeFields, VERTEX_PROVIDER } from '../vertex-config.js';

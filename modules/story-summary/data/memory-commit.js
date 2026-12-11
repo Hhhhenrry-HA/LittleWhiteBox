@@ -7,6 +7,7 @@ import { invalidateChangedMaintenance } from '../maintenance/ranges.js';
 import { invalidateMemoryAnchors, invalidateMemoryAnchorsAtFloors } from './anchor-invalidation.js';
 import { stageSourceOperation } from './source-operation.js';
 import { observeSourceSave } from './source-save-receipt.js';
+import { bindDreamEventSource, DREAM_EVENT_SOURCE_KEY } from '../dream/event-source.js';
 import { createAbortError, throwIfSignalAborted, runWithAbortDeadline } from '../../../shared/common/abort-utils.js';
 
 const FIELDS = ['storySummary', 'stateAtoms', 'l0Index'];
@@ -26,6 +27,27 @@ function project(owner) {
 }
 
 export function readSummaryMemory() { return structuredClone(project(extension())); }
+
+// Stage identity-only fields on the canonical event objects for the host's
+// next native chat save. Do not replace the current summary, since the same
+// assembled memory remains valid for that reply's swipes and continuations.
+export function stageDreamEventSources(chatId, admissions) {
+    if (getMemoryCommitState() !== 'ready' || getContext()?.chatId !== chatId) return null;
+    const events = extension().storySummary?.json?.events;
+    if (!events) return null;
+    const wanted = new Set(admissions.map(item => item.event));
+    const found = new Set(events.filter(event => wanted.has(event)));
+    const drafts = new Map();
+    const sources = admissions.map(item => {
+        if (!found.has(item.event)) return null;
+        const draft = drafts.get(item.event) ?? { ...item.event };
+        const source = bindDreamEventSource(item, item.event, draft);
+        if (source) drafts.set(item.event, draft);
+        return source;
+    });
+    for (const [event, draft] of drafts) event[DREAM_EVENT_SOURCE_KEY] = draft[DREAM_EVENT_SOURCE_KEY];
+    return sources;
+}
 
 export function rememberLoadedMemory() {
     const owner = extension();

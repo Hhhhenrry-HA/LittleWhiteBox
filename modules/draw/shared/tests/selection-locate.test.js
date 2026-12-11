@@ -22,12 +22,57 @@ test('a styled paragraph is the target even when hidden comments, CSS and script
     assert.ok(updated.indexOf('[image:html]') < updated.indexOf('<p>天亮了'));
 });
 
+test('a selection spanning a Markdown link places the image after its paragraph without changing the link', () => {
+    for (const link of [
+        '[蓝色窗户](https://example.invalid/window)',
+        '[**蓝色窗户**](https://example.invalid/window(2) "侧面")',
+    ]) {
+        const paragraph = `${link}旁边站着一位客人。`;
+        const raw = `门外传来敲门声。\n\n${paragraph}\n\n天亮了。`;
+        assert.equal(insertImage(raw, { selectionText: '蓝色窗户旁边站着一位客人。' }, 'link'),
+            raw.replace(paragraph, `${paragraph}\n[image:link]`));
+        assert.equal(locateSelectionInSource(raw, { selectionText: 'example.invalid/window' }), null);
+    }
+    const literal = '[蓝色窗户](https://example.invalid/window)';
+    const code = '\x60' + literal + '\x60';
+    const raw = code + '\n\n天亮了。';
+    assert.equal(insertImage(raw, { selectionText: literal }, 'code'),
+        raw.replace(code, code + '\n[image:code]'));
+});
+
 test('browser text around a repeated phrase identifies the selected paragraph; a tie writes nothing', () => {
     const raw = '清晨，她回头笑了笑，走向书桌。\n午后，她回头笑了笑，撑起油纸伞。\n傍晚，她合上窗。';
     const selectionText = '她回头笑了笑';
     const updated = insertImage(raw, { selectionText, contextBefore: '书桌。午后，', contextAfter: '，撑起油纸伞。傍晚' }, 'second');
     assert.equal(updated, raw.replace('伞。\n傍晚', '伞。\n[image:second]\n傍晚'));
     assert.equal(locateSelectionInSource(raw, { selectionText }), null);
+});
+
+test('link titles do not create paragraph boundaries and escaped brackets match the rendered label', () => {
+    const paragraph = 'Before [blue\\]sky](https://example.invalid/ "a<br>b") after.';
+    const raw = paragraph + '\n\nNext.';
+    for (const selectionText of ['Before blue', 'blue]sky after.']) {
+        assert.equal(insertImage(raw, { selectionText }, 'link'), paragraph + '\n[image:link]\n\nNext.');
+    }
+});
+
+test('identical literal links in HTML pre and Markdown code blocks can target their own block', () => {
+    const literal = '[blue](https://example.invalid/) window';
+    const html = `<pre>${literal}</pre>`;
+    const markdown = `~~~md\n${literal}\n~~~`;
+    const raw = `${html}\n\nOther:\n\n${markdown}\n\nNext.`;
+    assert.equal(insertImage(raw, { selectionText: literal, contextAfter: `Other:${literal}Next.` }, 'first'),
+        raw.replace(html, html + '\n[image:first]'));
+    assert.equal(insertImage(raw, { selectionText: literal, contextBefore: `${literal}Other:`, contextAfter: 'Next.' }, 'second'),
+        raw.replace(markdown, markdown + '\n[image:second]'));
+});
+
+test('a backtick in a different paragraph cannot turn a displayed link into literal code', () => {
+    const tick = '\x60';
+    const paragraph = '[blue](https://example.invalid/) window';
+    const raw = `A ${tick}unclosed\n\n${paragraph}\n\nNew ${tick}code${tick}.`;
+    assert.equal(insertImage(raw, { selectionText: 'blue window' }, 'link'),
+        raw.replace(paragraph, paragraph + '\n[image:link]'));
 });
 
 test('filtered blocks cannot become a drawing target, even when their phrase also occurs in the story', () => {

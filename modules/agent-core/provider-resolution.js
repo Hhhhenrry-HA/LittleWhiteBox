@@ -8,16 +8,14 @@ import {
 import { normalizeWebSettings } from './web/settings.js';
 import { normalizeModelListAuth, supportsModelListAuth } from './model-list-auth.js';
 import { VERTEX_PROVIDER, VERTEX_LABEL, vertexRuntimeFields } from './vertex-config.js';
+import toolModeContract from './tool-mode-contract.cjs';
 import {
     resolveRuntimeReasoning,
 } from './reasoning-capabilities.js';
 
 export const AGENT_REQUEST_TIMEOUT_MS = 15 * 60 * 1000;
 
-export const TOOL_MODE_OPTIONS = Object.freeze([
-    { value: 'native', label: '原生 Tool Calling' },
-    { value: 'tagged-json', label: 'Tagged JSON 兼容模式' },
-]);
+export const { NATIVE_SIMPLE, TOOL_MODE_OPTIONS, isToolModeProvider } = toolModeContract;
 
 export const PROVIDER_OPTIONS = Object.freeze([
     { value: 'openai-responses', label: 'OpenAI Responses' },
@@ -64,10 +62,9 @@ export function getProviderLabel(provider = '', labels = {}) {
 
 export function getToolModeLabel(providerConfig = {}) {
     const provider = String(providerConfig.provider || '').trim();
-    if (provider === 'openai-compatible' || provider === 'sillytavern-openai-compatible') {
-        return providerConfig.toolMode === 'tagged-json'
-            ? 'Tagged JSON 兼容模式'
-            : '原生 Tool Calling';
+    if (isToolModeProvider(provider)) {
+        return TOOL_MODE_OPTIONS.find(option => option.value === providerConfig.toolMode)?.label
+            ?? TOOL_MODE_OPTIONS[0].label;
     }
     return 'Provider 原生工具';
 }
@@ -98,7 +95,8 @@ export function resolveAgentPreset(providerConfig, settings, name, timeoutMs = A
         sendTemperature: shouldSendTemperature(providerConfig),
         maxTokens: normalizeMaxTokens(providerConfig.maxTokens),
         timeoutMs: Number(timeoutMs) || AGENT_REQUEST_TIMEOUT_MS,
-        toolMode: providerConfig.toolMode || 'native',
+        toolMode: providerConfig.toolMode === NATIVE_SIMPLE && !isToolModeProvider(provider)
+            ? 'native' : providerConfig.toolMode || 'native',
         reasoning: resolveRuntimeReasoning(context, providerConfig.reasoning),
         sampling: providerConfig.sampling,
     };

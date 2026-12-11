@@ -87,7 +87,13 @@ import {
     getPublishedSummaryStore,
     extractRelationshipsFromFacts,
 } from "./data/store.js";
-import { commitSummaryMemory, readSummaryMemory, readPublishedSummaryMemory, getPublishedSummaryMemory, assertMemoryWritable, getMemoryCommitState, getPendingMemoryCommit, waitForMemoryCommit } from './data/memory-commit.js';
+import { commitSummaryMemory, readSummaryMemory, readPublishedSummaryMemory, getPublishedSummaryMemory, assertMemoryWritable, getMemoryCommitState, getPendingMemoryCommit, waitForMemoryCommit, stageDreamEventSources } from './data/memory-commit.js';
+import { createDreamRuntime } from './dream/runtime.js';
+import { watchNativeDreamCopy } from './dream/native-copy.js';
+import { observeDreamHttpSave } from './dream/save-proof.js';
+import { createDreamSourcePlan } from './dream/source-plan.js';
+import { createDreamHostView } from './dream/host-view.js';
+import { DREAM_FRAME } from './dream/protocol.js';
 import { readMemorySources, projectSummarySources, pendingChunkBoundary } from './data/source-read.js';
 import { usesStoryRecall } from './generate/recall-policy.js';
 import { prepareImportedSummary, readSummaryPackageData, SUMMARY_MEMORY_PACKAGE } from './data/summary-import.js';
@@ -2258,6 +2264,16 @@ async function checkVectorIntegrity(options = {}) {
 
 let stopOverlayViewport = null;
 
+function setDreamFullScreen(enabled) {
+    const overlay = document.getElementById('xiaobaix-story-summary-overlay');
+    if (!overlay) return;
+    const overrides = { inset: '0px', shadow: 'none', surface: '#000', bleed: '0 0 0 100vmax #000' };
+    for (const [key, value] of Object.entries(overrides)) {
+        if (enabled) overlay.style.setProperty(`--xb-dream-${key}`, value);
+        else overlay.style.removeProperty(`--xb-dream-${key}`);
+    }
+}
+
 function createOverlay() {
     if (overlayCreated) return;
     overlayCreated = true;
@@ -2267,6 +2283,7 @@ function createOverlay() {
             position: fixed !important; left: 0 !important;
             width: 100vw !important;
             z-index: 99999 !important; display: none; overflow: hidden !important;
+            box-shadow: var(--xb-dream-bleed, none) !important;
         ">
             <div class="xb-ss-backdrop" style="
                 position: absolute !important; inset: 0 !important;
@@ -2274,13 +2291,14 @@ function createOverlay() {
                 backdrop-filter: blur(4px) !important;
             "></div>
             <div class="xb-ss-frame-wrap" style="
-                position: absolute !important; inset: 12px !important; z-index: 1 !important;
+                position: absolute !important; inset: var(--xb-dream-inset, 12px) !important; z-index: 1 !important;
             ">
                 <iframe id="xiaobaix-story-summary-iframe" class="xiaobaix-iframe"
                     src="${iframePath}"
                     style="width:100% !important; height:100% !important; border:none !important;
-                           border-radius:12px !important; box-shadow:0 0 30px rgba(0,0,0,.4) !important;
-                           background:#fafafa !important;">
+                           border-radius:var(--xb-dream-inset, 12px) !important;
+                           box-shadow:var(--xb-dream-shadow, 0 0 30px rgba(0,0,0,.4)) !important;
+                           background:var(--xb-dream-surface, #fafafa) !important;">
                 </iframe>
             </div>
         </div>
@@ -2302,6 +2320,7 @@ function showOverlay() {
 }
 
 function hideOverlay() {
+    dreamView.close();
     stopOverlayViewport?.();
     stopOverlayViewport = null;
     removeBackupManagerModal();
@@ -2344,9 +2363,10 @@ function addSummaryBtnToMessage(mesId) {
     msg.querySelector(".flex-container.flex1.alignitemscenter")?.appendChild(btn);
 }
 
-export function configureStorySummaryRuntime({ ownsMessageButtons: nextOwnership = true, saveChatState } = {}) {
+export function configureStorySummaryRuntime({ ownsMessageButtons: nextOwnership = true, saveChatState, observeDreamSave } = {}) {
     messageButtonOwnership.configure(nextOwnership);
     if (saveChatState) saveChatSummaryState = saveChatState;
+    if (observeDreamSave) dreamSaveObserver = observeDreamSave;
 }
 
 export function mountStorySummaryButton(message, mesId) {
@@ -3312,6 +3332,8 @@ async function handleFrameMessage(event) {
     if (!isTrustedMessage(event, iframe, "LittleWhiteBox-StoryFrame")) return;
 
     const data = event.data;
+    if (data.type === DREAM_FRAME.request) return dreamView.request(data);
+    if (data.type === DREAM_FRAME.close) return dreamView.closeFromFrame(data);
     if (data.type === 'SUMMARY_AGENT_SETTINGS') {
         try {
             let result;
@@ -4256,12 +4278,36 @@ const RECALL_REASONS_THAT_ABORT_GENERATION = new Set([
 ]);
 
 const recallReuse = createRecallReuse();
+const dreamHost = Object.hasOwn(chatHost, 'streamingProcessor') && typeof chatHost.syncMesToSwipe === 'function';
+let dreamSaveObserver = observeDreamHttpSave;
+const dream = createDreamRuntime({
+    getContext,
+    getStream: () => chatHost.streamingProcessor,
+    bindEvents: stageDreamEventSources,
+    onConfirmed: owner => dreamView.changed(owner),
+    observeSave: (...args) => dreamSaveObserver(...args),
+    onError: error => xbLog.warn(MODULE_ID, '记忆梦境写入失败', error),
+});
+const dreamView = createDreamHostView({
+    getContext,
+    getIdentity: getChatIdentity,
+    getMemory: () => {
+        const { storySummary, stateAtoms } = getPublishedSummaryMemory();
+        return { events: storySummary?.json?.events ?? [], atoms: stateAtoms };
+    },
+    read: dream.read,
+    chunkAt: (message, index) => chunkMessage(0, message).find(chunk => chunk.chunkIdx === index),
+    send: postToFrame,
+    report: error => xbLog.error(MODULE_ID, 'dream_view_failed', error),
+    fullScreen: setDreamFullScreen,
+});
 // AFTER_COMMANDS provides the initiating signal; the native interceptor does not.
 let recallSourceSignal = null;
 
 const recallPrefetch = createRecallPrefetchCoordinator({
     getContext,
-    prepare: prepareMemoryPrompt,
+    prepare: (type, signal, diagnostics, withQueryEmbedding) =>
+        prepareMemoryPrompt(type, signal, diagnostics, withQueryEmbedding, dreamHost),
     createRetryNotice: createRecallRetryNotice,
     pollMs: 16,
     maxAgeMs: () => getVectorConfig().recallTimeoutSec * 1000,
@@ -4319,7 +4365,7 @@ async function changeRecallData(chatId, change) {
  * safe to start immediately after the host pushes the real USER object while
  * save/render continue in parallel.
  */
-async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagnostics(getContext()?.chatId, type), withQueryEmbedding) {
+async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagnostics(getContext()?.chatId, type), withQueryEmbedding, captureDream = false) {
     const T0 = performance.now();
     let preparedChatId = null;
     let reuseTicket = null;
@@ -4370,9 +4416,10 @@ async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagn
     reuseTicket = reuse.ticket;
     if (reuse.memory) {
         diagnostics.stage = 'reuse';
-        const { text, boundary, role } = reuse.memory;
+        const { text, boundary, role, dreamSourcePlan } = reuse.memory;
         return finish('reused', {
             text, boundary, role,
+            dreamSourcePlan,
             reuseMemory: reuse.memory,
         });
     }
@@ -4434,6 +4481,7 @@ async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagn
     // 构建注入文本
     let text = "";
     let notice = null;
+    let dreamSourcePlan;
     const T_BuildPrompt = performance.now();
     if (vectorCfg?.enabled && !usePendingCanonicalSummary) {
         const r = await buildVectorPromptText(excludeLastAi, {
@@ -4441,12 +4489,20 @@ async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagn
             diagnostics,
             withQueryEmbedding,
             sourceRead,
+            captureDreamSources: captureDream && type !== 'impersonate',
         });
         if (signal?.aborted) {
             return finish('aborted_after_build');
         }
         text = r?.text || "";
         notice = r?.notice || null;
+        if (captureDream && type !== 'impersonate') {
+            try {
+                if (r?.dreamAdmission) dreamSourcePlan = createDreamSourcePlan(r.dreamAdmission, context, chunkMessage);
+            } catch (error) {
+                xbLog.warn(MODULE_ID, '记忆梦境来源校验失败', error);
+            }
+        }
     } else {
         diagnostics.stage = 'canonical-summary';
         text = buildNonVectorPromptText(store) || "";
@@ -4464,6 +4520,7 @@ async function prepareMemoryPrompt(type, signal, diagnostics = createRecallDiagn
         notice,
         role,
         boundary,
+        dreamSourcePlan,
     });
 }
 
@@ -4515,6 +4572,7 @@ async function commitMemoryPrompt(prepared, signal, depthAt) {
         if (!prepared.reuseMemory) {
             recallReuse.adopt(prepared.reuseTicket, getContext(), {
                 text: prepared.text, boundary: prepared.boundary, role: prepared.role, report,
+                dreamSourcePlan: prepared.dreamSourcePlan,
             });
         }
         postToFrame({ type: 'RECALL_LOG', text: report });
@@ -4525,7 +4583,7 @@ async function commitMemoryPrompt(prepared, signal, depthAt) {
         MODULE_ID,
         `Prompt commit timing: write=${Math.round(performance.now() - T_WritePrompt)}ms`,
     );
-    return { text: prepared.text, recallLogText: lastRecallLogText };
+    return { text: prepared.text, recallLogText: lastRecallLogText, dreamSourcePlan: prepared.dreamSourcePlan };
 }
 
 // generate_interceptor 消费者：宿主在用户消息入楼渲染后、Prompt 组装前 await。
@@ -4585,6 +4643,9 @@ async function runStorySummaryRecallInterceptor(interceptorChat, _contextSize, a
         });
         if (!outcome.ok) return;
         const recallResult = outcome.value;
+        if (dreamHost && normalizedType !== 'impersonate') {
+            dream.adopt(normalizedType, runContext?.signal, recallResult?.dreamSourcePlan);
+        }
         joinStatus = String(recallResult?.text || '').trim() ? 'committed' : 'empty';
         if (String(recallResult?.text || '').trim()) {
             return selectBestStoryMemoryResult(recallResult);
@@ -4805,25 +4866,40 @@ async function registerEvents() {
 
     initButtonsForAll();
 
-    events.on(event_types.CHAT_CHANGED, handleChatChange);
+    events.on(event_types.CHAT_CHANGED, () => {
+        dreamView.close(true);
+        dream.clear();
+        return handleChatChange();
+    });
     events.on(event_types.MESSAGE_DELETED, (remaining) => {
+        dreamView.changed(getContext().chatId);
         requestFloors.refresh(getContext());
         return runContentChangeSync(handleMessageDeleted, remaining, chatHost.reloadChatMutex?.isBusy === true);
     });
-    events.on(event_types.MESSAGE_RECEIVED, (data) => notifyStorySummaryAfterAi(data, "message_received"));
+    events.on(event_types.MESSAGE_RECEIVED, (data, type) => {
+        if (dreamHost && isStorySummaryEnabledForCurrentChat()) dream.receive(data, type);
+        notifyStorySummaryAfterAi(data, "message_received");
+    });
     events.on(event_types.MESSAGE_SENT, floor => {
         if (pendingEmptyDeletion) messageSources.observeFirstSent(getContext(), floor);
         requestFloors.refresh(getContext());
         runContentChangeSync(synchronizeCurrentSources);
         scheduleWithChatGuard(handleMessageSent, 150);
     });
-    events.on(event_types.MESSAGE_SWIPED, (messageId) => runContentChangeSync(handleMessageSwiped, messageId));
+    events.on(event_types.MESSAGE_SWIPED, (messageId) => {
+        dreamView.changed(getContext().chatId);
+        return runContentChangeSync(handleMessageSwiped, messageId);
+    });
     events.on(event_types.MESSAGE_SWIPE_DELETED, (data) => {
+        dreamView.changed(getContext().chatId);
         if (!isStorySummaryEnabledForCurrentChat()) return;
         return runContentChangeSync(handleMessageSwiped, data.messageId);
     });
     // An edit updates the starting text for a future swipe, without scheduling any memory work.
-    events.on(event_types.MESSAGE_EDITED, floor => messageSources.retain(getContext(), { kind: 'edit', floor }));
+    events.on(event_types.MESSAGE_EDITED, floor => {
+        dreamView.changed(getContext().chatId);
+        return messageSources.retain(getContext(), { kind: 'edit', floor });
+    });
     // ST swaps the two message objects in its document click handler before saving.
     // At window bubble the new mesid is visible. The tracker verifies both objects.
     $(window).on('click.storySummaryMove', event => {
@@ -4853,6 +4929,7 @@ async function registerEvents() {
         GENERATE_INTERCEPTOR_ORDER.STORY_SUMMARY,
     );
     events.on(event_types.GENERATION_STOPPED, () => {
+        dream.cancel();
         const { chatId } = getContext();
         cancelActiveRecall('generation-stopped', {
             retainForJoin: true,
@@ -4905,6 +4982,7 @@ async function runStorySummaryTeardown() {
     cancelActiveSummaryExecution();
     activeSummaryExecution = null;
     cancelRecallAndClearPrompt('unregistered');
+    dream.clear();
     postToFrame({ type: 'RECALL_LOG', text: '' });
     postToFrame({ type: 'SUMMARY_STATUS', statusText: '' });
     invalidateLexicalIndex();
@@ -4951,6 +5029,7 @@ async function deactivateCurrentChatStorySummary() {
     clearDeferredBackgroundTasks();
     cancelPendingHide();
     cancelRecallAndClearPrompt('deactivated');
+    dream.clear();
     memoryMaintenance.cancel();
     cancelEmbeddingWriteTasks('Story Summary deactivated for current chat');
     lastRecallLogText = "";
@@ -5221,6 +5300,12 @@ async function initializeStorySummary() {
 }
 
 jQuery(() => {
+    if (dreamHost) watchNativeDreamCopy(getContext);
+    // Native overswipes must isolate already-saved dream metadata even when
+    // Story Summary is turned off; this never starts a new recall.
+    if (dreamHost) getContext().eventSource.on(event_types.GENERATION_AFTER_COMMANDS, (type, _params, dryRun) => {
+        if (!dryRun && usesStoryRecall(type)) dream.begin(type);
+    });
     initChatDeletionLifecycle(handleChatDeleted, () => cachedOwnerIds(), async (from, to, hasBackup = true) => {
         await waitForVectorWrites();
         const formerOwners = await renameOwnerCache(from, to, hasOriginalEmbeddingReceipts(from));

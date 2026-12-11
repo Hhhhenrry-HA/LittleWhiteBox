@@ -45,7 +45,8 @@ function fixture(chat = [ai('history'), user('query')]) {
 
 test('one recall covers continued growth, swipe, native regenerate deletion and normal retry', () => {
     const { cache, context, recall } = fixture();
-    assert.equal(recall(), null);
+    const dreamSourcePlan = () => [{ floor: 0, index: 0 }];
+    assert.equal(recall('normal', { ...result, dreamSourcePlan }), null);
     context.chat.push(ai('answer'));
     for (let i = 0; i < 5; i++) {
         context.chat[2].mes += ' continuation';
@@ -54,9 +55,11 @@ test('one recall covers continued growth, swipe, native regenerate deletion and 
     context.chat[2].mes = 'swiped answer';
     cache.historyChanged(context, 2);
     assert.equal(recall('swipe').text, result.text);
+    assert.equal(recall('swipe').dreamSourcePlan, dreamSourcePlan);
     context.chat.pop(); // host regenerate deletes before the interceptor
     cache.historyChanged(context);
     assert.equal(recall('regenerate').text, result.text);
+    assert.equal(recall('regenerate').dreamSourcePlan, dreamSourcePlan);
     assert.equal(recall().text, result.text);
 });
 

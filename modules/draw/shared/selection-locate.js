@@ -28,7 +28,57 @@ const BLOCK_CLOSING_TAGS = new Set([
     'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
     'section', 'article', 'pre', 'tr', 'dd', 'dt',
 ]);
-const PARAGRAPH_TAGS = new Set(['p', 'li', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'dd', 'dt']);
+const PARAGRAPH_TAGS = new Set(['p', 'li', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'dd', 'dt', 'pre']);
+const HTML_CODE_TAGS = new Set(['code', 'pre']);
+const INLINE_LINK_LABEL = /\[((?:\\.|[^[\]\\\r\n]|\[(?:\\.|[^[\]\\\r\n])*\])+)\]\(/y;
+const INLINE_LINK_DESTINATION = /[ \t]*(?:<[^<>\r\n]+>|(?:\\.|[^\s()\\]|\((?:\\.|[^\s()\\])*\))+)(?:[ \t]+(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'))?[ \t]*\)/y;
+const MARKDOWN_ESCAPE = /[\\\x60*_{}[\]()>#+.!~=|:-]/;
+const FENCE_OPEN = /^ {0,3}(\x60{3,}|~{3,}) *[^\s\x60~]*[ \t]*\r?\n/my;
+const FENCE_LINE = /^ {0,3}(\x60{3,}|~{3,})[ \t]*(?=\r?$)/gm;
+
+function isEscaped(source, index) {
+    let cursor = index;
+    while (source[cursor - 1] === '\\') cursor -= 1;
+    return (index - cursor) % 2 === 1;
+}
+
+function inlineMarkdownLinkAt(source, index) {
+    if (isEscaped(source, index) || (source[index - 1] === '!' && !isEscaped(source, index - 1))) return null;
+    INLINE_LINK_LABEL.lastIndex = index;
+    const label = INLINE_LINK_LABEL.exec(source);
+    if (!label) return null;
+    INLINE_LINK_DESTINATION.lastIndex = INLINE_LINK_LABEL.lastIndex;
+    if (!INLINE_LINK_DESTINATION.test(source)) return null;
+    return { labelEnd: index + 1 + label[1].length, end: INLINE_LINK_DESTINATION.lastIndex };
+}
+
+function fencedCodeAt(source, index) {
+    FENCE_OPEN.lastIndex = index;
+    const open = FENCE_OPEN.exec(source);
+    if (!open) return null;
+    const bodyStart = FENCE_OPEN.lastIndex;
+    FENCE_LINE.lastIndex = bodyStart;
+    let close;
+    while ((close = FENCE_LINE.exec(source))) {
+        if (close[1] === open[1]) {
+            return { bodyStart, bodyEnd: close.index, end: FENCE_LINE.lastIndex };
+        }
+    }
+    return null;
+}
+
+function inlineCodeAt(source, index, limit) {
+    const ticks = /\r?\n[ \t]*\r?\n|\x60+/g;
+    ticks.lastIndex = index;
+    const open = ticks.exec(source)[0].length;
+    const bodyStart = ticks.lastIndex;
+    let close;
+    while ((close = ticks.exec(source)) && ticks.lastIndex <= limit) {
+        if (close[0].charCodeAt(0) !== 96) break;
+        if (close[0].length === open) return { bodyStart, bodyEnd: close.index, end: ticks.lastIndex };
+    }
+    return null;
+}
 
 function decodeHtmlEntityAt(source, startIndex) {
     if (source[startIndex] !== '&') return null;
@@ -81,8 +131,11 @@ export function scanVisibleProjection(sourceText) {
     const srcMap = [];
     const openParagraphs = [];
     const paragraphs = [];
+    const inlineSpans = [];
+    const htmlCode = [];
     let index = 0;
     let lastWasSpace = false;
+    let inlineLink = null;
 
     const pushChar = (ch, start, end) => {
         if (/\s/.test(ch)) {
@@ -100,8 +153,43 @@ export function scanVisibleProjection(sourceText) {
         lastWasSpace = false;
     };
 
+    const pushLiteral = (start, end) => {
+        for (let cursor = start; cursor < end; cursor++) pushChar(source[cursor], cursor, cursor + 1);
+    };
+
     while (index < source.length) {
+        if (index === inlineLink?.labelEnd) {
+            index = inlineLink.end;
+            inlineLink = null;
+            continue;
+        }
         const ch = source[index];
+        if (htmlCode.length === 0) {
+            if (!inlineLink && (index === 0 || source[index - 1] === '\n')) {
+                const fence = fencedCodeAt(source, index);
+                if (fence) {
+                    pushChar(' ', index, index);
+                    pushLiteral(fence.bodyStart, fence.bodyEnd);
+                    paragraphs.push({ start: fence.bodyStart, end: fence.end });
+                    index = fence.end;
+                    continue;
+                }
+            }
+            if (ch === '\\' && MARKDOWN_ESCAPE.test(source[index + 1] ?? '')) {
+                pushChar(source[index + 1], index, index + 2);
+                index += 2;
+                continue;
+            }
+            if (ch.charCodeAt(0) === 96 && source.charCodeAt(index - 1) !== 96) {
+                const code = inlineCodeAt(source, index, inlineLink?.labelEnd ?? source.length);
+                if (code) {
+                    inlineSpans.push({ start: index, end: code.end });
+                    pushLiteral(code.bodyStart, code.bodyEnd);
+                    index = code.end;
+                    continue;
+                }
+            }
+        }
 
         // HTML comments: <!-- ... -->
         if (ch === '<' && source.startsWith('<!--', index)) {
@@ -115,6 +203,13 @@ export function scanVisibleProjection(sourceText) {
             const tag = tagAt(source, index);
             if (tag) {
                 const raw = !tag.closing && (tag.name === 'style' || tag.name === 'script');
+                if (HTML_CODE_TAGS.has(tag.name)) {
+                    if (!tag.closing) htmlCode.push(tag.name);
+                    else {
+                        const open = htmlCode.lastIndexOf(tag.name);
+                        if (open !== -1) htmlCode.length = open;
+                    }
+                }
                 if (PARAGRAPH_TAGS.has(tag.name)) {
                     if (!tag.closing) openParagraphs.push({ name: tag.name, start: tag.end });
                     else {
@@ -134,17 +229,25 @@ export function scanVisibleProjection(sourceText) {
         }
 
         // Image slot placeholders: [image:slot-...]
-        if (ch === '[') {
+        if (ch === '[' && htmlCode.length === 0) {
             slot.lastIndex = index;
             if (slot.test(source)) {
                 index = slot.lastIndex;
                 pushChar(' ', index, index);
                 continue;
             }
+            if (!inlineLink) {
+                inlineLink = inlineMarkdownLinkAt(source, index);
+                if (inlineLink) {
+                    inlineSpans.push({ start: index, end: inlineLink.end });
+                    index += 1; // The label is visible; its opening bracket and destination are not.
+                    continue;
+                }
+            }
         }
 
         // Line-leading markdown blockquote / heading prefixes
-        if (index === 0 || source[index - 1] === '\n') {
+        if (htmlCode.length === 0 && (index === 0 || source[index - 1] === '\n')) {
             const prefixMatch = /^ {0,3}(?:(?:>[ \t]?)+|#{1,6}[ \t]+)/.exec(source.slice(index));
             if (prefixMatch) {
                 index += prefixMatch[0].length;
@@ -152,14 +255,14 @@ export function scanVisibleProjection(sourceText) {
             }
         }
 
-        // Simple inline markdown delimiters (**, __, ~~, *, _, `)
-        if (ch === '*' || ch === '_' || ch === '~' || ch === '`') {
+        // Simple inline markdown emphasis delimiters.
+        if (htmlCode.length === 0 && (ch === '*' || ch === '_' || ch === '~')) {
             const next = source[index + 1];
             if ((ch === '*' && next === '*') || (ch === '_' && next === '_') || (ch === '~' && next === '~')) {
                 index += 2;
                 continue;
             }
-            if (ch === '*' || ch === '`'
+            if (ch === '*'
                 || (ch === '_' && (!/[\p{L}\p{N}]/u.test(source[index - 1] ?? '') || !/[\p{L}\p{N}]/u.test(next ?? '')))) {
                 index += 1;
                 continue;
@@ -185,7 +288,7 @@ export function scanVisibleProjection(sourceText) {
         srcMap.pop();
     }
 
-    return { vis: visChars.join(''), srcMap, paragraphs };
+    return { vis: visChars.join(''), srcMap, paragraphs, inlineSpans };
 }
 
 const SEARCH_SPACE = /[\s\u200B\uFEFF]/g;
@@ -256,10 +359,18 @@ function findBestVisibleMatch(vis, needle, contextBefore, contextAfter) {
 // Advance from selection end to the end of the enclosing paragraph/line in cleanSource.
 // Stops at '\n', <br>, <hr>, or a closing block tag (such as </p>), never crossing into
 // a following sibling block on the same line (e.g. `</p><p>`).
-function advanceToParagraphEnd(cleanSource, startOffset, excluded) {
+function advanceToParagraphEnd(cleanSource, startOffset, excluded, inlineSpans) {
     let cursor = Math.min(Math.max(0, startOffset), cleanSource.length);
+    let spanIndex = 0;
 
     while (cursor < cleanSource.length) {
+        // Consume source syntax as a unit, even if the selection ends inside the label.
+        while (inlineSpans[spanIndex]?.end <= cursor) spanIndex++;
+        const span = inlineSpans[spanIndex];
+        if (span && span.start <= cursor) {
+            cursor = span.end;
+            continue;
+        }
         const range = excluded.find(([start, end]) => start <= cursor && cursor < end);
         if (range) {
             cursor = range[1];
@@ -343,7 +454,7 @@ export function locateSelectionInSource(sourceText, { selectionText, contextBefo
     if (!cleanSource.trim()) return null;
 
     const excluded = collectFilterRuleRanges(cleanSource, filterRules);
-    const { vis, srcMap, paragraphs } = scanVisibleProjection(cleanSource);
+    const { vis, srcMap, paragraphs, inlineSpans } = scanVisibleProjection(cleanSource);
     if (!vis) return null;
 
     const match = findBestVisibleMatch(vis, needle, contextBefore, contextAfter);
@@ -355,7 +466,7 @@ export function locateSelectionInSource(sourceText, { selectionText, contextBefo
     const selectionEnd = srcMap[match.end - 1][1];
     if (excluded.some(([start, end]) => start < selectionEnd && end > selectionStart)) return null;
     const paragraphEnd = paragraphs.find(({ start, end }) => start <= selectionEnd && selectionEnd < end)?.end
-        ?? advanceToParagraphEnd(cleanSource, selectionEnd, excluded);
+        ?? advanceToParagraphEnd(cleanSource, selectionEnd, excluded, inlineSpans);
     if (excluded.some(([start, end]) => start < paragraphEnd && paragraphEnd < end)) return null;
     const insertOffset = advancePastTrailingParagraphSlots(rawSource, paragraphEnd);
 

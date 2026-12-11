@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="maintenance/ui.css">
     <link rel="stylesheet" href="maintenance/chat-ui.css">
     <link rel="stylesheet" href="archive.css">
+    <link rel="stylesheet" href="dream/dream.css">
     <link rel="stylesheet" href="dossier.css">
     <link rel="stylesheet" href="workspace.css">
     <style>
@@ -74,6 +75,7 @@
         <div class="archive-topbar">
             <div class="archive-brand">剧情总结</div>
             <div class="archive-actions">
+                <button class="archive-icon" id="archive-dream" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.1 13a6.2 6.2 0 1 1-12.4 0 6.2 6.2 0 0 1 12.4 0ZM13.1 6.1A4.3 4.3 0 1 1 17 12.5M5.6 12.4A3.5 3.5 0 0 1 7 10.1M16.9 5.3a2 2 0 0 1 1.5 1.2" /></svg></button>
                 <button class="archive-icon" id="archive-theme" aria-label="切换深浅主题" title="切换深浅主题"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13.4A8 8 0 0 1 10.6 4 8.1 8.1 0 1 0 20 13.4Z" /></svg></button>
                 <button class="archive-icon" id="archive-manage-open" aria-label="设置" title="设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16" /><circle cx="9" cy="7" r="2.5" /><circle cx="15" cy="17" r="2.5" /></svg></button>
                 <button class="archive-icon" id="archive-data" aria-label="数据管理" title="数据管理"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 19a5 5 0 0 1-1-9.9 6 6 0 0 1 11.6-1.6A5.8 5.8 0 0 1 18 19Z" /></svg></button>
@@ -936,6 +938,31 @@ loadBuildEntry('apps/story-summary').catch(reportBuildFailure);
         </div>
     </div>
 
+    <dialog id="memory-dream" class="memory-dream">
+        <div id="dream-stage" class="dream-stage"><div id="dream-hits" class="dream-hits"></div></div>
+        <button id="dream-exit" class="dream-exit" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
+        <div class="dream-notice" hidden><p id="dream-status" role="status"></p><button id="dream-retry" type="button" hidden></button></div>
+        <section id="dream-history" class="dream-history" hidden>
+            <div class="dream-history-head">
+                <strong id="dream-history-title"></strong>
+                <button id="dream-back" type="button"></button>
+            </div>
+            <form id="dream-seek">
+                <button id="dream-prev" type="button">‹</button>
+                <input id="dream-floor" type="number" min="1" step="1" required inputmode="numeric">
+                <button id="dream-jump" type="submit"></button>
+                <button id="dream-next" type="button">›</button>
+            </form>
+            <p id="dream-excerpt" class="dream-excerpt"></p>
+            <div id="dream-members" class="dream-members"></div>
+        </section>
+        <section class="dream-reader" id="dream-reader" hidden>
+            <div id="dream-body"></div>
+            <button id="dream-recap" type="button" aria-controls="dream-floor-list" hidden></button>
+            <div id="dream-floor-list" class="dream-floor-list" hidden></div>
+        </section>
+        <button id="dream-close" class="dream-close" type="button" hidden></button>
+    </dialog>
 </body>
 
 </html>

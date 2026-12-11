@@ -30,6 +30,7 @@ import { buildTemporalEventPackingOrder } from "./temporal-event-packing.js";
 import { packEventEvidence } from "./event-evidence-packing.js";
 import { tryConsumeWholeItem } from './token-budget.js';
 import { getHiddenThrough } from '../hide-state.js';
+import { captureDreamAdmission } from '../dream/admission.js';
 
 // Metrics
 import { detectIssues, finalizeMetricsTiming } from "../vector/retrieval/metrics.js";
@@ -1585,10 +1586,21 @@ async function buildVectorPrompt(store, recallResult, allEvents, focusCharacters
 
     }
 
+    let dreamAdmission;
+    if (options.captureDreamSources) {
+        try {
+            dreamAdmission = captureDreamAdmission(
+                [...selectedDirect, ...selectedRelated], scatteredGroups, causalEvidence.byEvent, eventIndex,
+            );
+        } catch (error) {
+            xbLog.warn(MODULE_ID, '记忆梦境来源清单生成失败', error);
+        }
+    }
     return {
         promptText,
         injectionStats,
         metrics,
+        ...(dreamAdmission ? { dreamAdmission } : {}),
         ...(evidenceTrace ? { evidenceTrace: evidenceTrace.value } : {}),
     };
     } finally {
@@ -1610,7 +1622,7 @@ async function buildVectorPrompt(store, recallResult, allEvents, focusCharacters
     }
 }
 
-export async function buildVectorPromptForReplay(store, recallResult, focusCharacters, meta, metrics) {
+export async function buildVectorPromptForReplay(store, recallResult, focusCharacters, meta, metrics, options = {}) {
     return await buildVectorPrompt(
         store,
         recallResult,
@@ -1618,7 +1630,7 @@ export async function buildVectorPromptForReplay(store, recallResult, focusChara
         focusCharacters,
         meta,
         metrics,
-        { captureEvidenceTrace: true },
+        { ...options, captureEvidenceTrace: true },
     );
 }
 
@@ -1635,14 +1647,15 @@ export async function buildVectorPromptForReplay(store, recallResult, focusChara
  */
 export async function buildVectorPromptText(excludeLastAi = false, options = {}) {
     const { signal = null, diagnostics = createRecallDiagnostics(getContext()?.chatId),
-        stageObserver = null, captureEvidenceTrace = false, withQueryEmbedding, sourceRead } = options;
+        stageObserver = null, captureEvidenceTrace = false, captureDreamSources = false, withQueryEmbedding, sourceRead } = options;
     let recallResult = null;
     let meta = null;
     let assembly = null;
-    const finish = (text, reason = '', notice = null) => {
+    const finish = (text, reason = '', notice = null, dreamAdmission = null) => {
         diagnostics.reason = reason || diagnostics.reason;
         diagnostics.finishedAt ??= performance.now();
         return { text, notice, diagnostics,
+            ...(captureDreamSources ? { dreamAdmission } : {}),
             ...(captureEvidenceTrace ? { observation: { recallResult, meta, assembly } } : {}) };
     };
 
@@ -1722,7 +1735,8 @@ export async function buildVectorPromptText(excludeLastAi = false, options = {})
                 };
             }
             // 向量存在但本次未命中 → 静默跳过，不打扰用户
-            return finish('', diagnostics.reason || notice?.message || '检索完成，没有命中候选', notice);
+            return finish('', diagnostics.reason || notice?.message || '检索完成，没有命中候选', notice,
+                notice ? null : { events: [], excerpts: [] });
         }
 
         diagnostics.stage = 'prompt-assembly';
@@ -1733,7 +1747,7 @@ export async function buildVectorPromptText(excludeLastAi = false, options = {})
             recallResult?.focusCharacters || [],
             meta,
             recallResult?.metrics || null,
-            { captureEvidenceTrace, sourceRead },
+            { captureEvidenceTrace, captureDreamSources, sourceRead },
         );
         if (signal?.aborted) {
             return finish('', '召回已取消');
@@ -1745,7 +1759,8 @@ export async function buildVectorPromptText(excludeLastAi = false, options = {})
         if (cfg.trigger?.wrapperTail) finalText = finalText + "\n" + cfg.trigger.wrapperTail;
 
         diagnostics.stage = 'prompt-ready';
-        return finish(finalText, finalText.trim() ? '' : '已有候选，但没有内容进入最终装配', notice);
+        return finish(finalText, finalText.trim() ? '' : '已有候选，但没有内容进入最终装配', notice,
+            assembly.dreamAdmission ?? null);
     } finally {
         if (recallResult?.directEvidenceContext) {
             await releaseDirectEvidenceContext(recallResult.directEvidenceContext, recallResult.metrics);

@@ -34,6 +34,8 @@ import { mergeEditedFactsWithTimestamps } from '../data/fact-edits.js';
 import { createMetrics } from '../vector/retrieval/metrics.js';
 import { createEmbeddingFailureError } from '../vector/llm/embedding-failure.js';
 import { buildRAggregateText } from '../vector/pipeline/state-vector-input.js';
+import { createDreamSourcePlan } from '../dream/source-plan.js';
+import { readDreamMessageExcerpt } from '../dream/message-source.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const previousSessionStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
@@ -552,6 +554,45 @@ test('final prompt preserves saved L0/L1 and old L2 regardless of current manual
     host.context.chat[17].is_system = false;
     assert.ok((await read()).includes('raw-evidence-17'));
     assert.deepEqual(disk(), before);
+});
+
+// A record may name only the sources the model actually received. Presentation
+// can group a USER passage under the next AI scene without owning its source.
+test('dream capture preserves final prompt bytes and reports only admitted source locations', async () => {
+    await importFixture();
+    const store = mod.getSummaryStore();
+    const event = store.json.events[0];
+    const recall = () => ({
+        events: [{ event, similarity: 1, rerankScore: 1 }],
+        l0Selected: [],
+        directEvidenceL1: [
+            { floor: 18, chunkIdx: 0, chunkId: 'c-18-0', isUser: true, text: host.context.chat[18].mes, queryScore: 1 },
+            { floor: 18, chunkIdx: 1, chunkId: 'c-18-1', isUser: true, text: '应当排除。', _directEvidencePassedMinScore: false },
+        ],
+        directEvidenceStatus: 'applied',
+    });
+    const replay = options => mod.buildVectorPromptForReplay(store, recall(), [], { lastChunkFloor: 23 }, createMetrics(), options);
+    const before = await replay();
+    const captured = await replay({ captureDreamSources: true });
+    assert.equal(captured.promptText, before.promptText);
+    assert.equal(before.dreamAdmission, undefined);
+    assert.deepEqual(captured.dreamAdmission.events.map(item => item.event.id), [event.id]);
+    const allExcerpts = [...captured.dreamAdmission.events.flatMap(item => item.excerpts), ...captured.dreamAdmission.excerpts];
+    assert.deepEqual(allExcerpts, [{ floor: 18, index: 0, id: 'c-18-0', text: host.context.chat[18].mes }]);
+    const card = captured.dreamAdmission.events[0].event;
+    const plan = createDreamSourcePlan(captured.dreamAdmission, host.context, mod.chunkMessage);
+    const bindEvents = admissions => mod.stageDreamEventSources(host.context.chatId, admissions);
+    const sources = plan(host.context, bindEvents);
+    const savedCard = sources.find(source => source.kind === 'event');
+    const savedRaw = sources.find(source => source.kind === 'message') ?? savedCard.evidence[0];
+    assert.equal(readDreamMessageExcerpt(host.context.chat[18], savedRaw,
+        (message, index) => mod.chunkMessage(18, message).find(chunk => chunk.chunkIdx === index)), host.context.chat[18].mes);
+    assert.equal(mod.getSummaryStore().json, store.json);
+    assert.equal(typeof savedCard.id, 'string');
+    assert.deepEqual(plan(host.context, bindEvents), sources);
+    const floorOwner = store.json.events.indexOf(card.event);
+    store.json.events[floorOwner] = { ...card.event };
+    assert.deepEqual(plan(host.context, bindEvents), sources.filter(source => source.kind === 'message'));
 });
 
 // Acceptance: queued panel edits must preserve preceding source retirement and

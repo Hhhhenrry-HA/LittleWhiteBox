@@ -137,7 +137,8 @@ export function createState3Page(api: State3Api) {
         for (const stage of ['before', 'after'] as const) { const option = element('option', COPY.stageNames[stage]); option.value = stage; requestStage.append(option); }
         requestStage.value = 'after';
         code.append(row(button(COPY.previewRequest, async signal => {
-            request.textContent = JSON.stringify(await api.previewRequest({ signal, stage: requestStage.value as UpdateStage }), null, 2); request.hidden = false;
+            const { wireTools, ...task } = await api.previewRequest({ signal, stage: requestStage.value as UpdateStage });
+            request.textContent = JSON.stringify(wireTools ? { ...task, tools: wireTools } : task, null, 2); request.hidden = false;
         }), requestStage), request);
     }
     function currentDraftBaseline() { if (!draft) {throw new Error(COPY.notEnabled);} return draft; }

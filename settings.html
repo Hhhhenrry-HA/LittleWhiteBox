@@ -62,7 +62,6 @@
       <summary>画图与语音</summary>
       <div class="lwb-body">
         <div class="lwb-row"><label for="xiaobaix_draw_provider">画图后端</label><select id="xiaobaix_draw_provider" class="text_pole"><option value="disabled">关闭</option><option value="novelai">NovelAI</option><option value="sdwebui">SD WebUI</option><option value="comfyui">ComfyUI</option><option value="gemini">Gemini</option><option value="openai">GPT Image</option></select><button type="button" class="lwb-link lwb-end" id="xiaobaix_draw_open_settings">画图设置</button></div>
-        <div class="lwb-row"><label class="lwb-check"><input type="checkbox" id="xiaobaix_selection_draw_enabled">启用划词补图</label></div>
         <div class="lwb-row"><label for="xiaobaix_tts_provider">语音后端</label><select id="xiaobaix_tts_provider" class="text_pole"></select><button type="button" class="lwb-link lwb-end" id="xiaobaix_tts_open_settings">语音设置</button></div>
       </div>
     </details>
@@ -150,9 +149,7 @@
         else extension_settings[EXT_ID].ttsProvider = st.ttsProvider;
       }
       if (typeof st.selectionDrawEnabled === 'boolean') {
-        const el = $id('xiaobaix_selection_draw_enabled');
-        if (el && window.isXiaobaixEnabled) { el.checked = st.selectionDrawEnabled; triggerChange(el); }
-        else extension_settings[EXT_ID].selectionDrawEnabled = st.selectionDrawEnabled;
+        window.xiaobaixDraw.setSelectionDrawEnabled(st.selectionDrawEnabled);
       }
       try {
         const nextProvider = st.drawProvider === undefined

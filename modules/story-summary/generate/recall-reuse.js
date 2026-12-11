@@ -72,9 +72,12 @@ export function createRecallReuse() {
             && ticket.chatLength === context.chat.length;
     }
 
-    function adopt(ticket, context, { text, boundary, role, report }) {
+    function adopt(ticket, context, { text, boundary, role, report, dreamSourcePlan }) {
         if (!isCurrent(ticket, context)) return false;
-        memory = Object.freeze({ ...bindingOf(ticket), text, boundary, role, report });
+        memory = Object.freeze({
+            ...bindingOf(ticket), text, boundary, role, report,
+            ...(dreamSourcePlan !== undefined ? { dreamSourcePlan } : {}),
+        });
         return true;
     }
 
