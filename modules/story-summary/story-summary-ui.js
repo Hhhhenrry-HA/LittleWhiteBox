@@ -2243,6 +2243,7 @@ const VECTOR_API_TIMEOUT_NORMALIZERS = {
                     $('editor-err').classList.add('visible');
                 }
                 break;
+            case 'SUMMARY_AGENT_SETTINGS_CHANGED':
             case 'SUMMARY_AGENT_SETTINGS_RESULT':
                 agentSettings.receive(d);
                 break;

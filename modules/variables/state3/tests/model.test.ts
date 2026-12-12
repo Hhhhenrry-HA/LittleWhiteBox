@@ -45,27 +45,54 @@ test('K9: V5 supplies four ordered exchanges with payloads mounted in tool descr
 
 // DeepSeek thinking with tools rejects replayed calls without reasoning; the Agent layer
 // derives it from each platform-supplied call's text, so V5 must be sendable with thinking.
-test('K9: V5 exchanges are sendable to DeepSeek with provider-default thinking', async t => {
-    const compiled = compileDefinition(equipmentExample()), start = accepted(await initialize(compiled));
-    const task = buildUpdateTask(compiled, start.state, { target: { floor: 2, swipeId: 0 }, messages: [] });
-    const bodies: { messages: { tool_calls?: unknown[], reasoning_content?: string }[] }[] = [];
-    t.mock.method(globalThis, 'fetch', async (input: RequestInfo, init?: RequestInit) => {
-        const request = new Request(input, init);
-        assert.equal(new URL(request.url).hostname, 'offline.invalid');
-        bodies.push(await request.json());
-        return Response.json({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'done' } }] });
+for (const provider of ['openai-compatible', 'anthropic']) {
+    test(`K9: V5 exchanges are sendable to DeepSeek via ${provider} with provider-default thinking`, async t => {
+        const compiled = compileDefinition(equipmentExample()), start = accepted(await initialize(compiled));
+        const task = buildUpdateTask(compiled, start.state, { target: { floor: 2, swipeId: 0 }, messages: [] });
+        type Block = { type: string, thinking?: string, id?: string, tool_use_id?: string };
+        const bodies: { thinking?: unknown, messages: { tool_calls?: unknown[], reasoning_content?: string, content: Block[] | string }[] }[] = [];
+        t.mock.method(globalThis, 'fetch', async (input: RequestInfo, init?: RequestInit) => {
+            const request = new Request(input, init);
+            assert.equal(new URL(request.url).hostname, 'offline.invalid');
+            bodies.push(await request.json());
+            if (provider === 'anthropic') {
+                return Response.json({ id: 'fixture', type: 'message', role: 'assistant', stop_reason: 'end_turn',
+                    content: [{ type: 'text', text: 'done' }] });
+            }
+            return Response.json({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'done' } }] });
+        });
+        const settings = agentCore.normalizeAgentSettings({ currentPresetName: 'offline', presets: { offline: {
+            provider, model: 'deepseek-v4-flash', apiKey: 'offline-fixture', baseUrl: 'https://offline.invalid',
+            toolMode: 'native', maxTokens: 64, reasoning: { mode: 'inherit' } } } });
+        const { api } = createPublicAgentApi({ isEnabled: () => true, loadSettings: () => settings, loadCore: async () => agentCore });
+        const session = await api.openSession();
+        await session.chat(task);
+        session.dispose();
+        assert.equal(bodies.length, 1);
+        assert.equal(bodies[0].thinking, undefined);
+        if (provider === 'anthropic') {
+            const { messages } = bodies[0];
+            let calls = 0;
+            for (const [index, { content }] of messages.entries()) {
+                assert.ok(Array.isArray(content));
+                const call = content.find(block => block.type === 'tool_use');
+                if (!call) {continue;}
+                calls++;
+                const [thought] = content;
+                assert.equal(thought.type, 'thinking');
+                assert.ok(thought.thinking?.trim());
+                const result = messages[index + 1].content;
+                assert.ok(call.id && Array.isArray(result));
+                assert.equal(result[0].tool_use_id, call.id);
+            }
+            assert.equal(calls, 4);
+            return;
+        }
+        const replayed = bodies[0].messages.filter(message => message.tool_calls);
+        assert.equal(replayed.length, 4);
+        for (const message of replayed) {assert.ok(message.reasoning_content?.trim());}
     });
-    const settings = agentCore.normalizeAgentSettings({ currentPresetName: 'offline', presets: { offline: {
-        provider: 'openai-compatible', model: 'deepseek-v4-flash', apiKey: 'offline-fixture', baseUrl: 'https://offline.invalid',
-        toolMode: 'native', maxTokens: 64, reasoning: { mode: 'inherit' } } } });
-    const { api } = createPublicAgentApi({ isEnabled: () => true, loadSettings: () => settings, loadCore: async () => agentCore });
-    const session = await api.openSession();
-    await session.chat(task);
-    session.dispose();
-    const replayed = bodies[0].messages.filter(message => message.tool_calls);
-    assert.equal(replayed.length, 4);
-    for (const message of replayed) {assert.ok(message.reasoning_content?.trim());}
-});
+}
 
 test('the simplified wire example submits a real operation and settlement survives reload', async t => {
     const bundle = equipmentExample(), host = fixture(), compiled = compileDefinition(bundle);

@@ -37,11 +37,11 @@ function memoryStorage(initial) {
 // settings, and publish only successful saves, including to already-open consumers.
 test('quick selection uses the latest preset and only publishes durable changes', async t => {
     const storage = memoryStorage({ settings: { configVersion: AGENT_SETTINGS_CONFIG_VERSION,
-        currentPresetName: 'A', mainConfig: { model: 'old', savedModels: ['new'] }, presets: { A: { model: 'old', savedModels: ['new'] }, B: { model: 'other' } } } });
+        currentPresetName: 'A', presets: { A: { model: 'old', savedModels: ['new'] }, B: { model: 'other' } } } });
     const options = { storage, source: 'test' };
     const received = [];
     t.after(onSharedAgentSettingsSaved((config, source) => received.push({ config, source })));
-    await storage.updateAndSave(record => { record.settings.mainConfig.apiKey = 'updated-key'; });
+    await storage.updateAndSave(record => { record.settings.presets.A.apiKey = 'updated-key'; });
     const select = (presetName, value) => saveSharedAgentSettings({ presetSelection: { presetName, field: 'model', value } }, options);
     storage.fail = true;
     assert.equal((await select('A', 'new')).ok, false);
@@ -52,8 +52,8 @@ test('quick selection uses the latest preset and only publishes durable changes'
     assert.equal((await select('A', 'new')).ok, true);
     const saved = await loadSharedAgentSettings(options);
     assert.deepEqual(received, [{ config: saved, source: 'test' }]);
-    assert.equal(saved.mainConfig.apiKey, 'updated-key');
-    assert.equal(saved.mainConfig.model, 'new');
+    assert.equal(saved.presets.A.apiKey, 'updated-key');
+    assert.equal(saved.presets.A.model, 'new');
     assert.equal(saved.presets.B.model, 'other');
 });
 
@@ -85,19 +85,55 @@ test('upgrades preserve the library names, independent values and inactive deleg
         delegateConfigured: false, delegateConfig: { model: 'inactive' }, logisticsConfig: { model: 'budget' } };
     const storage = memoryStorage({ settings: legacy });
     const saved = (await saveSharedAgentSettings({ compactionApi: 'logistics' }, { storage })).config;
-    assert.deepEqual(Object.keys(saved.presets), ['A']);
-    assert.equal(saved.delegateConfig.model, 'inactive');
+    assert.deepEqual(Object.values(saved.presets).map(p => p.model), ['main', 'inactive', 'budget']);
     assert.equal(rolePreset(saved, 'delegate'), undefined);
     assert.equal(rolePreset(saved, 'logistics').model, 'budget');
     const six = { configVersion: 6, presets: { 分身: { model: 'user' }, 后勤: { model: 'other' } },
         currentPresetName: '分身', delegatePresetName: '分身', logisticsPresetName: '后勤' };
     const migrated = memoryStorage({ settings: six });
     for (const source of Object.keys(six.presets)) {
-        assert.equal((await saveSharedAgentSettings({ presetLibraryEdit: { type: 'delete', source } }, { storage: migrated })).ok, true);
+        assert.equal((await saveSharedAgentSettings({ presetLibraryEdit: { type: 'delete', source } }, { storage: migrated })).ok, false);
     }
     const reopened = await loadSharedAgentSettings({ storage: migrated });
-    assert.deepEqual(Object.keys(reopened.presets), []);
+    assert.deepEqual(Object.keys(reopened.presets), Object.keys(six.presets));
     assert.deepEqual(['main', 'delegate', 'logistics'].map(role => rolePreset(reopened, role).model), ['user', 'user', 'other']);
+});
+
+// Lost credentials / wrong endpoint: keep all v7 values once and bind each role by name only.
+test('v7 shared names, independent connections and an existing name collision survive save and reopen', async () => {
+    const legacy = { configVersion: 7, currentPresetName: 'A', delegatePresetName: 'A', delegateConfigured: true,
+        presets: { A: { model: 'shared' }, '后勤 API': { model: 'other' } },
+        mainConfig: { model: 'old-main' }, delegateConfig: { model: 'shared' },
+        logisticsConfig: { model: 'independent', apiKey: 'fixture' } };
+    const storage = memoryStorage({ settings: legacy });
+    const first = await loadSharedAgentSettings({ storage });
+    assert.deepEqual(storage.snapshot().settings, legacy);
+    assert.deepEqual(Object.values(first.presets).map(p => p.model).sort(), ['independent', 'old-main', 'other', 'shared']);
+    assert.equal(rolePreset(first, 'logistics').apiKey, 'fixture');
+    assert.equal(rolePreset(first, 'main').model, legacy.mainConfig.model);
+    assert.equal(first.delegatePresetName, 'A');
+    assert.equal(rolePreset(first, 'delegate').model, legacy.delegateConfig.model);
+    const result = await saveSharedAgentSettings({ presetLibraryEdit: {
+        type: 'update', role: 'delegate', source: 'A', preset: { model: 'new' },
+    } }, { storage });
+    assert.equal(result.ok, true);
+    const disk = storage.snapshot().settings;
+    for (const key of ['mainConfig', 'delegateConfig', 'delegateConfigured', 'logisticsConfig']) assert.ok(!Object.hasOwn(disk, key));
+    const reopened = await loadSharedAgentSettings({ storage });
+    assert.deepEqual(reopened, disk);
+    assert.equal(rolePreset(reopened).model, legacy.mainConfig.model);
+    assert.equal(rolePreset(reopened, 'delegate').model, 'new');
+    assert.equal(rolePreset(reopened, 'logistics').model, 'independent');
+});
+
+// Wrong connection after upgrade: identical named copies must remain independently editable.
+test('v7 keeps an exact binding among duplicates and reuses a matching independent connection', () => {
+    const same = { model: 'shared' }, active = { model: 'active' };
+    const next = upgradeAgentSettings({ configVersion: 7, presets: { A: same, B: same, C: active },
+        currentPresetName: 'A', mainConfig: same, delegatePresetName: 'B', delegateConfig: active,
+        logisticsPresetName: 'A', logisticsConfig: active });
+    assert.deepEqual([next.currentPresetName, next.delegatePresetName, next.logisticsPresetName], ['A', 'C', 'C']);
+    assert.deepEqual(Object.keys(next.presets), ['A', 'B', 'C']);
 });
 
 // Upgrading preserves the active permission, rather than a different preset's
@@ -164,7 +200,7 @@ for (const provider of Object.keys(frozen.presets['captured-preset'].modelConfig
         const restored = await loadSharedAgentSettings({ storage });
         assert.deepEqual(restored.presets, loaded.presets);
         assert.equal(restored.configVersion, AGENT_SETTINGS_CONFIG_VERSION);
-        assert.equal(resolveActiveProviderConfig(restored).apiKey, active.apiKey);
+        assert.equal(resolveActiveProviderConfig(restored).apiKey, 'edited-preset-key');
         assert.equal(resolveActiveProviderConfig(restored).model, active.model);
         const upgraded = storage.snapshot().settings;
         assert.equal(upgradeAgentSettings(upgraded), upgraded);
