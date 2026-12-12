@@ -13,7 +13,7 @@ export function buildUpdateTask(compiled: Compiled, state: Json, context: unknow
             stage === 'before'
                 ? 'You resolve the player action marked <variable-update-target> before the story reply is written. The card rules decide its outcome. Everything before that message is already reflected in the state.'
                 : 'You update the story variables for the reply marked <variable-update-target>. Everything before that reply is already reflected in the state; this update records what the reply itself changes.',
-            ...(custom.length ? ['', '# Additional tools', `The additional tools can query or process information for this update. Use them when needed, then submit write in a separate call. At most ${TOOL_CALL_LIMIT} additional tool calls are available. A failed submission receives one correction opportunity.`] : []),
+            ...(custom.length ? ['', '# Additional tools', `The additional tools can query or process information for this update. Use them when needed, then submit write in a separate call. At most ${TOOL_CALL_LIMIT} additional tool calls are available. If a submission is rejected, follow the returned diagnostics.`] : []),
         ].join('\n'),
         manuscript: context,
         manuscriptDescription: [

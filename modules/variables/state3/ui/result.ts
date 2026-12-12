@@ -21,7 +21,7 @@ export function resultLabel(result: Result): string {
     if (!result.committed) {return COPY.previewLabel;}
     if (result.saved === false) {return COPY.phases.unsaved;}
     const applied = resultStage(result) === 'opening' ? COPY.openingInitialized
-        : result.actions.length ? COPY.actionsApplied(result.actions.length) : result.changes.length ? COPY.valuesOnly : COPY.noActions;
+        : result.actions.length ? COPY.actionsApplied(result.actions.length) : result.changes.length ? COPY.phases.success : COPY.noActions;
     const outcome = result.receipt?.beforeUpdate?.outcome;
     const label = outcome && outcome !== 'applied' ? COPY.beforeOutcomes[outcome] : applied;
     if (outcome === 'failed' || result.diagnostics.some(issue => issue.code === 'extension-after-failed') || result.saved === undefined) {return label;}

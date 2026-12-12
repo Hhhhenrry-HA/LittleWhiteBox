@@ -7,6 +7,7 @@ import { fetchWebContents, searchWeb } from './web/retrieval.js';
 import { buildWebSearchToolResult, getWebFetchToolDefinition, getWebSearchToolDefinition } from './web/tools.js';
 import { getToolResultReadDefinition, withPagedToolResult } from './runtime/tool-result-contract.js';
 import { createWebResults } from './runtime/web-results.js';
+import { takeModelAttempt } from './runtime/model-retry.js';
 
 // References are local to a module lifetime and a single owning session, not reusable IDs.
 const webReferenceScope = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -391,6 +392,7 @@ export function createPublicAgentApi({ isEnabled, loadSettings, loadCore }) {
                     },
                 }),
                 async chat(input) {
+                    const attempt = takeModelAttempt(input);
                     let request;
                     let acquired = false;
                     let acceptingProgress = true;
@@ -419,7 +421,7 @@ export function createPublicAgentApi({ isEnabled, loadSettings, loadCore }) {
                                 check();
                                 input.onStreamProgress(streamDraft(payload));
                             } } : {}),
-                        }));
+                        }, attempt?.transport));
                         check();
                         const output = publicResult(result, config);
                         request.check();
@@ -427,6 +429,7 @@ export function createPublicAgentApi({ isEnabled, loadSettings, loadCore }) {
                         return output;
                     } catch (error) {
                         if (closedCode) throw publicError(failure(closedCode), secrets);
+                        attempt?.failed(error);
                         throw publicError(error, secrets);
                     } finally {
                         acceptingProgress = false;

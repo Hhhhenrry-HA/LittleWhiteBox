@@ -69,7 +69,7 @@ export function getInputSchema(compiled: Compiled, stage?: UpdateStage, location
 }
 export function getTools(compiled: Compiled, stage?: UpdateStage, simpleNative = false): AgentToolDefinition[] {
     return [{ type: 'function', function: { name: SUBMIT_TOOL,
-        description: 'Submit one ordered batch of changes and actions caused by the marked passage. The platform validates and saves them to that passage, then ends this request without a tool-result turn. A rejected batch applies none of its items and returns its diagnostics for one corrected submission. An empty state array records that this passage causes no changes.',
+        description: 'Submit one ordered batch of changes and actions caused by the marked passage. The platform validates and saves them to that passage, then ends this request without a tool-result turn. A rejected batch applies none of its items and returns diagnostics for correction. An empty state array records that this passage causes no changes.',
         parameters: { type: 'object', required: ['state'], additionalProperties: false, properties: { state: getInputSchema(compiled, stage, '#/properties/state', simpleNative) } },
     } }];
 }

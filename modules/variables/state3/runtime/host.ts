@@ -7,14 +7,15 @@ import { reject } from '../engine/diagnostics.js';
 import { createSaveQueue } from './persistence.js';
 import { decodeBundle } from '../definition/card-files.js';
 import { captureReplyVersion, leaveReplyVersion } from '../../shared/reply-version.js';
-import { isOpeningReceipt } from './history.js';
+import { isOpeningReceipt, recordResult } from './history.js';
 import { migrateHistoryV2, type HistoryV2 } from './history-format.js';
 import type { History, HostAdapter, JsonObject, Receipt, Snapshot, Success, SwipeRecord } from '../types.js';
 import type { CaptureContext } from '../../shared/context-capture.js';
 
 interface Holder { extra?: Record<string, unknown> }
+export interface RollbackTarget { index: number; current: boolean; alternatives: boolean }
 export interface ChatMessage extends Holder {
-    name?: string; send_date?: string;
+    name?: string; send_date?: string; gen_finished?: string | number | Date;
     swipe_id?: number; swipe_info?: Holder[]; swipes?: string[]; mes?: string; is_user?: boolean; is_system?: boolean;
 }
 export interface Context extends CaptureContext {
@@ -47,7 +48,7 @@ function latestReply(ctx: Context): number {
 }
 
 /** The topology cache only lives while this chat is open. Prose and visibility never enter it. */
-export function createHostAdapter({ committed }: { committed?: (result: Success) => void } = {}) {
+export function createHostAdapter({ committed, confirmed }: { committed?: (result: Success) => void; confirmed?: () => void } = {}) {
     const enqueueSave = createSaveQueue();
     let retry: (() => Promise<void>) | undefined;
     let observedChat: ChatMessage[] | undefined;
@@ -60,6 +61,7 @@ export function createHostAdapter({ committed }: { committed?: (result: Success)
         const { chat, chatMetadata } = state3Context(), opening = receiptChat !== chat || receiptMetadata !== chatMetadata;
         // The host reuses its chat array on reload; fresh metadata marks the new load.
         if (opening) {
+            retry = undefined;
             const history = chatMetadata[CHAT_KEY] as History | HistoryV2 | undefined;
             if (history?.format === 2) {
                 chatMetadata[CHAT_KEY] = migrateHistoryV2(history, Boolean(chat[0] && holders(chat[0]).some(holder =>
@@ -88,6 +90,7 @@ export function createHostAdapter({ committed }: { committed?: (result: Success)
         observed = ctx.chat.map(message => ({ message, entries: clone(record(message).entries) }));
     };
     const adapter: HostAdapter<HostSnapshot> & {
+        rollbackTargets(index: number): RollbackTarget[];
         remember(): void;
         rememberOrder(): boolean;
         selectionChange(kind: 'delete' | 'swipe', index?: number): { previous: Receipt[]; next: Receipt[]; historical: boolean };
@@ -118,6 +121,23 @@ export function createHostAdapter({ committed }: { committed?: (result: Success)
                 rules: clone(character.data?.extensions?.[CARD_EXTENSION]), revision: history?.revision, target: { floor: index, swipeId: message?.swipe_id ?? 0 },
                 destination: { ch_name: character.name, file_name: character.chat, avatar_url: character.avatar } };
         },
+        rollbackTargets(index) {
+            const { state, records, messages } = adapter.capture(index);
+            const targets: RollbackTarget[] = [];
+            for (let floor = index; floor < messages.length; floor++) {
+                const message = messages[floor], active = selected(message);
+                // Opening effects survive rollback. Project the remaining entries together, just like the result view.
+                records[floor].entries = records[floor].entries.filter(entry => !isOpeningReceipt(entry));
+                const result = recordResult(state, records, floor);
+                const current = Boolean(result && (result.changes.length || result.actions.length));
+                // message.extra mirrors the selected swipe. Only other swipes can replay their original deltas.
+                const alternatives = Boolean(message.swipe_info?.some(swipe => swipe !== active &&
+                    (swipe?.extra?.[CHAT_KEY] as SwipeRecord | undefined)?.entries.some(entry =>
+                        !isOpeningReceipt(entry) && (entry.delta !== null || entry.actions.length))));
+                if (current || alternatives) {targets.push({ index: floor, current, alternatives });}
+            }
+            return targets;
+        },
         isCurrent(snapshot) {
             const ctx = state3Context(), history = ctx.chatMetadata[CHAT_KEY] as History | undefined;
             return ctx.chat === snapshot.chat && ctx.chatMetadata === snapshot.metadata && ctx.chatId === snapshot.chatId
@@ -127,9 +147,13 @@ export function createHostAdapter({ committed }: { committed?: (result: Success)
                     && ctx.chat.every((message, index) => message === snapshot.messages[index])))
                 && (!snapshot.message || (ctx.chat.includes(snapshot.message) && Boolean(snapshot.message.is_user) === snapshot.user && snapshot.sameVersion!()));
         },
-        assertMutable(snapshot) {
+        assertMutable(snapshot, queuedReply) {
             const ctx = state3Context(), message = ctx.chat[snapshot.index];
             if (message !== snapshot.message) {reject('stale-target');}
+            if (queuedReply && message && !message.is_user && !message.is_system) {
+                if (snapshot.records.slice(snapshot.index + 1).some(record => record.entries.length)) {reject('stale-target');}
+                return;
+            }
             const latest = message?.is_user ? latestUserIndex(ctx.chat) : latestReply(ctx);
             if (!message || message.is_system || snapshot.index !== latest) {reject('target-missing');}
         },
@@ -148,7 +172,6 @@ export function createHostAdapter({ committed }: { committed?: (result: Success)
                     });
                 });
             }
-            retry = undefined;
             const roots = history.roots;
             snapshot.metadata.variables ??= {};
             writeVariables(snapshot.metadata.variables as Record<string, unknown>, state as JsonObject, roots);
@@ -176,9 +199,12 @@ export function createHostAdapter({ committed }: { committed?: (result: Success)
                 const metadata = Array.isArray(saved) ? saved[0]?.chat_metadata?.[CHAT_KEY] : undefined;
                 // Native chat saves may already have persisted a later publication.
                 if (typeof metadata?.revision !== 'number' || metadata.revision < history.revision) {reject('save-unconfirmed');}
-                if (retry === requestSave) {retry = undefined;}
+                if (retry === requestSave) {retry = undefined; confirmed?.();}
             };
             const requestSave = () => { retry = requestSave; return enqueueSave(snapshot.metadata, save); };
+            // A pending save always writes the whole current chat, including a
+            // later player turn whose first save was delegated to the host.
+            if (retry) {retry = requestSave;}
             return requestSave;
         },
         committed,

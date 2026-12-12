@@ -4,6 +4,7 @@ import { PromptCollection, type Prompt as HostPrompt } from '../../../../../../P
 import { IGNORE_SYMBOL } from '../../../../../../constants.js';
 import { isGenerating } from '../../../shared/common/sillytavern-generation-state.js';
 import { CONTEXT_COPY as COPY } from './context-copy.js';
+import { createFloorCapture } from './floor-context.js';
 
 const MATERIAL_ORDER = ['personaDescription', 'charDescription', 'charPersonality',
     'worldInfoBefore', 'worldInfoAfter', 'scenario', 'dialogueExamples', 'chatHistory'];
@@ -27,7 +28,7 @@ export interface CaptureContext {
         removeListener(event: string, callback: (...args: never[]) => unknown): unknown;
     };
 }
-interface CaptureTarget { floor: number; swipeId: number; message: { name?: string; is_user?: boolean; extra?: Record<PropertyKey, unknown> } }
+interface CaptureTarget { floor: number; swipeId: number; throughFloor?: boolean; message: { name?: string; is_user?: boolean; is_system?: boolean; extra?: Record<PropertyKey, unknown> } }
 
 let contextQueue: { run<T>(task: () => Promise<T>): Promise<T>; dispose(): void } | undefined;
 
@@ -62,7 +63,7 @@ export async function captureContext(ctx: CaptureContext, target: CaptureTarget,
 
 async function capture(ctx: CaptureContext, target: CaptureTarget, reservation: unknown,
     cleanPassage: (text: string) => string, signal: AbortSignal | undefined, prepareCapture?: () => () => void) {
-    if (isGenerating()) {throw new Error(COPY.busy);}
+    if (isGenerating()) {throw Object.assign(new Error(COPY.busy), { code: 'context-busy' });}
     if (main_api !== 'openai' || !promptManager) {throw new Error(COPY.contextUnavailable);}
     if (target.message.extra?.[IGNORE_SYMBOL]) {throw new Error(COPY.targetMissing);}
     signal?.throwIfAborted();
@@ -70,6 +71,8 @@ async function capture(ctx: CaptureContext, target: CaptureTarget, reservation: 
     const nonce = `${Date.now()}-${++captureSequence}`;
     const captureSignal = signal || new AbortController().signal;
     const characterName = name2;
+    const floor = target.throughFloor && target.floor < ctx.chat.length - 1
+        ? createFloorCapture(ctx.chat.slice(0, target.floor + 1)) : undefined;
     const marker = (kind: string) => [`<${kind}-${nonce}>`, `</${kind}-${nonce}>`];
     const budget = marker('variable-budget'), passage = marker('variable-target'), pending = marker('variable-pending');
     const original = {
@@ -78,10 +81,15 @@ async function capture(ctx: CaptureContext, target: CaptureTarget, reservation: 
     };
     let restoreProjection: (() => void) | undefined, projectionRestored = false;
     let captured: { chat: CapturedMessage[] } | undefined, targetSeen = false, interrupted = false;
+    // The prompt manager visits history newest first. A queued reply can have
+    // later messages by the same speaker, all of which are outside this turn.
+    const matches = (role?: string, name?: string) => role === (target.message.is_user ? 'user' : 'assistant') && name === target.message.name;
+    let later = floor ? 0 : (ctx.chat.slice(target.floor + 1) as CaptureTarget['message'][]).filter(item =>
+        !item.is_system && !item.extra?.[IGNORE_SYMBOL] && matches(item.is_user ? 'user' : 'assistant', item.name)).length;
     const prepare = function(this: Manager, prompt: Prompt, ...args: unknown[]) {
         const result = original.prepare.call(this, prompt, ...args);
         if (prompt.identifier?.startsWith('chatHistory-') && prompt.name) {
-            if (!targetSeen && prompt.role === (target.message.is_user ? 'user' : 'assistant') && prompt.name === target.message.name) {
+            if (!targetSeen && matches(prompt.role, prompt.name) && later-- === 0) {
                 targetSeen = true; result.content = passage[0] + cleanPassage(result.content) + passage[1];
             } else if (!targetSeen) {result.content = pending[0] + result.content + pending[1];}
             else if (prompt.role === 'assistant') {result.content = cleanPassage(result.content);}
@@ -101,6 +109,7 @@ async function capture(ctx: CaptureContext, target: CaptureTarget, reservation: 
     const capture = (event: { dryRun?: boolean; chat: CapturedMessage[] }) => { if (event.dryRun && JSON.stringify(event.chat).includes(budget[0])) {captured = event;} };
     const inspect = () => {};
     const restore = () => {
+        floor?.restore();
         if (manager.getPromptCollection === collection) {manager.getPromptCollection = original.collection;}
         if (manager.preparePrompt === prepare) {manager.preparePrompt = original.prepare;}
         if (manager.isPromptDisabledForActiveCharacter === disabled) {manager.isPromptDisabledForActiveCharacter = original.disabled;}
@@ -117,9 +126,17 @@ async function capture(ctx: CaptureContext, target: CaptureTarget, reservation: 
         ctx.eventSource.on(ctx.eventTypes.GENERATION_STARTED, started);
         ctx.eventSource.on(ctx.eventTypes.CHAT_CHANGED, chatChanged);
         signal?.addEventListener('abort', restore, { once: true });
-        await Generate('quiet', { signal: captureSignal }, true);
+        try {
+            if (floor) {await floor.run();}
+            else {await Generate('quiet', { signal: captureSignal }, true);}
+        }
+        catch (error) {
+            if (!interrupted) {throw error;}
+            signal?.throwIfAborted();
+            throw Object.assign(new Error(COPY.contextBusy, { cause: error }), { code: 'context-busy' });
+        }
         signal?.throwIfAborted();
-        if (interrupted) {throw new Error(COPY.contextBusy);}
+        if (interrupted) {throw Object.assign(new Error(COPY.contextBusy), { code: 'context-busy' });}
         if (!captured || !Array.isArray(captured.chat)) {throw new Error(COPY.contextMissing);}
         let found = false;
         const strip = (text: string, tags: string[], replace: (value: string) => string = () => '') => {

@@ -1,7 +1,8 @@
 import type { PublicAgentSession, AgentChatResult } from '../../../agent-core/public-api.js';
 import { correctionTask } from '../../updater/correction.js';
 import { handoffReceipt } from '../../updater/handoff.js';
-import type { Diagnostic, Failure, Result, RunOptions, UpdateStage, Json } from '../types.js';
+import type { Diagnostic, Failure, Result, RunOptions, UpdateStage, Json, Success } from '../types.js';
+import { createUpdateRetries, type RetryProgress } from './retry.js';
 import type { SettlementService } from '../runtime/service.js';
 import { state3Context as getContext, latestUserIndex, type createHostAdapter } from '../runtime/host.js';
 import { exposeVariableReads } from '../../var-commands.js';
@@ -48,7 +49,8 @@ function correctionErrors(result: Failure): unknown[] {
     ...(diagnostics.length ? { diagnostics } : {}) }];
 }
 
-export function createState3Updater({ service, adapter, available, changed, rewound }: { service: SettlementService; adapter: ReturnType<typeof createHostAdapter>; available(): void; changed?(): void; rewound?(): Promise<void> }) {
+export function createState3Updater({ service, adapter, available, changed, rewound, track }: { service: SettlementService; adapter: ReturnType<typeof createHostAdapter>; available(queued?: boolean): void; changed?(): void; rewound?(): Promise<void>;
+    track?(index: number, stage: UpdateStage, phase: string, progress?: RetryProgress, issue?: Diagnostic): void }) {
     let controller: AbortController | undefined, phase = 'ready', activeIndex: number | undefined;
     // An interrupted calculation keeps its current run, including already acquired
     // facts. Cancel, context changes and a new update release this in-memory slot.
@@ -69,12 +71,18 @@ export function createState3Updater({ service, adapter, available, changed, rewo
         }
         return pending?.index;
     }
-    const setPhase = (value: string) => { phase = value; changed?.(); };
+    let progress: RetryProgress | undefined;
+    let activeStage: UpdateStage | undefined;
+    const setPhase = (value: string, retry?: RetryProgress, issue?: Diagnostic) => {
+        phase = value; progress = retry;
+        if (activeIndex !== undefined && activeStage) {track?.(activeIndex, activeStage, phase, progress, issue);}
+        changed?.();
+    };
     const interrupt = () => { controller?.abort(); };
     const cancel = () => { pending = undefined; interrupt(); };
-    async function prepare(stage: UpdateStage, index?: number, signal?: AbortSignal, simpleNative = false) {
-        available();
-        const staged = await service.stage({ index, replace: true, signal });
+    async function prepare(stage: UpdateStage, index?: number, signal?: AbortSignal, simpleNative = false, queued = false) {
+        available(queued);
+        const staged = await service.modelStage(index, signal, queued, setPhase);
         const ctx = getContext(), message = ctx.chat[staged.target.floor];
         if (!message || Boolean(message.is_user) !== (stage === 'before') || message.is_system || !message.mes?.trim()) {reject('target-missing');}
         const snapshot = adapter.capture(staged.target.floor);
@@ -86,7 +94,7 @@ export function createState3Updater({ service, adapter, available, changed, rewo
         const preceding = prior ? { beforeUpdate: prior } : {};
         const simple = simpleNative ? { example: await writeExample(compiled, staged.snapshot, stage, signal) } : undefined;
         const reservation = buildUpdateTask(compiled, staged.snapshot, { target: staged.target, messages: [], ...preceding }, stage, simple);
-        const context = await captureContext(ctx, { ...staged.target, message }, reservation,
+        const context = await captureContext(ctx, { ...staged.target, message, throughFloor: queued }, reservation,
             passageText, signal,
             () => exposeVariableReads(staged.snapshot, staged.roots));
         staged.assertCurrent();
@@ -95,7 +103,7 @@ export function createState3Updater({ service, adapter, available, changed, rewo
     }
     return {
         cancel, interrupt,
-        status: () => ({ phase, busy: Boolean(controller), index: activeIndex, retryIndex: retryIndex() }),
+        status: () => ({ phase, progress, stage: activeStage, busy: Boolean(controller), index: activeIndex, retryIndex: retryIndex() }),
         async previewRequest({ signal, stage = 'after', index }: RunOptions & { index?: number } = {}) {
             if (stage === 'before' && index === undefined) {index = latestUserIndex(getContext().chat);}
             const api = readSettings().source;
@@ -105,44 +113,54 @@ export function createState3Updater({ service, adapter, available, changed, rewo
             const { simpleNative: _simpleNative, ...task } = prepared.task;
             return { ...task, ...(wireTools ? { wireTools } : {}) };
         },
-        async update({ stage = 'after', index, signal: outerSignal }: RunOptions & { index?: number } = {}): Promise<Result> {
+        async update({ stage = 'after', index, signal: outerSignal, queued = false }: RunOptions & { index?: number; queued?: boolean } = {}): Promise<Result> {
             if (controller) {reject('commit-busy');}
-            const own = new AbortController(); controller = own; activeIndex = index;
+            const own = new AbortController(); controller = own; activeIndex = index; activeStage = stage;
             const signal = mergeAbortSignals(own.signal, outerSignal)!;
+            const retries = createUpdateRetries(signal, setPhase);
             let session: PublicAgentSession | undefined;
-            let modelRequests = 0;
             let details: ((result: Result) => Result) = result => result;
             try {
-                setPhase('preparing');
-                available();
+                available(queued);
                 const target = index ?? (stage === 'before' ? latestUserIndex(getContext().chat) : adapter.capture().index);
                 activeIndex = target;
+                setPhase('preparing');
                 const message = getContext().chat[target];
                 if (!message || Boolean(message.is_user) !== (stage === 'before') || message.is_system || !message.mes?.trim()) {reject('target-missing');}
                 const owner = adapter.capture(target);
-                adapter.assertMutable(owner);
+                adapter.assertMutable(owner, queued);
+                const confirmSave = async (result: Success) => {
+                    if (result.saved !== false || signal.aborted) {return result;}
+                    const published = adapter.capture(target);
+                    if (published.message !== message || result.receipt && published.revision !== result.receipt.revision) {return result;}
+                    return retries.save(result, async () => {
+                        if (!adapter.isCurrent(published)) {reject('stale-target');}
+                        await adapter.retrySave();
+                    });
+                };
                 if (!adapter.bundle().definition.updates.includes(stage)) {reject('stage-disabled', { stage });}
                 await service.authorize({ signal, stage });
                 if (!adapter.isCurrent(owner)) {reject('stale-target');}
                 const retry = retryIndex() === target && pending?.stage === stage ? pending : undefined;
                 pending = undefined;
                 if (!retry) {
-                    setPhase('saving');
-                    const rolledBack = await service.rollback({ index: target, signal });
+                    if (owner.records[target].entries.length) {setPhase('rewinding');}
+                    const rolledBack = await confirmSave(await service.rollback({ index: target, signal }, queued));
                     if (rolledBack.committed) {await rewound?.();}
                     if (rolledBack.saved === false) {setPhase('unsaved'); return rolledBack;}
-                    signal.throwIfAborted(); setPhase('preparing');
+                    signal.throwIfAborted(); setPhase('capturing');
                 }
                 if (getContext().chat[target] !== message || owner.sameVersion && !owner.sameVersion()) {reject('stale-target');}
                 const finish = async (staged: Awaited<ReturnType<SettlementService['stage']>>, input: unknown[], inputDigest: string): Promise<Result> => {
                     const preparation = await staged.prepare(input, stage, signal);
                     if (!preparation.ok) {return preparation;}
                     let preview: Result;
-                    for (let execution = 0; ; execution++) {
-                        setPhase('calculating');
+                    setPhase('calculating');
+                    for (let execution = 1; ; execution++) {
+                        signal.throwIfAborted();
                         preview = await staged.run(input, { preview: true, stage, signal, prepared: preparation.prepared });
                         signal.throwIfAborted(); staged.assertCurrent();
-                        if (!environmentFailure(preview) || execution === 1) {break;}
+                        if (!environmentFailure(preview) || !retries.calculate(execution, preview.diagnostics[0])) {break;}
                     }
                     if (environmentFailure(preview)) {
                         pending = { input: structuredClone(input), stage, index: target, inputDigest, staged };
@@ -150,8 +168,9 @@ export function createState3Updater({ service, adapter, available, changed, rewo
                     }
                     if (!preview.ok) {return preview;}
                     setPhase('saving');
-                    return staged.run(input, { preview: false, source: modelSource(stage), stage, signal,
+                    const result = await staged.run(input, { preview: false, source: modelSource(stage), stage, signal,
                         ...(stage === 'before' ? { beforeUpdate: { inputDigest, outcome: 'applied' as const, diagnostics: [] } } : {}) });
+                    return result.ok ? confirmSave(result) : result;
                 };
                 if (retry) {
                     activeIndex = target;
@@ -162,20 +181,28 @@ export function createState3Updater({ service, adapter, available, changed, rewo
                 }
                 if (!window.xiaobaixAgent?.openSession) {reject('agent-unavailable');}
                 session = await modelRequest(() => window.xiaobaixAgent!.openSession({ api: readSettings().source, signal }));
-                const prepared = await prepare(stage, target, signal, session.simpleNative);
+                const prepared = await prepare(stage, target, signal, session.simpleNative, queued);
                 let task = prepared.task;
                 const customNames = new Set(activeTools(prepared.staged.bundle, stage).map(([name]) => name));
-                let toolCalls = 0, attempt = 0;
+                let toolCalls = 0, correctedRules = false;
                 const detailed = details = (result: Result): Result => {
                     const calls = result.extensions?.calls || prepared.staged.extensions.calls;
-                    if (calls.length || customNames.size) {result.extensions = { calls: structuredClone(calls), modelRequests };}
+                    if (calls.length || customNames.size) {result.extensions = { calls: structuredClone(calls), modelRequests: retries.sends };}
                     return result;
                 };
-                while (attempt < 2) {
-                    setPhase(attempt ? 'correcting' : 'requesting');
-                    modelRequests++;
-                    const response = await modelRequest(() => session!.chat({ ...task, signal }));
+                setPhase('requesting');
+                while (true) {
+                    signal.throwIfAborted(); prepared.staged.assertCurrent();
+                    let response: AgentChatResult;
+                    try {
+                        response = await session.chat(retries.bind({ ...task, signal }));
+                    } catch (error) {
+                        signal.throwIfAborted(); prepared.staged.assertCurrent();
+                        if (await retries.request(error)) {continue;}
+                        reject('model-request', { cause: diagnostic(error) });
+                    }
                     prepared.staged.assertCurrent(); signal.throwIfAborted();
+                    setPhase('processing');
                     const calls = response.toolCalls || [];
                     const toolBatch = calls.length > 0 && calls.every(call => customNames.has(call.name) || handoffReceipt(call.name));
                     const custom = calls.some(call => customNames.has(call.name));
@@ -203,6 +230,7 @@ export function createState3Updater({ service, adapter, available, changed, rewo
                             prepared.staged.assertCurrent(); signal.throwIfAborted();
                             task.messages.push(session.toolResult(call, output));
                         }
+                        setPhase('requesting');
                         continue;
                     }
                     let preview: Result;
@@ -214,25 +242,26 @@ export function createState3Updater({ service, adapter, available, changed, rewo
                         return detailed(preview);
                     }
                     if (!correctable(preview)) { setPhase('failed'); return detailed(preview); }
-                    if (attempt) {
+                    // Format errors may exhaust the retry budget. Gameplay rules still get one correction.
+                    const rules = preview.diagnostics.some(issue => issue.code !== 'model-submission');
+                    if (rules && correctedRules || !retries.correct(preview.diagnostics[0])) {
                         // Only a valid action rejected by its authored precondition
                         // is a story failure. Bad submissions/VM/schema errors are not.
-                        if (stage === 'before' && preview.diagnostics.every(issue => issue.code === 'action-precondition')) {
+                        if (correctedRules && stage === 'before' && preview.diagnostics.every(issue => issue.code === 'action-precondition')) {
                             signal.throwIfAborted(); setPhase('saving');
-                            const result = await prepared.staged.recordBefore({ inputDigest: prepared.inputDigest, outcome: 'rejected', diagnostics: preview.diagnostics });
+                            const result = await confirmSave(await prepared.staged.recordBefore({ inputDigest: prepared.inputDigest, outcome: 'rejected', diagnostics: preview.diagnostics }));
                             setPhase(result.saved === false ? 'unsaved' : 'success'); return detailed(result);
                         }
                         setPhase('failed'); return detailed(preview);
                     }
                     const submission = { text: response.text, toolCalls: response.toolCalls, completion: response.completion, truncated: response.truncated };
                     task = correctionTask(task, submission, correctionErrors(preview), 'state');
-                    attempt++;
+                    correctedRules ||= rules;
                 }
-                return { ok: false, diagnostics: [{ code: 'model-submission' }] };
             } catch (error) {
                 setPhase(signal.aborted ? 'cancelled' : 'failed');
                 return details({ ok: false, diagnostics: [signal.aborted ? { code: 'cancelled' } : diagnostic(error)] });
-            } finally { session?.dispose(); controller = undefined; activeIndex = undefined; changed?.(); }
+            } finally { session?.dispose(); controller = undefined; activeIndex = undefined; activeStage = undefined; changed?.(); }
         },
     };
 }

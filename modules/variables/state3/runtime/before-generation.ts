@@ -21,10 +21,11 @@ interface Dependencies {
     adapter: ReturnType<typeof createHostAdapter>; service: SettlementService; updater: ReturnType<typeof createState3Updater>;
     retain(result: Promise<Result>, index?: number): Promise<Result>; refresh(): void; report(promise: Promise<unknown>): unknown;
     ready?(): boolean;
+    drainReplies?(): Promise<void>;
 }
 
 /** Owns only the current handoff to prose. Durable outcomes belong to USER receipts. */
-export function createBeforeGeneration({ adapter, service, updater, retain, refresh, report, ready = () => true }: Dependencies) {
+export function createBeforeGeneration({ adapter, service, updater, retain, refresh, report, ready = () => true, drainReplies }: Dependencies) {
     const events = createModuleEvents(ID);
     let candidate: ChatMessage | undefined, eligible = false, generation = 0;
     let active: { controller: AbortController; message: ChatMessage; chatId: string; finished: Promise<void> } | undefined;
@@ -120,6 +121,7 @@ export function createBeforeGeneration({ adapter, service, updater, retain, refr
             const turn = generation, previous = active?.finished;
             observeBackgroundTask(Promise.resolve(report((async () => {
                 await previous;
+                await drainReplies?.();
                 if (turn === generation && getContext().chat.at(-1) === message && enabled()) {await run(index, true);}
             })())), { source: import.meta.url, operation: 'before' });
         } catch (error) {
@@ -133,7 +135,8 @@ export function createBeforeGeneration({ adapter, service, updater, retain, refr
             const index = latestUser(), ctx = getContext();
             // Regenerating the same unfinished player turn resumes its paid input.
             // New messages and other generation modes discard it; retryIndex checks its basis.
-            if (type === 'regenerate' && ctx.chat[index] === ctx.chat.at(-1) && updater.status().retryIndex === index) {interrupt();}
+            if (updater.status().stage === 'after') {generation++; candidate = undefined;}
+            else if (type === 'regenerate' && ctx.chat[index] === ctx.chat.at(-1) && updater.status().retryIndex === index) {interrupt();}
             else {cancel();}
             clearPrompt(); eligible = false;
         }

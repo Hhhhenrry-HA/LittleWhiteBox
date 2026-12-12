@@ -21,6 +21,7 @@ import { CHAT_KEY } from '../definition/format.js';
 import { activeTools, TOOL_CALL_LIMIT } from '../extensions/definition.js';
 import type { createBeforeGeneration } from '../runtime/before-generation.js';
 import type { createState3Updater } from '../model/updater.js';
+import { createUpdateRetries } from '../model/retry.js';
 import type { ChatMessage } from '../runtime/host.js';
 import type { Result } from '../types.js';
 import type { AgentChatInput } from '../../../agent-core/public-api.js';
@@ -56,7 +57,7 @@ async function harness() {
         toolCalls: [{ name: 'write', arguments: JSON.stringify({ state: [{ action: 'unequip', params: {} }] }) }] });
     const env = {
         getContext: ctx, latestUserIndex, digest, modelSource, beforeReceipt, beforeOutcome, beforeFloorOutcome, beforeProsePrompt, captureReplyVersion,
-        compileDefinition, buildUpdateTask, correctionTask, handoffReceipt, mergeAbortSignals, diagnostic, reject, CHAT_KEY, activeTools, TOOL_CALL_LIMIT,
+        compileDefinition, buildUpdateTask, correctionTask, handoffReceipt, mergeAbortSignals, diagnostic, reject, CHAT_KEY, activeTools, TOOL_CALL_LIMIT, createUpdateRetries,
         AbortController, setTimeout, structuredClone, Promise, isGenerating: () => generating, inGroup: () => false,
         document: { getElementById: () => ({ value: composer }) },
         state3Selected: () => selected, passageText: (text: string) => text, exposeVariableReads: () => () => {},
@@ -145,14 +146,13 @@ test('provider failures end before/after updates after one request with state un
     }
 });
 
-// Provider codes are not settlement codes; session setup and network failures
-// preserve their cause, publish nothing, dispose ownership, and buy no correction.
+// Provider codes are not settlement codes; only recognized transient failures
+// may spend retries. Never publish a failed request (duplicate charges / data loss).
 test('model boundary classifies arbitrary provider codes and session setup failures', async t => {
     const errors = [
         Object.assign(new Error('Connection error.'), { code: 'AGENT_REQUEST_FAILED' }),
         Object.assign(new Error('Invalid API key'), { code: 'invalid_api_key', status: 401 }),
-        Object.assign(new Error('quota exhausted'), { code: 'resource_exhausted', status: 429 }),
-        Object.assign(new Error('provider constraint'), { code: 'constraint', status: 503 }),
+        Object.assign(new Error('quota exhausted'), { code: 'insufficient_quota', status: 429 }),
         new Error('Failed to fetch'),
     ];
     for (const stage of ['before', 'after'] as const) {
@@ -186,8 +186,50 @@ test('model boundary classifies arbitrary provider codes and session setup failu
     }
 });
 
+// An unknown delivery outcome must never buy a second request (duplicate billing).
+test('lost acknowledgements stop automatic billing after a single send', async t => {
+    for (const error of [{ code: 'ECONNRESET' }, { code: 'ETIMEDOUT' }, { status: 408 }, { status: 503 }, { status: 504 }]) {
+        const h = await harness(); t.after(() => h.dispose());
+        h.append({ mes: 'Completed passage' });
+        h.answer(() => {throw { ...error, headers: { 'retry-after-ms': '1' } };});
+        const result = await h.updater.update({ index: 1 });
+        assert.equal(result.diagnostics[0]?.code, 'model-delivery-unknown');
+        assert.equal(h.requests.length, 1);
+        assert.equal(h.f.saved().records[1].entries.length, 0);
+    }
+});
+
+// Mixed failures share one budget. A valid empty write ends it immediately;
+// refusal, cancellation and a changed chat must stop billing (duplicate charges / stale data).
+test('model retries share a stage budget and stop on success, refusal limit, cancel or stale state', async t => {
+    const empty = { completion: 'complete', toolCalls: [] };
+    const unchanged = { completion: 'complete', toolCalls: [{ name: 'write', arguments: '{"state":[]}' }] };
+    for (const mode of ['success', 'exhaust', 'refusal', 'cancel', 'stale']) {
+        const h = await harness(); t.after(() => h.dispose());
+        h.append({ mes: 'Completed passage' });
+        h.answer(() => {
+            if (mode === 'refusal') {throw { code: 'AGENT_RESPONSE_REFUSED', headers: { 'retry-after-ms': '1' } };}
+            if (h.requests.length === 1) {throw { status: 429, headers: { 'retry-after-ms': '30' } };}
+            if (h.requests.length === 2) {return empty;}
+            if (h.requests.length === 3) {throw { status: 429, headers: { 'retry-after-ms': '1' } };}
+            return mode === 'success' ? unchanged : empty;
+        });
+        const work = h.updater.update({ index: 1 });
+        if (mode === 'cancel' || mode === 'stale') {
+            await new Promise(resolve => setImmediate(resolve));
+            assert.equal(h.updater.status().progress?.attempt, 1);
+            if (mode === 'cancel') {h.updater.cancel();} else {h.f.switch();}
+        }
+        const result = await work;
+        assert.equal(result.ok, mode === 'success', mode);
+        assert.equal(h.requests.length, mode === 'refusal' ? 3 : mode === 'cancel' || mode === 'stale' ? 1 : 4, mode);
+        assert.equal(h.f.saved().records[1].entries.length, mode === 'success' ? 1 : 0);
+        assert.equal(h.disposedSessions(), 1);
+    }
+});
+
 // D9：JSON 解析与提交形状错误必须区分，纠正请求收到原始原因；代价：付费重试仍猜错协议。
-test('D9: malformed submissions preserve their cause in the sole correction request', async t => {
+test('D9: malformed submissions preserve their cause and stop after three corrections', async t => {
     for (const [argument, reason] of [['{broken', 'invalid-json'], ['{"state":{}}', 'invalid-shape']]) {
         const h = await harness(); t.after(() => h.dispose());
         h.append({mes:'Remove the charm.', is_user:true});
@@ -195,7 +237,7 @@ test('D9: malformed submissions preserve their cause in the sole correction requ
         const before = h.f.saved().state;
         const result = await h.updater.update({stage:'before',index:1});
         assert.equal(result.ok,false); assert.equal(result.diagnostics[0].reason,reason);
-        assert.equal(h.requests.length,2); assert.deepEqual(h.f.saved().state,before);
+        assert.equal(h.requests.length,4); assert.deepEqual(h.f.saved().state,before);
         const content=String(h.requests[1].messages.at(-1)!.content);
         const correction=JSON.parse(content.slice(content.indexOf('\n\n')+2));
         assert.equal(correction.errors[0].reason,reason);
@@ -345,13 +387,13 @@ test('B12: failed, invalid and cancelled USER recalculations cannot resurrect ol
 // retry commits once and releases resources (duplicate API charge / partial state).
 test('E3: automatic and repeated manual local retries use one model request and commit once', async t => {
     const previousWorker = globalThis.Worker; t.after(() => {globalThis.Worker = previousWorker;});
-    for (const failures of [1, 6]) {
+    for (const failures of [3, 12]) {
         const h = await harness(); t.after(() => h.dispose()); useFunction(h);
         const gate = localFailures(failures); globalThis.Worker = gate.Worker;
         const initial = h.f.saved(), notices = h.f.counts().notices;
         await h.generate('normal', 'Take off the amulet.'); await h.drain();
         assert.equal(h.requests.length, 1); assert.equal(h.disposedSessions(), 1);
-        if (failures > 1) {
+        if (failures > 3) {
             for (let retry = 0; retry < 3; retry++) {
                 assert.equal(h.updater.status().retryIndex, 1);
                 assert.deepEqual(h.f.saved().state, initial.state);
@@ -376,7 +418,7 @@ test('E5: regenerate reuses the original paid input after editing the same messa
     const previousWorker = globalThis.Worker; t.after(() => {globalThis.Worker = previousWorker;});
     for (const change of ['none', 'reload', 'edit', 'new-message']) {
         const h = await harness(); t.after(() => h.dispose()); useFunction(h);
-        const gate = localFailures(2); globalThis.Worker = gate.Worker;
+        const gate = localFailures(4); globalThis.Worker = gate.Worker;
         await h.generate('normal', 'Take off the amulet.'); await h.drain();
         assert.equal(h.requests.length, 1); assert.equal(h.prose.length, 0);
         assert.equal(h.updater.status().retryIndex, 1);
@@ -398,7 +440,7 @@ test('E4: pending local submissions are released on cancel, chat, state, rules a
     const previousWorker = globalThis.Worker; t.after(() => {globalThis.Worker = previousWorker;});
     for (const change of ['cancel', 'chat', 'state', 'rules', 'dispose']) {
         const h = await harness(); t.after(() => h.dispose()); useFunction(h);
-        const gate = localFailures(2); globalThis.Worker = gate.Worker;
+        const gate = localFailures(4); globalThis.Worker = gate.Worker;
         await h.generate('normal', 'Take off the amulet.'); await h.drain();
         assert.equal(h.updater.status().retryIndex, 1);
         if (change === 'cancel') {h.before().cancel();}

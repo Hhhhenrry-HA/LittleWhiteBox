@@ -3,6 +3,8 @@ import { AGENT_API_LABELS, AGENT_API_COPY } from '../../../agent-core/api-roles.
 import { UPDATE_BUTTONS } from '../../shared/update-buttons.js';
 import { EXTENSION_COPY } from '../extensions/copy.js';
 import { fieldName } from '../definition/schema-fields.js';
+import type { RollbackTarget } from '../runtime/host.js';
+import type { RetryProgress } from '../model/retry.js';
 import type { Condition, ConditionValue, Definition, Diagnostic, Json, ParameterIssue, Path, Success, UpdateStage } from '../types.js';
 export const COPY = {
     ...UPDATE_BUTTONS,
@@ -58,25 +60,35 @@ export const COPY = {
     beforeAuto: '回复前由卡的规则自动执行。',
     afterHelp: '关闭自动更新后，在 AI 回复下方手动结算。',
     stageNames: { opening: '开场', before: '回复前', after: '回复后' },
-    openingInitialized: '变量已初始化',
+    openingInitialized: '已初始化',
     actionStageOnly: (name: string, stages: string) => `「${name}」只在${stages}结算。`,
     directStageOnly: (name: string, stages: string) => `「${name}」只允许在${stages}直接修改。`,
     derivedField: (name: string) => `本次修改涉及自动计算的「${name}」。`,
-    beforeOutcomes: { applied: '已结算', rejected: '行动未成立', failed: '结算失败', skipped: '已跳过结算', undone: '已撤销结算' },
-    actionsApplied: (count: number) => `已执行 ${count} 个动作`, valuesOnly: '已更新变量', noActions: '已结算，变量无变化',
+    beforeOutcomes: { applied: '已结算', rejected: '行动未成立', failed: '结算失败', skipped: '已跳过', undone: '已撤销' },
+    actionsApplied: (count: number) => `已执行 ${count} 项`, noActions: '无变化',
     beforeEdited: '这条消息改过了，仍保留原结算。要按新内容计算，请点「重新结算」。',
-    messageEdited: '消息已修改', retryCalculation: '重试结算',
+    messageEdited: '已编辑', retryCalculation: '重试结算',
     settle: '手动结算', unsettled: '未结算', recompute: '重新结算', skipBefore: '跳过结算',
+    floorButtons: {
+        settle: '结算', recompute: '重算', result: '结果', retryCalculation: '重试', skipBefore: '跳过', retrySave: '保存',
+        cancel: UPDATE_BUTTONS.cancel, settings: UPDATE_BUTTONS.settings,
+    },
     sources: AGENT_API_LABELS,
     undoReply: '撤销结算',
-    recomputeConfirm: '重新结算将撤销本条及之后的全部变量变化，旧 AI 结算结果不再保留。继续吗？',
+    recomputeConfirm: (targets: RollbackTarget[]): string => {
+        const floors = targets.map(({ index, current, alternatives }) => {
+            const floor = COPY.floorResult(index);
+            return alternatives ? floor + (current ? '（含其他回复）' : '的其他回复') : floor;
+        });
+        return `将撤销${floors.join('、')}的结算。继续吗？`;
+    },
     undoConfirm: '将撤销本条及之后的全部变量变化。继续吗？',
     added: '新增', removed: '删除', annotation: '提交说明',
     previewTitle: '试算结果', empty: '变量没有变化', success: '结算成功', previewLabel: '已试算', previewed: '执行后变量会这样变化：',
     noResult: '还没有结算结果', floorResult: (index: number) => `第 ${index + 1} 楼`,
     failed: '本次未生效', unconfirmed: '结果已生效，但未确认保存。请重试保存，不要重复执行动作。',
     technicalFailure: '执行出错，请联系作者。',
-    restored: '已恢复变量', restoredConflict: '已恢复，但有规则冲突', restoredUnchecked: '已恢复，但规则检查失败',
+    restored: '已恢复', restoredConflict: '恢复后有冲突', restoredUnchecked: '恢复后检查失败',
     conflictHelp: '请切回原回复，或在后续剧情中解决这个冲突，否则变量更新会继续报错。',
     constraintConflict: (description: string) => `当前状态违反作者规则：“${description}”。`,
     schemaConflict: '当前状态不符合作者定义的字段格式。',
@@ -85,7 +97,39 @@ export const COPY = {
     missingValue: '不存在',
     refreshing: '正在读取…', newFunction: '让助手添加计算函数',
     functionRequest: '请按我需要的玩法添加自定义计算函数。先和我确认计算用途，再将函数源码及其声明写入当前规则草稿，检查并试算。',
-    phases: { ready: '', preparing: '正在读取资料', requesting: '正在更新', tool: '正在执行工具', calculating: '正在结算', correcting: '正在重试', saving: '正在保存', success: '已更新', unsaved: '尚未保存', failed: '更新失败', cancelled: '已取消' } as Record<string, string>,
+    phases: {
+        received: '收到回复', queued: '排队中', waiting: '等待中', interrupted: '等待重读', capturing: '读取正文', rewinding: '撤销旧结算',
+        ready: '', preparing: '读取资料', requesting: '等 AI 回复', correcting: '等 AI 修正',
+        processing: '插件处理中', tool: '执行工具', calculating: '计算中', saving: '保存中',
+        prepare: '结算前脚本', committed: '结算后脚本',
+        success: '已更新', unsaved: '保存待确认', failed: '更新失败', cancelled: '已取消',
+    } as Record<string, string>,
+    timeline: '结算过程',
+    steps: {
+        received: '收到 AI 回复', queued: '等待前面的结算完成', waiting: '等待酒馆空闲', interrupted: '读取被打断，空闲后重读',
+        preparing: '开始结算', requesting: '等待 AI 回复', processing: 'AI 已回复，正在检查', tool: '执行角色卡工具',
+        prepare: '执行角色卡结算前脚本', committed: '执行角色卡结算后脚本',
+        calculating: '计算变量变化', saving: '保存结算结果', success: '结算完成', unsaved: '保存未确认', failed: '结算失败',
+    } as Record<string, string>,
+    elapsed: (step: string, seconds: number) => `${step} · 已用 ${seconds} 秒`,
+    retryPaid: '重试需要重新请求 AI，可能产生费用。',
+    retryLocal: '重试会沿用 AI 的回复，无需再次请求。',
+    retryDisk: '只需重试保存，不会再次请求 AI。',
+    retryReasons: {
+        AGENT_RESPONSE_REFUSED: 'AI 拒绝回复', 'model-submission': 'AI 未提交有效结果',
+        function_startup_failed: '计算环境未能启动', function_worker_unresponsive: '计算环境未响应',
+        function_worker_error: '计算环境出错', function_message_error: '计算结果传递失败',
+        'stale-target': '回复或变量已变化', 'save-unconfirmed': '保存未确认',
+    } as Record<string, string>,
+    retryRules: '提交未通过规则检查',
+    retryFormat: '切换请求格式',
+    retryReason: (status?: number) => status === 429 ? '请求过于频繁' : status === 408 ? '请求超时'
+        : status && status >= 500 ? '服务暂时不可用' : '请求失败',
+    phaseLabel: ({ phase, progress }: { phase: string; progress?: RetryProgress }): string => {
+        if (!progress) {return COPY.phases[phase];}
+        const name = phase === 'saving' ? '重存' : phase === 'calculating' ? '重算' : phase === 'correcting' ? '修正' : '重试';
+        return `${name} ${progress.attempt}/${progress.limit}`;
+    },
     reasons: { input: '直接修改', action: '动作', derive: '关联计算', correct: '规则修正', trigger: '状态触发', script: '计算脚本' },
     modelErrors: {
         AGENT_PROVIDER_ERROR: '模型服务返回错误，请检查供应商或中转服务。',
@@ -98,6 +142,7 @@ export const COPY = {
     openingName: (index: number) => `第 ${index + 1} 条开场`,
     openingHelp: '各开场的不同初值写在 openings，顺序与开场白一致；共用值写在 initial。',
     errors: {
+        'model-delivery-unknown': '请求中断，可能已计费。已停止自动重试。',
         'opening-start-required': '这张卡按开场设置初值，请在只有开场白的新聊天中启用规则。',
         'source-reserved': '此来源名称由开场初始化使用，请为卡内提交选择其他名称。',
         'opening-index': '开场序号需要是从 0 开始的整数。',
@@ -128,6 +173,7 @@ export const COPY = {
         'action-precondition': '动作的前提不成立。', 'action-parameters': '动作参数不符合要求。', 'action-missing': '找不到这个动作。',
         'derived-write': '此字段由规则计算，不能直接修改。',
         'stale-target': '聊天、回复、变量或卡上规则已变化，请重新更新。', 'cancelled': '已取消，状态未改变。',
+        'context-busy': '读取正文时遇到新的生成。',
         'save-unconfirmed': '无法确认聊天已经保存。', 'draft-conflict': '草稿已被其他编辑修改，请重新打开后合并。',
         'dependency-cycle': '规则存在循环依赖。',
         'rule-write-conflict': '多条关联规则同时负责同一字段。', 'correction-unstable': '修正规则不能得到稳定结果。',

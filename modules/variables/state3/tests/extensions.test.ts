@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createUpdateRetries } from '../model/retry.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -289,24 +290,39 @@ async function updaterHarness(stage:'before'|'after', answers:AgentChatResult[],
     const factory=runInNewContext(source+'\ncreateState3Updater',{
         getContext:()=>ctx, latestUserIndex:()=>0, captureContext:async(_ctx:unknown,_target:unknown,task:AgentChatInput)=>{reservations.push(task);return {};}, exposeVariableReads:()=>()=>{}, passageText:(text:string)=>text,
         compileDefinition,buildUpdateTask,writeExample,SUBMIT_TOOL:'write',readSettings:()=>({source:'main'}),reject,diagnostic,digest,modelSource,beforeOutcome,beforeReceipt,beforeFloorOutcome,
-        mergeAbortSignals,activeTools,TOOL_CALL_LIMIT,correctionTask,handoffReceipt,AbortController,structuredClone,
+        mergeAbortSignals,activeTools,TOOL_CALL_LIMIT,correctionTask,handoffReceipt,AbortController,structuredClone,createUpdateRetries,
         window:{xiaobaixAgent:api??{openSession:async()=>({chat:async(task:AgentChatInput)=>{tasks.push(task);return answers.shift();},
             toolResult:(call:{id:string},value:Json)=>({role:'tool',tool_call_id:call.id,content:JSON.stringify(value)}),dispose(){}})}},
     });
-    const updater=factory({service:h.service,adapter:h.adapter,available(){}});
-    return {...h,tasks,reservations,updater};
+    const phases:string[]=[];
+    const updater=factory({service:h.service,adapter:h.adapter,available(){},track(_index:number,_stage:string,phase:string){phases.push(phase);}});
+    return {...h,tasks,reservations,updater,phases};
 }
 const response=(calls:{name:string;arguments:string;id?:string}[]):AgentChatResult=>({completion:'complete',truncated:false,text:'',toolCalls:calls,
     reply:{role:'assistant',content:'',tool_calls:calls.map((call,index)=>({id:call.id||String(index),type:'function',function:{name:call.name,arguments:call.arguments}}))},usage:{}} as AgentChatResult);
 const write=(input:unknown)=>({name:'write',arguments:JSON.stringify({state:input})});
 const tool={name:'inspect_party',id:'lookup',arguments:'{}'};
 
-function offlineApi(toolMode: string) {
+function offlineApi(toolMode: string, provider = 'openai-compatible') {
     const settings = agentCore.normalizeAgentSettings({ currentPresetName: 'fixture', presets: { fixture: {
-        provider: 'openai-compatible', model: 'fixture', apiKey: 'offline', baseUrl: 'https://offline.invalid', toolMode,
+        provider, model: 'fixture', apiKey: 'offline', baseUrl: 'https://offline.invalid', toolMode,
     } } });
     return createPublicAgentApi({ isEnabled: () => true, loadSettings: () => settings, loadCore: async () => agentCore }).api;
 }
+
+// Real adapter fallbacks must share the model budget, or four attempts can bill eight sends.
+test('Responses compatibility, rate limiting and empty submissions share four sends', async t => {
+    let sends = 0;
+    t.mock.method(globalThis, 'fetch', async () => {
+        sends++;
+        if (sends === 1) {return Response.json({ error: { message: 'busy' } }, { status: 429, headers: { 'retry-after-ms': '1' } });}
+        return Response.json({ id: 'fixture', object: 'response', status: 'completed', output: [] });
+    });
+    const h = await updaterHarness('after', [], offlineApi('native', 'openai-responses'));
+    const initial = h.saved(), result = await h.updater.update({ stage: 'after', index: 0 });
+    assert.equal(sends, 4); assert.equal(result.extensions.modelRequests, sends);
+    assert.equal(result.ok, false); assert.deepEqual(h.saved(), initial);
+});
 
 // The real card supplies the roll. Checking its result before preparation loses
 // a valid move; accepting an invalid result would corrupt the saved state.
@@ -355,6 +371,7 @@ test('X1/X2: both stages use same-session tools, one correction and one preparat
         const h=await updaterHarness(stage,replies);
         const result=accepted(await h.updater.update({stage,index:0}));
         assert.equal(h.tasks.length,3); assert.equal(result.extensions!.modelRequests,3);
+        assert.deepEqual(h.phases.filter(phase=>['prepare','committed'].includes(phase)),['prepare','committed']);
         assert.deepEqual(h.counters,{prepare:1,after:1});
         assert.equal(result.extensions!.calls.filter((call:ExtensionTrace)=>call.kind==='tool').length,1);
         assert.equal(h.tasks[1].messages.at(-1)!.role,'tool');
