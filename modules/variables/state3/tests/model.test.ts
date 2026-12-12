@@ -5,7 +5,7 @@ import { compileDefinition } from '../definition/compile.js';
 import { equipmentExample } from '../definition/example.js';
 import { initialize, settle } from '../engine/settle.js';
 import { buildDescriptionView, buildUpdateView } from '../model/views.js';
-import { getInputSchema, getTools, writeExample } from '../model/tools.js';
+import { getInputSchema, getTools } from '../model/tools.js';
 import { buildUpdateTask } from '../model/prompts.js';
 import { APPROVAL, GUIDE_RESULT, HANDOFF, MANUSCRIPT_RESULT, REQUIREMENTS_RESULT, WORK_REQUIREMENTS } from '../../updater/handoff.js';
 import { correctionTask } from '../../updater/correction.js';
@@ -94,11 +94,11 @@ for (const provider of ['openai-compatible', 'anthropic']) {
     });
 }
 
-test('the simplified wire example submits a real operation and settlement survives reload', async t => {
+test('simplified writes support actual edits without an invented operation and settlement survives reload', async t => {
     const bundle = equipmentExample(), host = fixture(), compiled = compileDefinition(bundle);
     accepted(await host.service.enable(bundle));
     const state = host.saved().state;
-    const task = buildUpdateTask(compiled, state, { messages: [] }, 'after', { example: await writeExample(compiled, state, 'after') });
+    const task = buildUpdateTask(compiled, state, { messages: [] }, 'after');
     const settings = agentCore.normalizeAgentSettings({ currentPresetName: 'offline', presets: { offline: {
         provider: 'openai-compatible', model: 'fixture', apiKey: 'offline-fixture',
         baseUrl: 'https://offline.invalid', toolMode: 'native-simple', maxTokens: 128,
@@ -112,8 +112,8 @@ test('the simplified wire example submits a real operation and settlement surviv
         requests++;
         const body = await request.json();
         assert.deepEqual(body.tools, preview);
-        const declaration = body.tools.find((tool: { function: { name: string } }) => tool.function.name === 'write');
-        const example = JSON.parse(declaration.function.description.split('\n').at(-1));
+        assert.equal(task.simpleNative?.examples, undefined);
+        const example = { input_json: JSON.stringify({ state: [{ op: 'inc', path: ['hero', 'health'], delta: -1 }] }) };
         return Response.json({ choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: '',
             tool_calls: [{ id: 'example', type: 'function', function: { name: 'write', arguments: JSON.stringify(example) } }],
         } }] });
@@ -134,15 +134,21 @@ test('the simplified wire example submits a real operation and settlement surviv
     assert.equal((restored.saved().state as { hero: { health: number } }).hero.health, 79);
 });
 
-// A model-visible example must settle on this card, including its current
-// limits. An unusable example must not invite an unnecessary correction call.
-test('a legal starting state at its lower bound gets no invalid damage example', async () => {
-    const bundle = equipmentExample();
-    const hero = (bundle.definition.schema as { properties: { hero: { properties: { health: { minimum: number } } } } }).properties.hero;
-    hero.properties.health.minimum = 1;
-    (bundle.definition.initial.hero as JsonObject).health = 1;
-    const compiled = compileDefinition(bundle), state = accepted(await initialize(compiled)).state;
-    assert.equal(await writeExample(compiled, state, 'after'), undefined);
+// A computed field must neither require invented dice nor relax another
+// input using the same schema. Wrong requirements lose legitimate actions.
+test('converted action inputs preserve unrelated references and model-supplied operands', () => {
+    const bundle = equipmentExample(), action = bundle.definition.actions[0];
+    action.parameters = {
+        type:'object', required:['first','second','amount'],
+        properties:{ first:{$ref:'#/definitions/die'}, second:{$ref:'#/definitions/die'}, amount:{type:'number'} },
+        definitions:{ die:{type:'object',required:['roll'],properties:{roll:{type:'integer'}}} },
+    };
+    action.conversions = [{path:['first','roll'],value:{literal:2}}, {path:['amount'],value:{param:['amount']}}];
+    const validate = new Ajv({strict:false}).compile(getTools(compileDefinition(bundle))[0].function.parameters);
+    const accepts = (params: object) => validate({state:[{action:action.id,params}]});
+    assert.equal(accepts({first:{},second:{roll:3},amount:1}),true);
+    assert.equal(accepts({first:{},second:{},amount:1}),false);
+    assert.equal(accepts({first:{},second:{roll:3}}),false);
 });
 
 // K2/K9: provider-compatible paths retain their shape; forbidden writes publish nothing
@@ -189,7 +195,7 @@ test('K2/K9: path schemas avoid array enums, settlement enforces permissions and
     const guide = buildUpdateView(compiled, accepted(await initialize(compiled)).state);
     assert.deepEqual(guide.writable.map(field => field.path), [['hero', 'health']]);
     assert.equal(guide.fields.find(field => field.path.join('.') === 'hero.health')?.update, compiled.definition.access[1].update);
-    assert.equal(new Ajv({ strict: false }).compile(getTools(compiled)[0].function.parameters)({ state: [] }), true);
+    assert.equal(new Ajv({ strict: false }).compile(getTools(compiled)[0].function.parameters)({ state: [], noChangeReason: 'No actions apply.' }), true);
 });
 
 test('K9: optional objects, dynamic keys, arrays and composite schemas remain writable through the model interface', async () => {
@@ -275,6 +281,7 @@ test('model scope permissions match execution including protected descendants an
         const compiled = compileDefinition(bundle), state = accepted(await initialize(compiled)).state;
         for (const stage of [undefined, 'before', 'after'] as const) {
             const guide = buildUpdateView(compiled, state, stage);
+            for (const field of guide.fields) {assert.equal(field.write.includes('direct'), canWriteDirect(bundle.definition, field.path, stage));}
             for (const path of paths) {
                 const exposed = guide.writable.some(scope => contains(scope.path, path) && !scope.excluded.some(excluded => overlaps(excluded, path)));
                 assert.equal(exposed, canWriteDirect(bundle.definition, path, stage));

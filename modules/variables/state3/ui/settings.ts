@@ -272,9 +272,9 @@ export function createState3Page(api: State3Api, rollbackTargets: (index: number
                     if (last || task) {group.append(control('result', () => resultDialog.open(floor)));}
                     if (latest) {group.append(control('settings', () => this.open()));}
                     group.dataset.stage = resultStage(busy ? undefined : last, isBefore ? 'before' : 'after')!;
-                    const statusLabel = element('span', step && (busy || !latest || step.phase === 'cancelled') ? COPY.phaseLabel(step)
-                        : busy ? COPY.phaseLabel(status) : item?.edited ? COPY.messageEdited
-                        : unsettled ? COPY.unsettled : resultLabel(last));
+                    const statusLabel = element('span', step && (busy || !latest && step.phase !== 'success' || step.phase === 'cancelled') ? COPY.phaseLabel(step)
+                        : busy ? COPY.phaseLabel(status) : item?.edited || task?.edited ? COPY.messageEdited
+                        : unsettled && !task?.finished ? COPY.unsettled : resultLabel(last, task));
                     statusLabel.setAttribute('role', 'status'); group.append(statusLabel);
                     floorTarget.after(group);
                 }

@@ -49,12 +49,12 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
         const displayedStage = resultStage(selected === busyIndex ? undefined : result, item?.stage ?? task?.stage);
         if (displayedStage) {main.dataset.stage = displayedStage;} else {delete main.dataset.stage;}
         title.textContent = selected !== undefined ? [COPY.floorResult(selected), displayedStage && COPY.stageNames[displayedStage], COPY.result].filter(Boolean).join(' · ') : check ? COPY.checkTitle : result?.ok && !result.committed ? COPY.previewTitle : COPY.result;
-        if (task && !task.finished) {clock = showProgress(main, task); return;}
+        if (task && !task.finished) {clock = showProgress(main, task, undefined, definition); return;}
         if (!task && selected === busyIndex) {main.append(element('p', phase, 'lwb-state3-status'));}
         if (!result) { main.append(element('p', COPY.noResult)); return; }
-        if (item?.edited) {main.append(element('p', COPY.beforeEdited));}
+        if (item?.edited || task?.edited) {main.append(element('p', COPY.beforeEdited));}
         const output = element('section');
-        if (check) {showCheck(output, result);} else {showResult(output, result, definition, author);}
+        if (check) {showCheck(output, result);} else {showResult(output, result, definition, author, task);}
         main.append(output);
         if (author) {
             showExtensionDetails(output, result.extensions);
@@ -90,7 +90,7 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
         const latest = idle && isLatest(index, stage);
         if (task) {
             const retry = result.ok && result.saved === false ? 'save' : !result.ok || recordedFailure ? index === retryIndex ? 'local' : 'model' : undefined;
-            showProgress(main, task, retry);
+            showProgress(main, task, retry, definition);
         }
         const confirmUndo = () => globalThis.confirm(COPY.undoConfirm);
         const action = (label: string, run: () => unknown | Promise<unknown>, confirm?: (index: number) => boolean) => {

@@ -57,15 +57,15 @@ export function cleanupContextCapture() { contextQueue?.dispose(); contextQueue 
 export async function captureContext(ctx: CaptureContext, target: CaptureTarget, reservation: unknown,
     cleanPassage: (text: string) => string, signal: AbortSignal | undefined, prepareCapture?: () => () => void) {
     initContextCapture();
-    if (!contextQueue) {throw new Error(COPY.contextUnavailable);}
+    if (!contextQueue) {throw Object.assign(new Error(COPY.contextUnavailable), { code: 'context-unavailable' });}
     return contextQueue.run(() => capture(ctx, target, reservation, cleanPassage, signal, prepareCapture));
 }
 
 async function capture(ctx: CaptureContext, target: CaptureTarget, reservation: unknown,
     cleanPassage: (text: string) => string, signal: AbortSignal | undefined, prepareCapture?: () => () => void) {
     if (isGenerating()) {throw Object.assign(new Error(COPY.busy), { code: 'context-busy' });}
-    if (main_api !== 'openai' || !promptManager) {throw new Error(COPY.contextUnavailable);}
-    if (target.message.extra?.[IGNORE_SYMBOL]) {throw new Error(COPY.targetMissing);}
+    if (main_api !== 'openai' || !promptManager) {throw Object.assign(new Error(COPY.contextUnavailable), { code: 'context-unavailable' });}
+    if (target.message.extra?.[IGNORE_SYMBOL]) {throw Object.assign(new Error(COPY.targetMissing), { code: 'context-target-missing' });}
     signal?.throwIfAborted();
     const manager = promptManager as unknown as Manager;
     const nonce = `${Date.now()}-${++captureSequence}`;
@@ -137,13 +137,13 @@ async function capture(ctx: CaptureContext, target: CaptureTarget, reservation: 
         }
         signal?.throwIfAborted();
         if (interrupted) {throw Object.assign(new Error(COPY.contextBusy), { code: 'context-busy' });}
-        if (!captured || !Array.isArray(captured.chat)) {throw new Error(COPY.contextMissing);}
+        if (!captured || !Array.isArray(captured.chat)) {throw Object.assign(new Error(COPY.contextMissing), { code: 'context-missing' });}
         let found = false;
         const strip = (text: string, tags: string[], replace: (value: string) => string = () => '') => {
             const start = text.indexOf(tags[0]);
             if (start === -1) {return text;}
             const end = text.indexOf(tags[1], start + tags[0].length);
-            if (end === -1) {throw new Error(COPY.contextMissing);}
+            if (end === -1) {throw Object.assign(new Error(COPY.contextMissing), { code: 'context-missing' });}
             return text.slice(0, start) + replace(text.slice(start + tags[0].length, end)) + text.slice(end + tags[1].length);
         };
         const clean = (text: string) => strip(strip(strip(text, budget), pending), passage, content => {
@@ -157,7 +157,7 @@ async function capture(ctx: CaptureContext, target: CaptureTarget, reservation: 
                 : Array.isArray(message.content) ? message.content.map(part => part.type === 'text' && typeof part.text === 'string' ? { ...part, text: clean(part.text) } : part)
                     : message.content,
         })).filter(message => message.tool_calls?.length || (typeof message.content === 'string' ? message.content.trim() : message.content?.length));
-        if (!found) {throw new Error(COPY.targetMissing);}
+        if (!found) {throw Object.assign(new Error(COPY.targetMissing), { code: 'context-target-missing' });}
         return { target: { floor: target.floor, swipeId: target.swipeId }, messages };
     } finally {
         restore();

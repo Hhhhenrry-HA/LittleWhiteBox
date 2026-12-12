@@ -517,6 +517,7 @@ export class AnthropicAdapter {
         }
         const requestInspection = this.inspectRequest(task, { body, protocol });
         sent.requestInspection = requestInspection;
+        task.onModelDispatch?.();
         let response;
         const toolDraftMap = new Map();
 

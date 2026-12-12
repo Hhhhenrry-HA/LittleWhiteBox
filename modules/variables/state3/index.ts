@@ -111,7 +111,7 @@ export function initState3() {
         refresh,
         observe: work => observeBackgroundTask(report(work), { source: import.meta.url, operation: 'afterGeneration' }),
     });
-    const updater = createState3Updater({ service, adapter, available, track: replies.track, changed: () => { refresh(); replies.wake(); }, rewound: async () => {
+    const updater = createState3Updater({ service, adapter, available, track: replies.track, sent: replies.sent, changed: () => { refresh(); replies.wake(); }, rewound: async () => {
         lastResult = undefined; resultMessage = undefined; beforeResult = undefined;
         await syncProjection(); refresh();
     } });
@@ -218,6 +218,8 @@ export function initState3() {
             for (const [index, task] of timelines) {
                 const receipt = snapshot.records[index].entries.at(-1);
                 if (task.revision !== undefined && task.revision !== receipt?.revision) {timelines.delete(index); continue;}
+                const item = results.find(item => item.index === index);
+                if (item && task.edited) {item.edited = true;}
                 const feedback = task.unsaved ?? task.failure;
                 if (feedback && !results.some(item => item.index === index)) {
                     results.push({ index, result: feedback, stage: task.stage, edited: false });

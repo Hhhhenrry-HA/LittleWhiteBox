@@ -1,10 +1,22 @@
 import type { ChatMessage, Context } from './host.js';
-import type { Diagnostic, Failure, Result, Success, UpdateStage } from '../types.js';
+import type { Diagnostic, Failure, Path, Result, Success, UpdateStage } from '../types.js';
+import { overlaps } from '../engine/data.js';
 import type { RetryProgress } from '../model/retry.js';
+import type { Submission } from '../model/updater.js';
 import { captureReplyVersion } from '../../shared/reply-version.js';
 import { diagnostic } from '../engine/diagnostics.js';
+import { digest } from '../definition/digest.js';
+import { passageText } from '../../shared/passage.js';
+import { stripDrawImageSlots } from '../../../draw/shared/image-marker-syntax.js';
 
-export interface Step { phase: string; at: number; progress?: RetryProgress; reason?: string; status?: number }
+const storyDigest = (message: ChatMessage) => digest(passageText(stripDrawImageSlots(message.mes)).replace(/\s+/g, ' ').trim());
+
+export interface Step { phase: string; at: number; progress?: RetryProgress; issue?: Diagnostic; reason?: string; status?: number; submitted?: number; withdrawn?: boolean; resubmitted?: boolean }
+export interface Unchanged {
+    kind: 'same' | 'offset' | 'corrected' | 'empty';
+    paths: Success['provenance'][];
+    same: Path[];
+}
 export interface Timeline {
     steps: Step[];
     stage: UpdateStage;
@@ -12,8 +24,17 @@ export interface Timeline {
     failure?: Failure;
     unsaved?: Success;
     revision?: number;
+    noChangeReason?: string;
+    requests?: number;
+    corrections?: number;
+    local?: boolean;
+    edited?: boolean;
+    unchanged?: Unchanged;
 }
 interface Task extends Timeline {
+    story?: string;
+    checkedText?: string;
+    submission?: Submission;
     message: ChatMessage;
     current: () => boolean;
     controller: AbortController;
@@ -21,6 +42,7 @@ interface Task extends Timeline {
 interface Generation {
     chat: ChatMessage[]; chatId: string; length: number; type: string; tail?: ChatMessage; text?: string; swipe?: number; versions: number;
     finishedAt?: ChatMessage['gen_finished'];
+    manual?: Task;
 }
 interface Owner {
     context(): Context;
@@ -34,7 +56,34 @@ interface Owner {
 
 function record(task: Timeline, phase: string, progress?: RetryProgress, issue?: Diagnostic) {
     const cause = issue?.code === 'model-request' ? issue.cause as Diagnostic : issue;
-    task.steps.push({ phase, at: Date.now(), progress, reason: cause?.code, status: typeof cause?.status === 'number' ? cause.status : undefined });
+    const reason = cause?.code === 'model-submission' && typeof cause.reason === 'string' ? cause.reason : cause?.code;
+    task.steps.push({ phase, at: Date.now(), progress, reason, issue: phase === 'correcting' ? issue : undefined,
+        status: typeof cause?.status === 'number' ? cause.status : undefined });
+}
+
+// Only the final, committed calculation can explain a zero delta. A rejected
+// preview or a correction followed by another edit is not the final cause.
+function unchanged(result: Success, submission?: Submission): Unchanged | undefined {
+    if (!result.committed || result.changes.length || !submission
+        || result.receipt?.beforeUpdate && result.receipt.beforeUpdate.outcome !== 'applied') {return;}
+    const groups = new Map<string, Success['provenance']>();
+    for (const item of result.provenance) {
+        const key = JSON.stringify(item.path);
+        if (!groups.has(key)) {groups.set(key, []);}
+        groups.get(key)!.push(item);
+    }
+    const paths = [...groups.values()];
+    // Only committed items have passed inspectInput. Actions can carry arbitrary
+    // annotations, including a field named path, so only use direct operations.
+    const same = new Map<string, Path>();
+    for (const item of submission.state as { action?: string; path: Path }[]) {
+        if (!item.action && !paths.some(group => overlaps(group[0].path, item.path))) {
+            same.set(JSON.stringify(item.path), item.path);
+        }
+    }
+    const corrected = paths.some(path => path.at(-1)!.source.kind === 'correct');
+    const kind = corrected ? 'corrected' : paths.length ? 'offset' : same.size ? 'same' : 'empty';
+    return { kind, paths, same: [...same.values()] };
 }
 
 /** The running update owns its request. Only the next reply needs a waiting slot. */
@@ -51,8 +100,12 @@ export function createReplyTasks(owner: Owner) {
     function finish(task: Task, result: Result) {
         if (task.finished) {return;}
         task.finished = true;
+        const submission = task.submission;
+        delete task.submission;
         if (result.ok) {
             task.revision = result.receipt?.revision;
+            task.unchanged = unchanged(result, submission);
+            if (task.unchanged?.kind === 'same' || task.unchanged?.kind === 'empty') {task.noChangeReason = submission?.noChangeReason;}
             if (result.saved === false) {task.unsaved = result;}
             const failed = result.receipt?.beforeUpdate;
             if (failed?.outcome === 'failed') {record(task, 'failed', undefined, failed.diagnostics[0]);}
@@ -139,7 +192,7 @@ export function createReplyTasks(owner: Owner) {
             checking?.abort(); checking = undefined;
             if (!owner.enabled()) {return;}
             const existing = tasks.get(message);
-            if (existing && existing.current() && !existing.finished) {return;}
+            if (existing && existing.current() && (!existing.finished || existing === turn.manual && existing.story === storyDigest(message))) {return;}
             const task = start(message, 'after');
             record(task, 'received');
             if (active || owner.busy()) {record(task, 'queued');}
@@ -185,12 +238,31 @@ export function createReplyTasks(owner: Owner) {
             probe();
             if (active || next) {await new Promise<void>(resolve => waiting.add(resolve));}
         },
-        track(index: number, stage: UpdateStage, phase: string, progress?: RetryProgress, issue?: Diagnostic) {
+        sent(index: number, requests: number, corrections: number) {
+            const task = tasks.get(owner.context().chat[index]);
+            if (task && !task.finished) {task.requests = requests; task.corrections = corrections;}
+        },
+        track(index: number, stage: UpdateStage, phase: string, progress?: RetryProgress, issue?: Diagnostic, submission?: Submission) {
             const message = owner.context().chat[index];
             if (!message) {return;}
             let task = tasks.get(message);
-            if (phase === 'preparing' && (!task || task.finished)) {task = start(message, stage);}
-            if (task && !task.finished && !['success', 'failed', 'cancelled', 'unsaved'].includes(phase)) {record(task, phase, progress, issue);}
+            if (phase === 'preparing' && (!task || task.finished)) {
+                task = start(message, stage);
+                if (stage === 'after' && generation) {generation.manual = task;}
+            }
+            if (!task || task.finished || ['success', 'failed', 'cancelled', 'unsaved'].includes(phase)) {return;}
+            if (stage === 'after' && phase === 'capturing') {
+                task.story = storyDigest(message);
+                task.checkedText = message.mes;
+                task.edited = false;
+            }
+            if (submission) {
+                task.submission = submission;
+                if (submission.local) {task.local = true; record(task, phase); return;}
+                const submitted = submission.state.length;
+                const withdrawn = !submitted && task.steps.some(step => step.submitted);
+                task.steps.push({ phase, at: Date.now(), submitted, withdrawn, resubmitted: Boolean(task.corrections) });
+            } else {record(task, phase, progress, issue);}
         },
         complete(index: number, result: Result) {
             const task = tasks.get(owner.context().chat[index]);
@@ -207,7 +279,13 @@ export function createReplyTasks(owner: Owner) {
             const chat = owner.context().chat, views = new Map<number, Timeline>();
             chat.forEach((message, index) => {
                 const task = tasks.get(message);
-                if (task?.current()) {views.set(index, task);}
+                if (task?.current()) {
+                    if (task.finished && task.story && task.checkedText !== message.mes) {
+                        task.checkedText = message.mes;
+                        task.edited = task.story !== storyDigest(message);
+                    }
+                    views.set(index, task);
+                }
             });
             return views;
         },

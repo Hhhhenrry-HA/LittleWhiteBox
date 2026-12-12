@@ -72,13 +72,17 @@ export function createModelTransport(claimFallback) {
 // Only internal callers can bind a budget to a specific input. No extra public
 // options, raw SDK errors or keys are exposed. One transport per logical update.
 const pending = new WeakMap();
-export function createModelAttempts(claimFallback) {
+/**
+ * @param {() => boolean} claimFallback
+ * @param {() => void} [onDispatch] Called at the provider send boundary, after local validation.
+ */
+export function createModelAttempts(claimFallback, onDispatch) {
     const transport = createModelTransport(claimFallback);
     let failure;
     return {
         bind(input) {
             failure = undefined;
-            pending.set(input, { transport, failed(error) {
+            pending.set(input, { transport, onDispatch, failed(error) {
                 failure = { kind: modelErrorKind(error), delayMs: retryAfterMs(error) ?? transport.cooldown };
             } });
             return input;

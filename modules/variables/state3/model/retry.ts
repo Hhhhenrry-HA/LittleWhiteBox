@@ -7,20 +7,28 @@ type RetryPhase = 'requesting' | 'correcting' | 'calculating' | 'saving';
 const LOCAL_RETRY_LIMIT = 3;
 
 /** Paid retries share one budget across tool turns, transport errors and rejected submissions. */
-export function createUpdateRetries(signal: AbortSignal, show: (phase: RetryPhase, progress: RetryProgress, issue?: Diagnostic) => void) {
+export function createUpdateRetries(signal: AbortSignal, show: (phase: RetryPhase, progress: RetryProgress, issue?: Diagnostic) => void,
+    sent?: (sends: number, corrections: number) => void) {
     let paid = 0, refusals = 0, sends = 0;
+    let corrections = 0, correcting = false, dispatched = false;
+    function dispatch() {
+        dispatched = true;
+        if (correcting) {corrections++; correcting = false;}
+        sends++;
+        sent?.(sends, corrections);
+    }
     const attempts = createModelAttempts(() => {
         if (signal.aborted || paid >= MODEL_RETRY_LIMIT) {return false;}
-        sends++;
         show('requesting', { attempt: ++paid, limit: MODEL_RETRY_LIMIT });
         return true;
-    });
+    }, dispatch);
     return {
         get sends() {return sends;},
         bind<T extends object>(input: T): T {
-            sends++;
+            dispatched = false;
             return attempts.bind(input);
         },
+        received() {if (!dispatched) {dispatch();}},
         async request(error: unknown) {
             const { kind, delayMs } = attempts.info(error);
             if (kind === 'uncertain') {reject('model-delivery-unknown', { cause: diagnostic(error) });}
@@ -36,6 +44,7 @@ export function createUpdateRetries(signal: AbortSignal, show: (phase: RetryPhas
         },
         correct(issue: Diagnostic) {
             if (paid >= MODEL_RETRY_LIMIT) {return false;}
+            correcting = true;
             show('correcting', { attempt: ++paid, limit: MODEL_RETRY_LIMIT }, issue);
             return true;
         },

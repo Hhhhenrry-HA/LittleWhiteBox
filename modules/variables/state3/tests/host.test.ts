@@ -6,6 +6,8 @@ import ts from 'typescript';
 import { mergeAbortSignals } from '../../../../shared/common/abort-utils.js';
 import { isAgentApiRole } from '../../../agent-core/api-roles.js';
 import { createSettlementService } from '../runtime/service.js';
+import { checkOperands, needsModel } from '../model/tools.js';
+import { TOOL_ARGUMENTS_INVALID } from '../../../agent-core/runtime/tool-arguments.js';
 import { createUpdateRetries } from '../model/retry.js';
 import { createReplyTasks, type Timeline } from '../runtime/reply-tasks.js';
 import { createSaveQueue } from '../runtime/persistence.js';
@@ -84,7 +86,7 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
             if (interrupted) {interrupted = false; reject('context-busy');}
             return {};
         }, passageText: (text: string) => text,
-        compileDefinition, buildUpdateTask: () => ({}), SUBMIT_TOOL: 'write', ...settings, reject, diagnostic, activeTools, TOOL_CALL_LIMIT, createUpdateRetries,
+        compileDefinition, buildUpdateTask: () => ({}), SUBMIT_TOOL: 'write', ...settings, reject, diagnostic, activeTools, TOOL_CALL_LIMIT, createUpdateRetries, needsModel, checkOperands, TOOL_ARGUMENTS_INVALID,
         digest, modelSource, beforeReceipt, beforeOutcome, beforeFloorOutcome, mergeAbortSignals, latestUserIndex: h.exports.latestUserIndex,
         AbortController, structuredClone, window: agentWindow, correctionTask() { throw new Error('unexpected correction'); }, handoffReceipt: () => undefined,
     });
@@ -164,6 +166,32 @@ test('O4: external refresh updates rules/macros, preserves progress, rejects old
     assert.deepEqual(h.ctx.chatMetadata, progress);
     assert.deepEqual(h.macroVersions, []);
     assert.equal(h.ctx.characters[0].data!.extensions![CARD_EXTENSION], '{broken');
+});
+
+// A late end must not double-bill manual settlement. Real edits invalidate the
+// explanation, not the saved values; image placement must not do either.
+test('manual settlement claims only the current generation and tracks prose edits', async t => {
+    const h = runtimeHarness(); t.after(() => h.cleanup());
+    await h.drain(); accepted(await h.api.enable()); h.preferences.LittleWhiteBox.state3Updater.auto = true;
+    const event = (name: string, ...args: unknown[]) => h.handlers.get(name)!(...args);
+    await event('GENERATION_STARTED', 'normal', {}, false);
+    const message = { mes: 'Rest.', extra: {} };
+    h.ctx.chat.push(message);
+    const answer = { completion: 'complete', toolCalls: [{name:'write', arguments:'{"state":[],"noChangeReason":"Rest."}'}] };
+    h.answers.push(answer, answer);
+    accepted(await h.api.update());
+    message.mes += '\n[image:xb-img-1]';
+    await event('GENERATION_ENDED', 1); await h.drain();
+    assert.equal(h.requests(), 1);
+    await event('MESSAGE_EDITED', 1);
+    assert.equal(h.rendered()!.timelines.get(1)!.edited, false);
+    message.mes = 'Injured.';
+    await event('MESSAGE_EDITED', 1);
+    assert.equal(h.rendered()!.results.find(row => row.index === 1)?.edited, true);
+    assert.equal(h.requests(), 1);
+    accepted(await h.api.update());
+    assert.equal(h.requests(), 2);
+    assert.equal(h.rendered()!.timelines.get(1)!.edited, false);
 });
 
 // A1: completion signals may arrive in any order, but one reply must start only
@@ -280,7 +308,7 @@ test('Q3: idle discovery, single-floor cancellation and branch replacement keep 
             await h.handlers.get('MESSAGE_SWIPED')!(i);
         }
     }
-    h.finish({ completion: 'complete', toolCalls: [{ name: 'write', arguments: '{"state":[]}' }] });
+    h.finish({ completion: 'complete', toolCalls: [{ name: 'write', arguments: '{"state":[],"noChangeReason":"No injury or equipment change."}' }] });
     await h.drain();
     assert.deepEqual(h.captures, [1, 4]); assert.equal(h.requests(), 2);
     assert.equal(h.rendered()!.timelines.get(2)?.failure?.diagnostics[0].code, 'cancelled');
@@ -302,7 +330,7 @@ test('Q4: cancelling after publication preserves the actual save outcome', async
     h.ctx.chat.push({ mes: 'Reply' });
     await h.handlers.get('MESSAGE_RECEIVED')!(1);
     await h.started;
-    h.finish({ completion: 'complete', toolCalls: [{ name: 'write', arguments: '{"state":[]}' }] });
+    h.finish({ completion: 'complete', toolCalls: [{ name: 'write', arguments: '{"state":[],"noChangeReason":"No injury or equipment change."}' }] });
     await saving;
     h.rendered()!.cancelTask(1);
     release(); await h.drain();
@@ -338,6 +366,38 @@ test('Q5: only generated prose can own an automatic update', async t => {
     assert.equal(h.requests(), 1); assert.deepEqual(h.ctx.chatMetadata, prior);
 });
 
+// A zero delta must keep its actual cause on this reply only. Cost: invisible lost edits or needless paid recomputations.
+test('recomputing replaces live explanations with the committed change path, without persisting either', async t => {
+    const bundle = equipmentExample();
+    (bundle.definition.initial.hero as {health: number}).health = 100;
+    const h = runtimeHarness(bundle);
+    t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+    const reason = 'There was no injury.';
+    const update = async (deltas: number[]) => {
+        const state = deltas.map(delta => ({ op: 'inc', path: ['hero','health'], delta }));
+        h.answers.push({ completion: 'complete', toolCalls: [{ name: 'write',
+            arguments: JSON.stringify(deltas.some(Boolean) ? {state} : {state, noChangeReason: reason}) }] });
+        accepted(await h.api.update());
+        return h.rendered()!.timelines.get(0)!;
+    };
+    const empty = await update([]);
+    assert.equal(empty.noChangeReason, reason);
+    assert.equal(empty.unchanged?.kind, 'empty');
+    assert.equal(JSON.stringify([h.ctx.chatMetadata, h.ctx.chat, h.ctx.characters]).includes(reason), false);
+    const same = await update([0]);
+    assert.equal(same.noChangeReason, reason);
+    assert.equal(same.unchanged?.kind, 'same');
+    assert.deepEqual(structuredClone(same.unchanged?.same), [['hero','health']]);
+    const offset = await update([-5, 5]);
+    assert.equal(offset.unchanged?.kind, 'offset');
+    assert.deepEqual(offset.unchanged?.paths[0].map(step => step.after), [95, 100]);
+    const capped = await update([5]);
+    assert.equal(capped.unchanged?.kind, 'corrected');
+    assert.equal(capped.unchanged?.paths[0].at(-1)?.source.id, 'health-cap');
+    assert.equal((await update([-5])).unchanged, undefined);
+    assert.equal(h.requests(), 5);
+});
+
 // Q6: Later failures cannot hide a pending save. Saving any newer revision
 // confirms all included floors without charging again (lost progress / cost).
 test('Q6: save ownership follows chat publication, not the last model result', async t => {
@@ -354,7 +414,7 @@ test('Q6: save ownership follows chat publication, not the last model result', a
             if (index === 1) {await h.started;}
         }
         if (laterFails) {h.answers.push({ get toolCalls() {throw new Error('offline');} });}
-        h.finish({ completion: 'complete', toolCalls: [{ name: 'write', arguments: '{"state":[]}' }] });
+        h.finish({ completion: 'complete', toolCalls: [{ name: 'write', arguments: '{"state":[],"noChangeReason":"No injury or equipment change."}' }] });
         await h.drain();
         if (laterFails) {
             assert.equal(h.rendered()!.results.find(entry => entry.index === 1)?.result.ok, true);
@@ -363,6 +423,7 @@ test('Q6: save ownership follows chat publication, not the last model result', a
             assert.equal(h.api.lastResult()?.ok, false);
         }
         assert.equal(h.rendered()!.timelines.get(1)?.unsaved, undefined);
+        assert.equal(h.rendered()!.timelines.get(1)?.noChangeReason, 'No injury or equipment change.');
         assert.equal(h.rendered()!.timelines.get(1)?.steps.at(-1)?.phase, 'success');
         assert.equal(h.requests(), 2); assert.equal(saves, 2);
     }
@@ -429,7 +490,7 @@ test('deleting the active player version drops its late response before the repl
 test('A1: regeneration, continuation and new swipes each retain their own automatic update', async t => {
     const h = runtimeHarness(); t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
     h.preferences.LittleWhiteBox.state3Updater.auto = true;
-    h.finish({ completion: 'complete', truncated: false, text: '', toolCalls: [{ name: 'write', arguments: '{"state":[]}' }] });
+    h.finish({ completion: 'complete', truncated: false, text: '', toolCalls: [{ name: 'write', arguments: '{"state":[],"noChangeReason":"No injury or equipment change."}' }] });
     for (const [count, type] of ['normal', 'continue', 'regenerate', 'swipe'].entries()) {
         if (type === 'swipe') {await h.handlers.get('MESSAGE_SWIPED')!(h.ctx.chat.length - 1); await h.drain();}
         await h.handlers.get('GENERATION_STARTED')!(type, {}, false);
@@ -522,7 +583,7 @@ test('A2: a waiting reply survives new generations but never crosses chat or dis
         if (boundary === 'edit') {await h.handlers.get('MESSAGE_EDITED')!(index);}
         if (boundary === 'dispose') {h.cleanup();}
         release(true);
-        h.finish({ completion: 'complete', truncated: false, text: '', toolCalls: [{ name: 'write', arguments: '{"state":[]}' }] });
+        h.finish({ completion: 'complete', truncated: false, text: '', toolCalls: [{ name: 'write', arguments: '{"state":[],"noChangeReason":"No injury or equipment change."}' }] });
         await h.drain(); assert.equal(h.requests(), ['ready', 'edit', 'generation'].includes(boundary) ? 1 : 0);
     }
 });
@@ -622,7 +683,7 @@ test('R7: disposed model updates and staged calls cannot publish or resurrect co
     const h = runtimeHarness(); await h.drain(); accepted(await h.api.enable());
     const before = accepted(await h.api.inspect()).state;
     const updating = h.api.update(); await h.started; h.cleanup();
-    h.finish({ completion: 'complete', truncated: false, text: '', toolCalls: [{ name: 'write', arguments: '{"state":[]}' }] });
+    h.finish({ completion: 'complete', truncated: false, text: '', toolCalls: [{ name: 'write', arguments: '{"state":[],"noChangeReason":"No injury or equipment change."}' }] });
     assert.equal((await updating).ok, false); await h.drain();
     assert.deepEqual(accepted(await h.api.inspect()).state, before);
     assert.deepEqual(h.late(), { controls: 0, macros: 0 });

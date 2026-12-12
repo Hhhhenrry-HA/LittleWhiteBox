@@ -75,7 +75,11 @@ export function createBeforeGeneration({ adapter, service, updater, retain, refr
                 // Failure is recorded on the already-rolled-back state. Never
                 // restore a superseded USER/AI settlement when recomputation fails.
                 const extensions = result.extensions;
-                result = await retain(service.recordBefore(index, { inputDigest, outcome: 'failed', diagnostics: result.diagnostics }, { signal })
+                // A bad write can contain the model's entire submission, including
+                // its live explanation. Only the failure category belongs on disk.
+                const diagnostics = result.diagnostics.map(issue => issue.code === 'model-submission'
+                    ? { code: issue.code, ...(issue.reason ? { reason: issue.reason } : {}) } : issue);
+                result = await retain(service.recordBefore(index, { inputDigest, outcome: 'failed', diagnostics }, { signal })
                     .then(recorded => extensions ? { ...recorded, extensions } : recorded), index);
             }
             if (result.ok && autoResume && isGenerating()) {await waitForIdle(signal);}

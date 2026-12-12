@@ -104,8 +104,8 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
         const staged = {
             ok: true as const, snapshot: clone(start), bundle: clone(compiled.bundle), roots: clone(history.roots), target: snapshot.target,
             assertCurrent: () => assertExecutionCurrent(), extensions,
-            async prepare(input: unknown, stage?: RunOptions['stage'], activeSignal?: AbortSignal) {
-                const checked = inspectInput(clone(input), compiled, stage);
+            async prepare(input: unknown, stage?: RunOptions['stage'], activeSignal?: AbortSignal, checkItem?: (item: JsonObject) => void) {
+                const checked = inspectInput(clone(input), compiled, stage, checkItem);
                 if (!checked.ok) {return checked;}
                 try {
                     const prepared = await extensions.prepare(checked.input, stage, mergeAbortSignals(signal, activeSignal) ?? undefined);

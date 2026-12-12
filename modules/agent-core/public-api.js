@@ -411,6 +411,7 @@ export function createPublicAgentApi({ isEnabled, loadSettings, loadCore }) {
                         check();
                         const result = await request.wait(() => adapter.chat({
                             ...task,
+                            ...(attempt?.onDispatch ? { onModelDispatch: attempt.onDispatch } : {}),
                             temperature: config.sendTemperature === false ? undefined : config.temperature,
                             maxTokens: config.maxTokens,
                             reasoning: cloneJson(config.reasoning),

@@ -1335,6 +1335,7 @@ export class OpenAICompatibleAdapter {
         const body = this.buildRequestBody(task, effectiveReasoning, simpleNative);
         const requestInspection = this.inspectRequest(task, { body, effectiveReasoning });
         sent.requestInspection = requestInspection;
+        task.onModelDispatch?.();
         const createRequest = request => request(body);
         if (shouldUseStreaming) {
             if (!isTaggedMode) {
