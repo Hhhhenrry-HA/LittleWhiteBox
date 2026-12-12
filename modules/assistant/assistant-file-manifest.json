@@ -4354,7 +4354,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/novelai/提示词编写指南-V5.md",
       "relativePath": "modules/draw/providers/novelai/提示词编写指南-V5.md",
       "extension": ".md",
-      "sizeBytes": 8047
+      "sizeBytes": 9230
     },
     {
       "source": "littlewhitebox",
@@ -7882,7 +7882,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/docs/dream-save-slice.md",
       "relativePath": "modules/story-summary/docs/dream-save-slice.md",
       "extension": ".md",
-      "sizeBytes": 2942
+      "sizeBytes": 3049
     },
     {
       "source": "littlewhitebox",
@@ -8057,14 +8057,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/dream/runtime.js",
       "relativePath": "modules/story-summary/dream/runtime.js",
       "extension": ".js",
-      "sizeBytes": 4138
+      "sizeBytes": 5195
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/dream/save-proof.js",
       "relativePath": "modules/story-summary/dream/save-proof.js",
       "extension": ".js",
-      "sizeBytes": 2345
+      "sizeBytes": 4497
     },
     {
       "source": "littlewhitebox",
@@ -8813,7 +8813,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/tests/dream-save-proof.test.js",
       "relativePath": "modules/story-summary/tests/dream-save-proof.test.js",
       "extension": ".js",
-      "sizeBytes": 10566
+      "sizeBytes": 14119
     },
     {
       "source": "littlewhitebox",
@@ -8960,14 +8960,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/tests/lexical-index-progress.test.js",
       "relativePath": "modules/story-summary/tests/lexical-index-progress.test.js",
       "extension": ".js",
-      "sizeBytes": 12984
+      "sizeBytes": 14250
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/tests/maintenance-chat-lifecycle.test.js",
       "relativePath": "modules/story-summary/tests/maintenance-chat-lifecycle.test.js",
       "extension": ".js",
-      "sizeBytes": 25355
+      "sizeBytes": 25400
     },
     {
       "source": "littlewhitebox",
@@ -9632,14 +9632,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/vector/retrieval/lexical-corpus.js",
       "relativePath": "modules/story-summary/vector/retrieval/lexical-corpus.js",
       "extension": ".js",
-      "sizeBytes": 9673
+      "sizeBytes": 9708
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/vector/retrieval/lexical-index.js",
       "relativePath": "modules/story-summary/vector/retrieval/lexical-index.js",
       "extension": ".js",
-      "sizeBytes": 17654
+      "sizeBytes": 17595
     },
     {
       "source": "littlewhitebox",
