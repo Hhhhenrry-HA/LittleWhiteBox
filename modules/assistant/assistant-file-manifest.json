@@ -1120,7 +1120,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/settings-migration.js",
       "relativePath": "modules/agent-core/settings-migration.js",
       "extension": ".js",
-      "sizeBytes": 9631
+      "sizeBytes": 10001
     },
     {
       "source": "littlewhitebox",
@@ -1876,7 +1876,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime/model-retry.js",
       "relativePath": "modules/assistant/app-src/runtime/model-retry.js",
       "extension": ".js",
-      "sizeBytes": 2689
+      "sizeBytes": 2894
     },
     {
       "source": "littlewhitebox",

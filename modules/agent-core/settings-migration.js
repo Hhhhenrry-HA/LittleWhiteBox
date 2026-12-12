@@ -56,7 +56,7 @@ export function upgradeAgentSettings(value = {}) {
     if (value.configVersion === AGENT_SETTINGS_CONFIG_VERSION) return value;
     // v6 already persisted named bindings. v7 also persisted independent forms.
     // Remove these readers when settings from these releases are no longer accepted.
-    if (value.configVersion === 6) return normalizeAgentSettings(value);
+    if (value.configVersion === 6) return upgradeNamedSettings(value);
     if (value.configVersion === 7) return upgradeRoleFormsV7(value);
     const previous = [2, 3, 4, 5].includes(value.configVersion) ? value : upgradeSettingsV1(value);
     const resetDiscovery = preset => ({ ...preset, modelListAuth: DEFAULT_MODEL_LIST_AUTH });
@@ -71,6 +71,14 @@ export function upgradeAgentSettings(value = {}) {
             preset && typeof preset === 'object').map(([name, preset]) => [name, upgradePreset(preset)])),
         ...(previous.delegateConfig ? { delegateConfig: upgradePreset(previous.delegateConfig) } : {}),
     });
+}
+
+// The editor can offer a default, but strict readers such as drawing need
+// the requested name to reject a missing binding before making a paid call.
+function upgradeNamedSettings(value) {
+    const settings = normalizeAgentSettings(value);
+    if (value.currentPresetName) settings.currentPresetName = normalizePresetName(value.currentPresetName);
+    return settings;
 }
 
 // An incomplete connection (including Vertex service accounts) cannot identify
@@ -91,7 +99,7 @@ function upgradeRoleFormsV7(value) {
     const library = Object.entries(presets).map(([name, preset]) => migrationCandidate(name, preset));
     function migrate(name, form, enabled = true) {
         const bound = name && Object.hasOwn(presets, name) ? name : '';
-        if (!form || !Object.keys(form).length) return enabled ? bound : '';
+        if (!form || !Object.keys(form).length) return enabled ? name : '';
         const candidate = migrationCandidate('', form);
         const matches = library.filter(entry => entry.identity === candidate.identity);
         const existing = matches.find(entry => entry.name === bound)
@@ -106,7 +114,7 @@ function upgradeRoleFormsV7(value) {
         library.push({ ...candidate, name: imported });
         return enabled ? imported : '';
     }
-    return normalizeAgentSettings({
+    return upgradeNamedSettings({
         ...value, presets,
         currentPresetName: migrate(value.currentPresetName, value.mainConfig),
         delegatePresetName: migrate(value.delegatePresetName, value.delegateConfig, value.delegateConfigured !== false),

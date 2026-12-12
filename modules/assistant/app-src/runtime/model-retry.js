@@ -41,7 +41,9 @@ export function createModelRequestRetry({ wait = waitForModelRetry, random = Mat
             const attempt = usedRetries();
             const limit = kind === 'refusal' ? Math.min(MODEL_RETRY_LIMIT, attempt + REFUSAL_RETRY_LIMIT - refusalAttempts) : MODEL_RETRY_LIMIT;
             beforeWait?.();
-            onRetry?.({ kind, attempt, limit, delayMs });
+            // The assistant retries both transport outcomes with the same status.
+            // Other callers use the shared classification to avoid resending.
+            onRetry?.({ kind: kind === 'uncertain' ? 'transient' : kind, attempt, limit, delayMs });
             await wait(delayMs, signal);
             signal?.throwIfAborted();
             return true;
