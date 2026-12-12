@@ -1,6 +1,6 @@
 import { protect, touched } from '../../../domains/crypto-trading/protection.js';
 import { amount, max, units } from '../../../domains/crypto-trading/money.js';
-import { applyFunding, atRisk, available, liquidationPrice, project, settleFunding } from '../../../domains/crypto-trading/ledger.js';
+import { applyFunding, atRisk, available, liquidationPrice, project, replayEvent, settleFunding } from '../../../domains/crypto-trading/ledger.js';
 import type { Event, Position, TradingData, Symbol } from '../../../domains/crypto-trading/types.js';
 import { gateContract } from '../market/gate.js';
 import { gateFunding, gateMarkHistory, firstFundingTime, MINUTE as minute, HOUR as hour, type MarkBar } from '../market/gate-history.js';
@@ -131,8 +131,11 @@ export function applyRecoveryHistory(data: TradingData, symbol: Symbol, target: 
             const reason = c ? touched(position, units(c.low), units(c.high)) : touched(position, price);
             if (reason) {
                 const exit = touched(position, price) === reason ? price : amount(position.stops[reason]!);
-                events.push(...protect(state, position, reason, item.at, item.mark ? undefined : exit));
-                break;
+                const protection = protect(state, position, reason, item.at, item.mark ? undefined : exit);
+                events.push(...protection);
+                if (!item.mark) { break; }
+                // Live triggers await depth. Funding and liquidation still apply until the exit fills.
+                for (const event of protection) { replayEvent(state, event); }
             }
         }
     }

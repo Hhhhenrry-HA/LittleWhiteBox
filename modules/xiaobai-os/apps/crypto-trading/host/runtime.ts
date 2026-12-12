@@ -8,6 +8,7 @@ import { executeOrder, MakerQueue, validateOrder } from '../../../domains/crypto
 import { CONTRACTS, RULES } from '../../../domains/crypto-trading/rules.js';
 import { isSymbol, SYMBOLS, symbolMap } from '../../../domains/crypto-trading/instruments.js';
 import type { Book, Event, Market, Marks, Order, Stops, Symbol, TradingData } from '../../../domains/crypto-trading/types.js';
+import type { Sample } from '../application/cross-recovery.js';
 import { applyRecoveryHistory, loadRecoveryHistory, markLiquidation, type RecoveryHistory, type RiskMark } from '../application/recovery.js';
 import type { TradingService } from '../application/service.js';
 import { COPY, errorText } from '../copy.js';
@@ -27,7 +28,8 @@ export function createTradingRuntime(service: TradingService): XiaobaiOsAppRunti
     };
     const recoveryJobs: Partial<Record<Symbol, RecoveryJob>> = {}, historyRequests = new Set<Promise<void>>();
     let stopped = false;
-    type MatchedFill = { market: Market; symbol: Symbol; events: Event[]; before: Map<string, bigint>; marks: RiskMark[]; uncertain: boolean };
+    type ObservedMark = RiskMark & { sample: Sample };
+    type MatchedFill = { market: Market; symbol: Symbol; events: Event[]; before: Map<string, bigint>; marks: ObservedMark[]; uncertain: boolean };
     const unsettled = new Map<string, MatchedFill>();
     let fillRetry: ReturnType<typeof setTimeout> | undefined;
     const maker = new MakerQueue(), shadowBooks: Record<Market, Partial<Record<Symbol, Book>>> = { spot: {}, futures: {} };
@@ -44,6 +46,21 @@ export function createTradingRuntime(service: TradingService): XiaobaiOsAppRunti
     });
     function marks(): Marks {
         return symbolMap(s => amount(market.quotes.futures[s].mark));
+    }
+    // Gate delivers a frame synchronously. Share same-time rows, then detach the
+    // snapshots before later messages can change a queued mark or a fill retry.
+    const frameSamples = new Map<number, Sample>();
+    function captureSample(at: number): Sample {
+        const sample: Sample = frameSamples.get(at) ?? { at, marks: {}, next: {} };
+        for (const symbol of SYMBOLS) {
+            const quote = market.quotes.futures[symbol];
+            if (!quote.markAt || quote.markAt > at || at - quote.markAt > RULES.quoteLifetime) { continue; }
+            sample.marks[symbol] = amount(quote.mark);
+            sample.next[symbol] = quote.fundingAt;
+        }
+        if (!frameSamples.size) { queueMicrotask(() => frameSamples.clear()); }
+        frameSamples.set(at, sample);
+        return sample;
     }
     function poolReady(now = Date.now()) {
         return !portfolio.busy() && crossPositions(account()).every(p => {
@@ -216,7 +233,7 @@ export function createTradingRuntime(service: TradingService): XiaobaiOsAppRunti
         }
         emit(); idle();
     }
-    async function settleMark(symbol: Symbol, mark: RiskMark) {
+    async function settleMark(symbol: Symbol, mark: ObservedMark) {
         if (stopped || !initialized) { return; }
         const batch = unsettled.get('futures:' + symbol);
         if (batch) { batch.marks.push(mark); return; }
@@ -231,15 +248,10 @@ export function createTradingRuntime(service: TradingService): XiaobaiOsAppRunti
         if (!p) { completeThrough(symbol, mark); return; }
         if (p.mode === 'cross') {
             const active = crossPositions(state);
-            const prices = marks(), next = symbolMap(s => market.quotes.futures[s].fundingAt);
-            prices[symbol] = amount(mark.price);
             const recover = active.some(pos => restoreNeeded[pos.symbol] || (fundingDue[pos.symbol] > 0 && at >= fundingDue[pos.symbol]))
                 || at - processedMark[symbol] > RULES.quoteLifetime;
-            if (active.some(pos => {
-                const q = market.quotes.futures[pos.symbol];
-                return !q.markAt || at - q.markAt > RULES.quoteLifetime || unsettled.has('futures:' + pos.symbol);
-            })) { return; }
-            await portfolio.observe({ at, marks: prices, next }, recover);
+            if (active.some(pos => !mark.sample.marks[pos.symbol] || unsettled.has('futures:' + pos.symbol))) { return; }
+            await portfolio.observe(mark.sample, recover);
             if (!portfolio.busy()) { completeThrough(symbol, mark); }
             return;
         }
@@ -341,7 +353,8 @@ export function createTradingRuntime(service: TradingService): XiaobaiOsAppRunti
             // Capture contemporaneous execution evidence before an async write or history request.
             const quotedAt = book?.eventAt ?? book?.at ?? 0;
             const fresh = book && now - book.at <= RULES.quoteLifetime && quotedAt <= at && at - quotedAt <= RULES.quoteLifetime;
-            const mark = { price, at, next, bid: fresh ? book.bids[0]?.[0] : undefined, ask: fresh ? book.asks[0]?.[0] : undefined };
+            const mark = { price, at, next, sample: captureSample(at),
+                bid: fresh ? book.bids[0]?.[0] : undefined, ask: fresh ? book.asks[0]?.[0] : undefined };
             background(async () => {
                 await settleMark(symbol, mark);
                 if (account().positions[symbol]?.trigger) { await exitTriggered(symbol); }

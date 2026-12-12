@@ -1120,7 +1120,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/settings-migration.js",
       "relativePath": "modules/agent-core/settings-migration.js",
       "extension": ".js",
-      "sizeBytes": 8910
+      "sizeBytes": 9631
     },
     {
       "source": "littlewhitebox",
@@ -1365,7 +1365,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/tests/settings-migration.test.js",
       "relativePath": "modules/agent-core/tests/settings-migration.test.js",
       "extension": ".js",
-      "sizeBytes": 17435
+      "sizeBytes": 19897
     },
     {
       "source": "littlewhitebox",
@@ -8631,7 +8631,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/story-summary-ui.js",
       "relativePath": "modules/story-summary/story-summary-ui.js",
       "extension": ".js",
-      "sizeBytes": 136658
+      "sizeBytes": 136876
     },
     {
       "source": "littlewhitebox",
@@ -9240,7 +9240,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/tests/summary-controls.test.js",
       "relativePath": "modules/story-summary/tests/summary-controls.test.js",
       "extension": ".js",
-      "sizeBytes": 9855
+      "sizeBytes": 10720
     },
     {
       "source": "littlewhitebox",
@@ -13503,7 +13503,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/index.ts",
       "relativePath": "modules/variables/state3/index.ts",
       "extension": ".ts",
-      "sizeBytes": 26220
+      "sizeBytes": 26275
     },
     {
       "source": "littlewhitebox",
@@ -13531,14 +13531,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/model/tool-schema.ts",
       "relativePath": "modules/variables/state3/model/tool-schema.ts",
       "extension": ".ts",
-      "sizeBytes": 969
+      "sizeBytes": 1567
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/model/tools.ts",
       "relativePath": "modules/variables/state3/model/tools.ts",
       "extension": ".ts",
-      "sizeBytes": 6841
+      "sizeBytes": 7133
     },
     {
       "source": "littlewhitebox",
@@ -13650,7 +13650,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/runtime/reply-tasks.ts",
       "relativePath": "modules/variables/state3/runtime/reply-tasks.ts",
       "extension": ".ts",
-      "sizeBytes": 14285
+      "sizeBytes": 15029
     },
     {
       "source": "littlewhitebox",
@@ -14273,7 +14273,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/tests/host.test.ts",
       "relativePath": "modules/variables/state3/tests/host.test.ts",
       "extension": ".ts",
-      "sizeBytes": 104392
+      "sizeBytes": 106530
     },
     {
       "source": "littlewhitebox",
@@ -14308,7 +14308,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/tests/model.test.ts",
       "relativePath": "modules/variables/state3/tests/model.test.ts",
       "extension": ".ts",
-      "sizeBytes": 20690
+      "sizeBytes": 23421
     },
     {
       "source": "littlewhitebox",
@@ -15414,14 +15414,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/apps/crypto-trading/application/cross-recovery.ts",
       "relativePath": "modules/xiaobai-os/apps/crypto-trading/application/cross-recovery.ts",
       "extension": ".ts",
-      "sizeBytes": 4624
+      "sizeBytes": 5272
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/apps/crypto-trading/application/recovery.ts",
       "relativePath": "modules/xiaobai-os/apps/crypto-trading/application/recovery.ts",
       "extension": ".ts",
-      "sizeBytes": 9103
+      "sizeBytes": 9366
     },
     {
       "source": "littlewhitebox",
@@ -15456,7 +15456,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/apps/crypto-trading/host/runtime.ts",
       "relativePath": "modules/xiaobai-os/apps/crypto-trading/host/runtime.ts",
       "extension": ".ts",
-      "sizeBytes": 36363
+      "sizeBytes": 37071
     },
     {
       "source": "littlewhitebox",
@@ -23303,7 +23303,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/tests/crypto-recovery-runtime.test.js",
       "relativePath": "modules/xiaobai-os/tests/crypto-recovery-runtime.test.js",
       "extension": ".js",
-      "sizeBytes": 31645
+      "sizeBytes": 35619
     },
     {
       "source": "littlewhitebox",

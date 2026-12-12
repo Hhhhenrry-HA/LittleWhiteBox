@@ -106,6 +106,7 @@ export function initState3() {
         enabled: () => state3Selected() && !inGroup(getContext()) && Boolean(getContext().chatMetadata[CHAT_KEY])
             && readSettings().auto && adapter.bundle().definition.updates.includes('after'),
         busy: () => updater.status().busy,
+        retryIndex: () => updater.status().retryIndex,
         idle: signal => waitForAfterAiReady(String(getContext().chatId), signal),
         run: (index, signal): Promise<Result> => retain(updater.update({ stage: 'after', index, signal, queued: true }), index),
         refresh,

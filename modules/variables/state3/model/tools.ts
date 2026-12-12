@@ -28,45 +28,49 @@ export function needsModel(compiled: Compiled, stage: UpdateStage) {
 // A conversion can consume a parameter before replacing it. Only the card's
 // output schema can constrain the replaced value, never the raw input.
 function actionInput(action: Action, location: string) {
-    const schema = embedSchema(action.parameters, location);
+    const schema = embedSchema(action.parameters, location, action.conversions.length > 0);
     if (!action.conversions.length) {return schema;}
     const reads = (expr: Expression, path: string[]): boolean =>
         Boolean(expr.param && overlaps(expr.param, path) || expr.args?.some(arg => reads(arg, path)));
     const input = typeof schema === 'object' ? schema as JsonObject : { type: 'object' } as JsonObject;
-    // Resolve only the converted branch. Other uses of a shared definition
-    // (including recursive ones) must keep their original requirements.
-    function expand(node: JsonObject) {
-        const seen = new Set<string>();
-        while (typeof node.$ref === 'string' && node.$ref.startsWith(location + '/') && !seen.has(node.$ref)) {
-            seen.add(node.$ref);
-            const target = getAt(input, pointerPath(decodeURIComponent(node.$ref.slice(location.length))));
-            if (!target || typeof target !== 'object' || Array.isArray(target)) {break;}
-            delete node.$ref;
-            Object.assign(node, { ...clone(target), ...node });
+    function project(node: JsonObject, path: string[], needed: boolean, seen = new Set<string>()) {
+        // A reference and its siblings constrain the same input. Keep both,
+        // and project each allOf branch at the same depth in the parameter path.
+        if (Array.isArray(node.allOf)) {
+            for (const branch of node.allOf) {
+                if (branch && typeof branch === 'object' && !Array.isArray(branch)) {project(branch, path, needed, seen);}
+            }
+        }
+        const ref = node.$ref;
+        if (typeof ref === 'string' && ref.startsWith(location + '/') && !seen.has(ref)) {
+            const target = getAt(input, pointerPath(decodeURIComponent(ref.slice(location.length))));
+            if (target && typeof target === 'object' && !Array.isArray(target)) {
+                const branch = clone(target);
+                project(branch, path, needed, new Set(seen).add(ref));
+                delete node.$ref;
+                node.allOf = [...(Array.isArray(node.allOf) ? node.allOf : []), branch];
+            }
+        }
+        const [key, ...rest] = path;
+        const properties = node.properties as JsonObject | undefined;
+        if (rest.length) {
+            const child = properties?.[key];
+            if (child && typeof child === 'object' && !Array.isArray(child)) {project(child, rest, needed);}
+            return;
+        }
+        if (!needed && Array.isArray(node.required)) {
+            node.required = node.required.filter(field => field !== key);
+            if (!node.required.length) {delete node.required;}
+        }
+        if (properties && Object.hasOwn(properties, key)) {
+            properties[key] = needed ? { description: 'Input before conversion. The resulting value must satisfy: ' + JSON.stringify(properties[key]) } : {};
         }
     }
     const supplied: string[][] = [];
     for (const [index, { path }] of action.conversions.entries()) {
         const needed = action.conversions.slice(0, index + 1).some(step => reads(step.value, path));
         if (!needed) {supplied.push(path);}
-        let node = input;
-        for (const [depth, key] of path.entries()) {
-            expand(node);
-            const properties = node.properties as JsonObject | undefined;
-            if (depth === path.length - 1) {
-                if (!needed && Array.isArray(node.required)) {
-                    node.required = node.required.filter(field => field !== key);
-                    if (!node.required.length) {delete node.required;}
-                }
-                if (properties && Object.hasOwn(properties, key)) {
-                    properties[key] = needed ? { description: 'Input before conversion. The resulting value must satisfy: ' + JSON.stringify(properties[key]) } : {};
-                }
-                break;
-            }
-            const child = properties?.[key];
-            if (!child || typeof child !== 'object' || Array.isArray(child)) {break;}
-            node = child;
-        }
+        project(input, path, needed);
     }
     input.description = [input.description, supplied.length && 'The card supplies these paths: ' + JSON.stringify(supplied),
         'Parameter conversions run in order before final validation: ' + JSON.stringify(action.conversions)].filter(Boolean).join(' ');

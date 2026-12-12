@@ -99,7 +99,47 @@ test('upgrades preserve the library names, independent values and inactive deleg
     assert.deepEqual(['main', 'delegate', 'logistics'].map(role => rolePreset(reopened, role).model), ['user', 'user', 'other']);
 });
 
-// Lost credentials / wrong endpoint: keep all v7 values once and bind each role by name only.
+test('v7 roles reuse named connections and take all settings from the selected preset', async () => {
+    const connection = { baseUrl: 'https://relay.invalid/v1', apiKey: 'fixture' };
+    const presets = {
+        Fast: { ...connection, model: 'fast', toolMode: 'native-simple' },
+        Chat: { ...connection, model: 'chat', temperature: 0.3 },
+    };
+    const storage = memoryStorage({ settings: {
+        configVersion: 7, presets, currentPresetName: 'Chat', delegatePresetName: 'Fast',
+        mainConfig: { ...presets.Fast },
+        delegateConfig: { ...connection, baseUrl: 'https://relay.invalid/v1/', model: 'other', toolMode: 'native' },
+        logisticsConfig: { ...connection, model: 'chat', maxTokens: 100, savedModels: ['different'] },
+    } });
+    const loaded = await loadSharedAgentSettings({ storage });
+    assert.deepEqual(Object.keys(loaded.presets), ['Fast', 'Chat']);
+    assert.deepEqual([loaded.currentPresetName, loaded.delegatePresetName, loaded.logisticsPresetName], ['Chat', 'Fast', 'Chat']);
+    assert.equal(rolePreset(loaded).temperature, 0.3);
+    assert.equal(rolePreset(loaded, 'delegate').toolMode, 'native-simple');
+    assert.equal(rolePreset(loaded, 'logistics').model, 'chat');
+    assert.deepEqual(storage.snapshot().settings.presets, presets);
+    const saved = await saveSharedAgentSettings({ compactionApi: 'logistics' }, { storage });
+    assert.equal(saved.ok, true);
+    assert.deepEqual(await loadSharedAgentSettings({ storage }), saved.config);
+    assert.deepEqual(saved.config.presets, loaded.presets);
+});
+
+test('v7 imports distinct connections once under collision-safe model names', () => {
+    const original = { baseUrl: 'https://a.invalid', apiKey: 'first', model: 'chat' };
+    const next = upgradeAgentSettings({
+        configVersion: 7, presets: { '旧版导入 · chat': original },
+        mainConfig: { ...original, apiKey: 'second' },
+        delegateConfig: { ...original, baseUrl: 'https://b.invalid' },
+        logisticsConfig: { ...original, apiKey: 'second', model: 'other' },
+    });
+    assert.deepEqual(Object.keys(next.presets), ['旧版导入 · chat', '旧版导入 · chat 2', '旧版导入 · chat 3']);
+    assert.equal(next.currentPresetName, '旧版导入 · chat 2');
+    assert.equal(next.delegatePresetName, '旧版导入 · chat 3');
+    assert.equal(next.logisticsPresetName, next.currentPresetName);
+    assert.equal(next.presets['旧版导入 · chat'].apiKey, 'first');
+});
+
+// Distinct independent forms without a complete connection still need a usable preset.
 test('v7 shared names, independent connections and an existing name collision survive save and reopen', async () => {
     const legacy = { configVersion: 7, currentPresetName: 'A', delegatePresetName: 'A', delegateConfigured: true,
         presets: { A: { model: 'shared' }, '后勤 API': { model: 'other' } },

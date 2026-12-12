@@ -77,10 +77,21 @@ export function replayCross(data: TradingData, rows: History[], samples: Sample[
             if (!pos.stops) { continue; }
             const bar = f.bars[pos.symbol], price = f.marks[pos.symbol]!;
             const reason = bar ? touched(pos, units(bar.low), units(bar.high)) : touched(pos, price);
-            if (reason) {
-                const exit = bar ? amount(pos.stops[reason]!) : price;
-                protect(state, pos, reason, f.at, f.live ? undefined : exit).forEach(append);
+            if (!reason) { continue; }
+            if (f.live) {
+                protect(state, pos, reason, f.at).forEach(append);
+                continue;
             }
+            const exit = bar ? amount(pos.stops[reason]!) : price;
+            // Earlier exits can exhaust the pool. Only the last contract can be priced at
+            // its own trigger without mixing intrabar prices across contracts.
+            if (exit !== price && crossPositions(state).length === 1) {
+                crossRisk(state, { [pos.symbol]: exit }, f.at, true, shield).forEach(append);
+                if (!state.positions[pos.symbol]) { break; }
+            }
+            protect(state, pos, reason, f.at, exit).forEach(append);
+            crossRisk(state, f.marks, f.at, true, shield).forEach(append);
+            if (!crossPositions(state).length) { break; }
         }
     }
     return events;

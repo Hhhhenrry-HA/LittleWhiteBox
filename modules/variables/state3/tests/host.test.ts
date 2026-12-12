@@ -657,6 +657,50 @@ function doorBundle(): Bundle {
     return bundle;
 }
 
+test('manual local retries keep the paid reply, its edit marker and ownership of a late generation end', async t => {
+    const previousWorker = globalThis.Worker;
+    t.after(() => { globalThis.Worker = previousWorker; });
+    for (const edited of [false, true]) {
+        const gate = workerGate();
+        globalThis.Worker = gate.Worker;
+        const h = runtimeHarness(doorBundle());
+        t.after(() => h.cleanup());
+        await h.drain();
+        accepted(await h.api.enable());
+        h.preferences.LittleWhiteBox.state3Updater.auto = true;
+        const emit = (name: string, ...args: unknown[]) => h.handlers.get(name)!(...args);
+        await emit('GENERATION_STARTED', 'normal', {}, false);
+        const message = { mes: 'I took the key.', extra: {} };
+        h.ctx.chat.push(message);
+        const answer = { completion: 'complete', toolCalls: [{ name: 'write',
+            arguments: JSON.stringify({ state: [{ op: 'set', path: ['key'], value: true }] }) }] };
+        h.answers.push(answer, answer);
+        globalThis.Worker = class { constructor() { throw new Error('Worker unavailable'); } } as unknown as typeof Worker;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            assert.equal((await h.api.update()).ok, false);
+            assert.equal(h.api.updateStatus().retryIndex, 1);
+        }
+        if (edited) {
+            message.mes = 'I left the key behind.';
+            await emit('MESSAGE_EDITED', 1);
+        }
+        globalThis.Worker = gate.Worker;
+        const result = accepted(await h.api.update());
+        assert.deepEqual(result.state, { key: true, door: false });
+        const commits = h.emitted.length;
+        await emit('GENERATION_ENDED', 1);
+        await h.drain();
+        assert.equal(h.requests(), 1);
+        assert.equal(h.emitted.length, commits);
+        const timeline = h.rendered()!.timelines.get(1)!;
+        assert.equal(timeline.requests, 1);
+        assert.equal(timeline.edited, edited);
+        message.mes = 'I took the key.';
+        await emit('MESSAGE_EDITED', 1);
+        assert.equal(h.rendered()!.timelines.get(1)!.edited, false);
+    }
+});
+
 // R6: an older recovery must never replace a later successful repair or announce stale state.
 // Cost: false failure feedback and stale state sent to other interfaces.
 test('R6: late recovery diagnostics cannot overwrite a successful repair', async t => {

@@ -14,6 +14,7 @@ import { contains, overlaps } from '../engine/data.js';
 import { canWriteDirect } from '../definition/stages.js';
 import * as agentCore from '../../../agent-core/browser-entry.js';
 import { createPublicAgentApi } from '../../../agent-core/public-api.js';
+import { prepareSimpleNativeTools } from '../../../agent-core/adapters/simple-native-tools.js';
 import type { Json, JsonObject } from '../types.js';
 
 test('K9: V5 supplies four ordered exchanges with payloads mounted in tool descriptions; correction appends the rejected response and diagnostics to the same task', async () => {
@@ -149,6 +150,53 @@ test('converted action inputs preserve unrelated references and model-supplied o
     assert.equal(accepts({first:{},second:{roll:3},amount:1}),true);
     assert.equal(accepts({first:{},second:{},amount:1}),false);
     assert.equal(accepts({first:{},second:{roll:3}}),false);
+});
+
+test('replacing a converted object preserves references to its original children', () => {
+    const bundle = equipmentExample(), action = bundle.definition.actions[0];
+    action.parameters = {
+        type: 'object', required: ['die', 'other'],
+        properties: {
+            die: { type: 'object', properties: { roll: { type: 'integer' } } },
+            other: { $ref: '#/properties/die/properties/roll' },
+        },
+    };
+    action.conversions = [{ path: ['die'], value: { literal: { roll: 1 } } }];
+    const compiled = compileDefinition(bundle);
+    const tools = getTools(compiled);
+    const simple = prepareSimpleNativeTools({ tools })!.contracts.get('write')!.validate;
+    const native = new Ajv({ strict: false }).compile(getInputSchema(compiled));
+    for (const other of [2, 'invalid']) {
+        const state = [{ action: action.id, params: { other } }];
+        assert.equal(simple({ state }), other === 2);
+        assert.equal(native(state), other === 2);
+    }
+});
+
+test('allOf accepts raw operands and validates converted values at settlement', async () => {
+    const bundle = equipmentExample(), action = bundle.definition.actions[0];
+    action.parameters = {
+        type: 'object', allOf: [
+            { type: 'object', properties: { amount: { type: 'integer', minimum: 2 }, roll: { type: 'integer' } }, required: ['amount', 'roll'] },
+            { $ref: '#/definitions/options' },
+        ],
+        definitions: { options: { type: 'object', properties: { amount: { type: 'integer' }, name: { type: 'string' } }, required: ['name'] } },
+    };
+    action.conversions = [
+        { path: ['amount'], value: { op: 'length', args: [{ param: ['amount'] }] } },
+        { path: ['roll'], value: { literal: 2 } },
+    ];
+    const compiled = compileDefinition(bundle), start = accepted(await initialize(compiled));
+    const validate = prepareSimpleNativeTools({ tools: getTools(compiled) })!.contracts.get('write')!.validate;
+    const batch = (params: object) => [{ action: action.id, params }];
+    const valid = batch({ amount: 'abc', name: 'test' });
+    assert.equal(validate({ state: valid }), true);
+    assert.equal(validate({ state: batch({ amount: 'abc' }) }), false);
+    assert.equal(validate({ state: batch({ name: 'test' }) }), false);
+    assert.deepEqual(accepted(await settle(compiled, start.state, valid)).actions[0].params, { amount: 3, name: 'test', roll: 2 });
+    const invalid = batch({ amount: 'a', name: 'test' });
+    assert.equal(validate({ state: invalid }), true);
+    assert.equal((await settle(compiled, start.state, invalid)).diagnostics[0].code, 'action-parameters');
 });
 
 // K2/K9: provider-compatible paths retain their shape; forbidden writes publish nothing

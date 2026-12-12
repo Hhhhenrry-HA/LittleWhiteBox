@@ -91,18 +91,14 @@ test('summary cleanup requires a separate confirmation for the chosen action in 
 });
 
 function panel() {
-    const nodes = new Map(), messages = [], parent = {};
-    const $ = id => {
-        if (!nodes.has(id)) nodes.set(id, {
-            disabled: false, checked: false, textContent: '', hidden: false,
-            classList: { toggle() {} }, setAttribute() {},
-        });
-        return nodes.get(id);
-    };
+    const { document } = parseHTML(readFileSync(new URL('../story-summary.html', import.meta.url), 'utf8'));
+    const $ = id => document.getElementById(id);
+    const messages = [], parent = {};
     const ui = uiEntry(['canUseCurrentChatControls', 'syncCurrentChatSummaryControls', 'syncVectorBoundaryControl', 'renderSummaryStatus',
+        'isBusyLike', 'syncMemoryActionButtons', 'updateVectorProgress', 'updateAnchorProgress',
         'bindSummaryActions', 'handleParentMessage'], {
-        $, SUMMARY_FEEDBACK_COPY, ARCHIVE_COPY, WORKSPACE_COPY, PARENT_ORIGIN: 'test', window: { parent }, document: { activeElement: null },
-        cleanActionState: { canRollback: false }, isBusyLike: () => false,
+        $, SUMMARY_FEEDBACK_COPY, ARCHIVE_COPY, WORKSPACE_COPY, PARENT_ORIGIN: 'test', window: { parent }, document,
+        cleanActionState: { canRollback: false }, vectorGenerating: false, anchorGenerating: false,
         currentChatSummaryState: {}, summaryStatusId: 0, localGenerating: false,
         config: { api: {}, gen: {}, trigger: {}, vector: { enabled: true }, ui: { hideSummarized: true } },
         postMsg: (type, data) => messages.push({ type, ...data }),
@@ -113,6 +109,24 @@ function panel() {
         hasChat: true, chatEnabled: true, effectiveEnabled: true, changing: false, ...overrides,
     } });
     return { ui, $, messages, send, state };
+}
+
+for (const type of ['VECTOR_GEN_PROGRESS', 'ANCHOR_GEN_PROGRESS']) {
+    test(`cleanup controls follow ${type} and retain the latest rollback availability`, () => {
+        const p = panel();
+        p.state();
+        p.send({ type: 'SUMMARY_BASE_DATA', canRollback: true });
+        p.send({ type, current: 0, total: 10 });
+        for (const id of ['workspace-clean', 'workspace-rollback', 'workspace-clear']) {
+            assert.equal(p.$(id).disabled, true);
+        }
+        p.send({ type: 'SUMMARY_BASE_DATA', canRollback: false });
+        p.send({ type, current: -1, total: 0 });
+        assert.equal(p.$('workspace-clean').disabled, false);
+        assert.equal(p.$('workspace-clear').disabled, false);
+        assert.equal(p.$('workspace-rollback').disabled, true);
+        assert.equal(p.$('rollback-description').textContent, WORKSPACE_COPY.noRollback);
+    });
 }
 
 test('unavailable snapshot followed by failure and finish leaves retry and hiding operable', () => {

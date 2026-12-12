@@ -1041,6 +1041,7 @@ const VECTOR_API_TIMEOUT_NORMALIZERS = {
     }
 
     function updateAnchorProgress(current, total, message) {
+        const wasGenerating = anchorGenerating;
         const progress = $('anchor-progress');
         const btnGen = $('btn-anchor-generate');
         const btnClear = $('btn-anchor-clear');
@@ -1065,7 +1066,7 @@ const VECTOR_API_TIMEOUT_NORMALIZERS = {
             progress.querySelector('.progress-inner').style.width = percent + '%';
             progress.querySelector('.progress-text').textContent = message || `${current}/${total}`;
         }
-        syncMemoryActionButtons();
+        if (wasGenerating !== anchorGenerating) syncMemoryActionButtons();
     }
 
     function syncMemoryActionButtons() {
@@ -1073,9 +1074,11 @@ const VECTOR_API_TIMEOUT_NORMALIZERS = {
         for (const id of ['btn-anchor-generate', 'btn-anchor-clear', 'btn-repair-vectors', 'btn-gen-vectors', 'btn-clear-vectors']) {
             $(id).disabled = busy;
         }
+        syncCurrentChatSummaryControls();
     }
 
     function updateVectorProgress({ current, total, phase, message }) {
+        const wasGenerating = vectorGenerating;
         const progress = $('vector-gen-progress');
         vectorGenerating = current >= 0;
         progress.classList.toggle('hidden', !vectorGenerating);
@@ -1091,7 +1094,7 @@ const VECTOR_API_TIMEOUT_NORMALIZERS = {
             progress.querySelector('.progress-inner').style.width = (total > 0 ? Math.round(current / total * 100) : 0) + '%';
             progress.querySelector('.progress-text').textContent = message || `${phase || ''}: ${current}/${total}`;
         }
-        syncMemoryActionButtons();
+        if (wasGenerating !== vectorGenerating) syncMemoryActionButtons();
     }
 
     function initAnchorUI() {

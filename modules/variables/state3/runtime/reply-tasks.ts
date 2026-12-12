@@ -42,12 +42,13 @@ interface Task extends Timeline {
 interface Generation {
     chat: ChatMessage[]; chatId: string; length: number; type: string; tail?: ChatMessage; text?: string; swipe?: number; versions: number;
     finishedAt?: ChatMessage['gen_finished'];
-    manual?: Task;
+    manual?: { task: Task; story: string };
 }
 interface Owner {
     context(): Context;
     enabled(): boolean;
     busy(): boolean;
+    retryIndex(): number | undefined;
     idle(signal: AbortSignal): Promise<boolean>;
     run(index: number, signal: AbortSignal): Promise<Result>;
     refresh(): void;
@@ -192,7 +193,7 @@ export function createReplyTasks(owner: Owner) {
             checking?.abort(); checking = undefined;
             if (!owner.enabled()) {return;}
             const existing = tasks.get(message);
-            if (existing && existing.current() && (!existing.finished || existing === turn.manual && existing.story === storyDigest(message))) {return;}
+            if (existing && existing.current() && (!existing.finished || existing === turn.manual?.task && turn.manual.story === storyDigest(message))) {return;}
             const task = start(message, 'after');
             record(task, 'received');
             if (active || owner.busy()) {record(task, 'queued');}
@@ -247,14 +248,23 @@ export function createReplyTasks(owner: Owner) {
             if (!message) {return;}
             let task = tasks.get(message);
             if (phase === 'preparing' && (!task || task.finished)) {
+                const previous = task?.stage === stage && task.current() && owner.retryIndex() === index ? task : undefined;
                 task = start(message, stage);
-                if (stage === 'after' && generation) {generation.manual = task;}
+                if (previous) {
+                    // A local retry uses the original model input, even after a prose edit.
+                    task.story = previous.story;
+                    task.requests = previous.requests;
+                    task.corrections = previous.corrections;
+                    // Claim the current text for late host events independently of the paid input.
+                    if (stage === 'after' && generation) {generation.manual = { task, story: storyDigest(message) };}
+                }
             }
             if (!task || task.finished || ['success', 'failed', 'cancelled', 'unsaved'].includes(phase)) {return;}
             if (stage === 'after' && phase === 'capturing') {
                 task.story = storyDigest(message);
                 task.checkedText = message.mes;
                 task.edited = false;
+                if (generation && task !== active) {generation.manual = { task, story: task.story };}
             }
             if (submission) {
                 task.submission = submission;

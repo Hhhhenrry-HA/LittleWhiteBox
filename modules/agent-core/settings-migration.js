@@ -1,5 +1,7 @@
 import { AGENT_SETTINGS_CONFIG_VERSION, DEFAULT_PERMISSION_MODE, normalizeAgentSettings, normalizeAgentPreset, normalizePermissionMode, normalizePresetName } from './config.js';
 import { DEFAULT_MODEL_LIST_AUTH } from './model-list-auth.js';
+import { vertexRuntimeFields } from './vertex-config.js';
+import { normalizeApiBaseUrl } from '../../shared/common/openai-url-utils.js';
 
 export const ASSISTANT_PERMISSION_KEY = 'permissionMode';
 
@@ -71,33 +73,44 @@ export function upgradeAgentSettings(value = {}) {
     });
 }
 
-// v7: keep every named preset. Only distinct, otherwise unrepresented forms
-// need a new entry. Never overwrite a named preset or activate a disabled role.
+// An incomplete connection (including Vertex service accounts) cannot identify
+// a preset by URL and key. In that case only reuse a complete configuration match.
+function migrationCandidate(name, source) {
+    const preset = normalizeAgentPreset(source);
+    const vertex = vertexRuntimeFields(preset.provider, preset);
+    const url = normalizeApiBaseUrl(vertex.baseUrl ?? source.baseUrl);
+    const key = vertex.apiKey ?? preset.apiKey;
+    const identity = url && key ? JSON.stringify([url, key]) : JSON.stringify(preset);
+    return { name, identity, model: preset.model.trim() };
+}
+
+// v7 forms were independent of the library. A matching saved connection now
+// owns all settings, including model and generation parameters.
 function upgradeRoleFormsV7(value) {
     const presets = { ...value.presets };
-    const names = new Map(Object.entries(presets).map(([name, preset]) => [JSON.stringify(normalizeAgentPreset(preset)), name]));
-    function migrate(name, form, label, enabled = true) {
+    const library = Object.entries(presets).map(([name, preset]) => migrationCandidate(name, preset));
+    function migrate(name, form, enabled = true) {
         const bound = name && Object.hasOwn(presets, name) ? name : '';
-        let match = '';
-        if (form && Object.keys(form).length) {
-            const key = JSON.stringify(normalizeAgentPreset(form));
-            // v7 ran the saved form, even when its named template was stale.
-            // Prefer the original name among identical copies.
-            match = bound && JSON.stringify(normalizeAgentPreset(presets[bound])) === key ? bound : names.get(key);
-            if (!match) {
-                match = label;
-                for (let i = 2; Object.hasOwn(presets, match); i++) match = `${label} ${i}`;
-                presets[match] = form;
-                names.set(key, match);
-            }
-        }
-        return enabled ? match || bound : '';
+        if (!form || !Object.keys(form).length) return enabled ? bound : '';
+        const candidate = migrationCandidate('', form);
+        const matches = library.filter(entry => entry.identity === candidate.identity);
+        const existing = matches.find(entry => entry.name === bound)
+            ?? matches.find(entry => entry.model === candidate.model)
+            ?? matches[0];
+        if (existing) return enabled ? existing.name : '';
+
+        const label = `旧版导入 · ${candidate.model || '未设置模型'}`;
+        let imported = label;
+        for (let i = 2; Object.hasOwn(presets, imported); i++) imported = `${label} ${i}`;
+        presets[imported] = form;
+        library.push({ ...candidate, name: imported });
+        return enabled ? imported : '';
     }
     return normalizeAgentSettings({
         ...value, presets,
-        currentPresetName: migrate(value.currentPresetName, value.mainConfig, '主 API'),
-        delegatePresetName: migrate(value.delegatePresetName, value.delegateConfig, '分身 API', value.delegateConfigured !== false),
-        logisticsPresetName: migrate(value.logisticsPresetName, value.logisticsConfig, '后勤 API'),
+        currentPresetName: migrate(value.currentPresetName, value.mainConfig),
+        delegatePresetName: migrate(value.delegatePresetName, value.delegateConfig, value.delegateConfigured !== false),
+        logisticsPresetName: migrate(value.logisticsPresetName, value.logisticsConfig),
     });
 }
 
