@@ -41,7 +41,7 @@ createPlanLedger({ plansTable });
 
 每套预设包含渠道、模型、URL、Key、采样、思考、工具模式及 Vertex 专属选项。切换渠道只修改 `provider`，其余字段保持原值。表单草稿留在当前页面，保存回执确认后生效。协议适配器只发送当前请求需要的参数，不回写预设。
 
-持久化格式 v3 不含 `modelConfigs`。读取旧设置时，`settings-migration.js` 在仓库入口按冻结的 v1 规则提取每个预设原来选中渠道的完整配置，Vertex 专属选项保留在同一预设的 `vertex` 字段；v1/v2 的模型列表鉴权统一转为当前默认，其余字段、预设名称和选择不变。旧数据不会进入日常表单和运行时读写，下一次保存只写当前格式。删除预设沿用原删除入口；移除 Vertex 时仅清理 `vertex` 字段与注册，不删除共享的 URL、Key、模型。
+当前持久化格式为 v8。读取旧设置时，`settings-migration.js` 在仓库入口按冻结的 v1 规则从 `modelConfigs` 提取预设选中渠道的完整配置，Vertex 专属选项保留在同一预设的 `vertex` 字段。v1/v2 的模型列表鉴权统一转为当前默认。下一次保存只写当前格式。移除 Vertex 时仅清理 `vertex` 字段与注册，保留共享的 URL、Key、模型。
 
 ## 模型协议与 SDK 升级
 

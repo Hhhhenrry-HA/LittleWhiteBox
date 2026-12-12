@@ -182,7 +182,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/design/tts-providers.md",
       "relativePath": "docs/design/tts-providers.md",
       "extension": ".md",
-      "sizeBytes": 5972
+      "sizeBytes": 5139
     },
     {
       "source": "littlewhitebox",
@@ -203,7 +203,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/agent-api.md",
       "relativePath": "docs/user/agent-api.md",
       "extension": ".md",
-      "sizeBytes": 8583
+      "sizeBytes": 8620
     },
     {
       "source": "littlewhitebox",
@@ -287,7 +287,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/story-summary.md",
       "relativePath": "docs/user/story-summary.md",
       "extension": ".md",
-      "sizeBytes": 13537
+      "sizeBytes": 14002
     },
     {
       "source": "littlewhitebox",
@@ -686,7 +686,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/README.md",
       "relativePath": "modules/agent-core/README.md",
       "extension": ".md",
-      "sizeBytes": 25164
+      "sizeBytes": 25020
     },
     {
       "source": "littlewhitebox",
@@ -7889,7 +7889,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/docs/memory-maintenance-target-design.md",
       "relativePath": "modules/story-summary/docs/memory-maintenance-target-design.md",
       "extension": ".md",
-      "sizeBytes": 38687
+      "sizeBytes": 38955
     },
     {
       "source": "littlewhitebox",
@@ -7897,13 +7897,6 @@
       "relativePath": "modules/story-summary/docs/recall-reuse.md",
       "extension": ".md",
       "sizeBytes": 14542
-    },
-    {
-      "source": "littlewhitebox",
-      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/docs/summary-product-questions.md",
-      "relativePath": "modules/story-summary/docs/summary-product-questions.md",
-      "extension": ".md",
-      "sizeBytes": 609
     },
     {
       "source": "littlewhitebox",
