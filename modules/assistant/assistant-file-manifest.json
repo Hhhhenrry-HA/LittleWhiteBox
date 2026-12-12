@@ -287,7 +287,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/story-summary.md",
       "relativePath": "docs/user/story-summary.md",
       "extension": ".md",
-      "sizeBytes": 13585
+      "sizeBytes": 13537
     },
     {
       "source": "littlewhitebox",
@@ -8631,21 +8631,21 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/story-summary-ui.js",
       "relativePath": "modules/story-summary/story-summary-ui.js",
       "extension": ".js",
-      "sizeBytes": 135991
+      "sizeBytes": 136658
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/story-summary.css",
       "relativePath": "modules/story-summary/story-summary.css",
       "extension": ".css",
-      "sizeBytes": 76994
+      "sizeBytes": 75801
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/story-summary.html",
       "relativePath": "modules/story-summary/story-summary.html",
       "extension": ".html",
-      "sizeBytes": 71728
+      "sizeBytes": 71978
     },
     {
       "source": "littlewhitebox",
@@ -9240,7 +9240,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/tests/summary-controls.test.js",
       "relativePath": "modules/story-summary/tests/summary-controls.test.js",
       "extension": ".js",
-      "sizeBytes": 7822
+      "sizeBytes": 9855
     },
     {
       "source": "littlewhitebox",
@@ -10017,14 +10017,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/workspace-copy.js",
       "relativePath": "modules/story-summary/workspace-copy.js",
       "extension": ".js",
-      "sizeBytes": 536
+      "sizeBytes": 1134
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/workspace.css",
       "relativePath": "modules/story-summary/workspace.css",
       "extension": ".css",
-      "sizeBytes": 10005
+      "sizeBytes": 11351
     },
     {
       "source": "littlewhitebox",

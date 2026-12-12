@@ -1,5 +1,5 @@
 {
-  "buildId": "576b240ed49a1bf20014",
+  "buildId": "16e17bd07b57c178542b",
   "entries": {
     "apps/assistant": {
       "file": "apps/assistant-DXlo4eWs.js",
@@ -36,7 +36,7 @@
       ]
     },
     "apps/story-summary": {
-      "file": "apps/story-summary-DIs01jew.js",
+      "file": "apps/story-summary-C3lOzgRe.js",
       "css": [
         "assets/settings-ui-BTCFlfxm.css"
       ]
@@ -245,7 +245,7 @@
         "assets/settings-ui-BTCFlfxm.css"
       ]
     },
-    "apps/story-summary-DIs01jew.js": {
+    "apps/story-summary-C3lOzgRe.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/relation-graph-BrxgKE8-.js",
