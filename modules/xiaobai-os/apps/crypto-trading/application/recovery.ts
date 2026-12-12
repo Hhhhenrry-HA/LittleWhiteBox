@@ -1,3 +1,4 @@
+import { protect, touched } from '../../../domains/crypto-trading/protection.js';
 import { amount, max, units } from '../../../domains/crypto-trading/money.js';
 import { applyFunding, atRisk, available, liquidationPrice, project, settleFunding } from '../../../domains/crypto-trading/ledger.js';
 import type { Event, Position, TradingData, Symbol } from '../../../domains/crypto-trading/types.js';
@@ -124,6 +125,16 @@ export function applyRecoveryHistory(data: TradingData, symbol: Symbol, target: 
             checked = item.at;
         }
         if (liquidation) { events.push(liquidation); break; }
+        if (position.stops) {
+            const c = item.candle;
+            const price = c ? units(c.open) : item.mark ? amount(item.mark.price) : units(item.funding!.markPrice);
+            const reason = c ? touched(position, units(c.low), units(c.high)) : touched(position, price);
+            if (reason) {
+                const exit = touched(position, price) === reason ? price : amount(position.stops[reason]!);
+                events.push(...protect(state, position, reason, item.at, item.mark ? undefined : exit));
+                break;
+            }
+        }
     }
     events.push({ kind: 'check', symbol, id: `check:${symbol}:${until}`, at: until, price: target.price, nextFunding: target.next, ...(gap ? { gap } : {}) });
     return events;

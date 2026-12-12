@@ -1,5 +1,5 @@
 {
-  "buildId": "16e17bd07b57c178542b",
+  "buildId": "f294576408f9504bcb53",
   "entries": {
     "apps/assistant": {
       "file": "apps/assistant-DXlo4eWs.js",
@@ -56,7 +56,7 @@
       "css": []
     },
     "apps/xiaobai-os": {
-      "file": "apps/xiaobai-os-WA9HTtai.js",
+      "file": "apps/xiaobai-os-B3sKrWl0.js",
       "css": [
         "assets/xiaobai-os-D4R4PS39.css"
       ]
@@ -319,7 +319,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "apps/xiaobai-os-WA9HTtai.js": {
+    "apps/xiaobai-os-B3sKrWl0.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/async-errors-C4kfchr9.js",
@@ -337,7 +337,7 @@
         "shared/WalletApp-DfPLh1Xq.js",
         "shared/ShopApp-Dsqmyl8v.js",
         "shared/BankApp-DUewS3PE.js",
-        "shared/TradingApp-D0HzbUnL.js",
+        "shared/TradingApp-CftjBkfN.js",
         "shared/GameApp-Bz4PV94W.js",
         "shared/MapApp-BAulR_uC.js",
         "shared/MessagesApp-BCZBA2S1.js",
@@ -396,7 +396,7 @@
         "shared/money-bDEl9beE.js",
         "shared/identity-DoMvVzR2.js",
         "shared/sha256-DNGVGh9J.js",
-        "shared/protocol-6uzl_uvI.js",
+        "shared/protocol-DKBP4K0d.js",
         "shared/after-ai-gate-2lWO2ftz.js",
         "shared/sheet-copy-Cg4mGTK5.js",
         "shared/execution-C4xralJM.js",
@@ -844,17 +844,17 @@
         "assets/TasksApp-BqlgLkmU.css"
       ]
     },
-    "shared/TradingApp-D0HzbUnL.js": {
+    "shared/TradingApp-CftjBkfN.js": {
       "imports": [
         "shared/identity-DoMvVzR2.js",
-        "shared/protocol-6uzl_uvI.js",
+        "shared/protocol-DKBP4K0d.js",
         "shared/runtime-dom.esm-bundler-CW-xx6Zd.js",
         "shared/installCanvasRenderer-BjTRikb4.js",
         "shared/app-navigation-Cs0J27VZ.js"
       ],
       "dynamicImports": [],
       "css": [
-        "assets/TradingApp-Dst-SFkQ.css"
+        "assets/TradingApp-BOzDJhfT.css"
       ]
     },
     "shared/WalletApp-DfPLh1Xq.js": {
@@ -2510,18 +2510,18 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/protocol-6uzl_uvI.js": {
-      "imports": [
-        "shared/rolldown-runtime-W-g5d7YK.js",
-        "shared/sha256-DNGVGh9J.js"
-      ],
-      "dynamicImports": [],
-      "css": []
-    },
     "shared/protocol-BN0fjPW4.js": {
       "imports": [
         "shared/loose-tool-arguments-C3kjQMjV.js",
         "shared/tool-arguments-xn1a224m.js"
+      ],
+      "dynamicImports": [],
+      "css": []
+    },
+    "shared/protocol-DKBP4K0d.js": {
+      "imports": [
+        "shared/rolldown-runtime-W-g5d7YK.js",
+        "shared/sha256-DNGVGh9J.js"
       ],
       "dynamicImports": [],
       "css": []
