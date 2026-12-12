@@ -31,7 +31,8 @@ import type { Bundle, History } from '../types.js';
 import { activeTools, TOOL_CALL_LIMIT } from '../extensions/definition.js';
 import { createRuleRefresh } from '../definition/refresh.js';
 import type { FloorResult } from '../ui/result-dialog.js';
-import { resultStage } from '../ui/result.js';
+import { resultLabel, resultStage } from '../ui/result.js';
+import { COPY, playerErrorText } from '../ui/copy.js';
 import { captureReplyVersion, leaveReplyVersion, trackSwipeDeletion } from '../../shared/reply-version.js';
 
 const source = (file: string) => ts.transpileModule(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), {
@@ -396,6 +397,74 @@ test('recomputing replaces live explanations with the committed change path, wit
     assert.equal(capped.unchanged?.paths[0].at(-1)?.source.id, 'health-cap');
     assert.equal((await update([-5])).unchanged, undefined);
     assert.equal(h.requests(), 5);
+});
+
+test('long chats release old diagnostics while keeping edit tracking, pending saves and recent retries', () => {
+    const { ctx } = harness();
+    const replies = createReplyTasks({
+        context: () => ctx, enabled: () => true, busy: () => false, retryIndex: () => undefined,
+        idle: async () => true, run: async () => assert.fail(), refresh() {}, observe() {},
+    });
+    for (let index = 0; index < 100; index++) {
+        if (index) {ctx.chat.push({ mes: String(index) });}
+        replies.track(index, 'after', 'preparing');
+        replies.track(index, 'after', 'capturing');
+        replies.track(index, 'after', 'correcting', { attempt: 1, limit: 3 }, { code: 'model-submission', response: 'large rejected input' });
+        replies.sent(index, 2, 1);
+        if (index === 3) {
+            replies.complete(index, { ok: false, diagnostics: [{ code: 'extension-execution', extension: 'prepare' }] });
+            continue;
+        }
+        if (index === 2) {
+            replies.track(index, 'after', 'submitted', undefined, undefined, { state: [], noChangeReason: 'No injury.' });
+        }
+        replies.complete(index, index === 1
+            ? { ok: false, diagnostics: [{ code: 'model-request', cause: { code: 'busy', status: 429, message: 'long details' } }] }
+            : { ok: true, committed: true, saved: index !== 0, state: {}, changes: [], actions: [], diagnostics: [], provenance: [] });
+    }
+    const views = replies.views();
+    assert.equal(views.size, 100);
+    assert.equal(views.get(0)?.unsaved?.saved, false);
+    assert.deepEqual(views.get(1)?.failure?.diagnostics[0].cause, { code: 'busy', status: 429 });
+    assert.equal(resultLabel(undefined, views.get(2)), COPY.noActions);
+    assert.equal(playerErrorText(views.get(3)!.failure!.diagnostics[0]), COPY.prepareFailed);
+    assert.equal(views.get(2)?.requests, 2);
+    assert.equal(views.get(2)?.steps.some(step => step.issue), false);
+    assert.equal(views.get(67)?.steps.some(step => step.issue), false);
+    assert.equal(views.get(68)?.steps.some(step => step.issue), true);
+    assert.equal(views.get(99)?.steps.some(step => step.issue), true);
+    ctx.chat[2].mes = 'edited';
+    assert.equal(replies.views().get(2)?.edited, true);
+    replies.confirmed();
+    assert.equal(replies.views().get(0)?.steps.at(-1)?.phase, 'success');
+    replies.clear();
+    assert.equal(replies.views().size, 0);
+});
+
+test('deleting newer replies restores the archived floor and allows a fresh settlement on it', async t => {
+    const h = runtimeHarness();
+    t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+    const update = async (delta: number) => {
+        const state = [{ op: 'inc', path: ['hero', 'health'], delta }];
+        h.answers.push({ completion: 'complete', toolCalls: [{ name: 'write', arguments: JSON.stringify({ state }) }] });
+        return accepted(await h.api.update());
+    };
+    for (let index = 1; index <= 33; index++) {
+        h.ctx.chat.push({ mes: 'Reply ' + index });
+        await update(-1);
+    }
+    assert.equal(h.rendered()!.timelines.get(1)?.steps.length, 2);
+    h.ctx.chat.splice(2);
+    await h.handlers.get('MESSAGE_DELETED')!(2);
+    await h.drain();
+    const restored = accepted(await h.api.inspect());
+    assert.equal((restored.state as { hero: { health: number } }).hero.health, 79);
+    assert.equal(h.rendered()!.timelines.get(1)?.revision, restored.receipt!.revision);
+    assert.equal(h.requests(), 33);
+    const replaced = await update(-5);
+    assert.equal((replaced.state as { hero: { health: number } }).hero.health, 75);
+    assert.equal(h.rendered()!.timelines.get(1)?.revision, replaced.receipt!.revision);
+    assert.equal(h.requests(), 34);
 });
 
 // Q6: Later failures cannot hide a pending save. Saving any newer revision
@@ -1037,6 +1106,23 @@ test('K5: USER rollback invalidates every later swipe receipt so selecting an ol
     change = adapter.selectionChange('swipe', 1);
     await service.restoreSelection(change.previous, change.next);
     assert.deepEqual(accepted(await service.inspect()).state, initial);
+});
+
+test('rendering uses live receipts while writes and native deletion retain independent rollback data', async () => {
+    const h = harness(), adapter = h.exports.createHostAdapter(), service = createSettlementService(adapter);
+    accepted(await service.enable());
+    h.ctx.chat.push({ mes: 'injury', extra: {} });
+    assert.equal(adapter.rememberOrder(), true);
+    accepted(await service.apply([{ op: 'inc', path: ['hero', 'health'], delta: -10 }]));
+    const view = adapter.view()!;
+    assert.equal(view.records[1], h.ctx.chat[1].extra?.[CHAT_KEY]);
+    const snapshot = adapter.capture();
+    assert.notEqual(snapshot.records[1].entries[0], view.records[1].entries[0]);
+    h.ctx.chat.pop();
+    const change = adapter.selectionChange('delete');
+    assert.equal(change.previous[0].id, snapshot.records[1].entries[0].id);
+    await service.restoreSelection(change.previous);
+    assert.equal((adapter.view()!.state.hero as {health: number}).health, 80);
 });
 
 // R3: a copied reply owns no settlement, including non-selected swipes; moving it and reopening cannot change that.

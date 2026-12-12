@@ -29,6 +29,28 @@ function createPage(api: State3Api, document: Document, tasks: Promise<unknown>[
     return create(api, rollbackTargets);
 }
 
+test('progress refreshes reuse visible historical controls and read the latest projection on click', async t => {
+    const { document } = parseHTML('<html><head></head><body><div class="mes" mesid="5"><div class="mes_text"></div></div></body></html>');
+    const previous = globalThis.document; globalThis.document = document; t.after(() => {globalThis.document = previous;});
+    const tasks: Promise<unknown>[] = [];
+    const page = createPage({ updateStatus: () => ({ busy: false, phase: 'ready' }), cancel() {} } as unknown as State3Api, document, tasks, () => true);
+    t.after(() => page.dispose());
+    const task = { finished: true, stage: 'after' as const, steps: [{ phase: 'success', at: 1 }] };
+    const timelines = new Map([[5, task]]);
+    const opened: number[] = [];
+    const render = (version: number) => page.mountControl(10, [], { updates: ['after'], beforeIndex: -1, timelines,
+        historical() { opened.push(version); return undefined; } });
+    render(1);
+    const node = document.querySelector<HTMLButtonElement>('.lwb-state3-controls button')!;
+    render(2);
+    assert.equal(document.querySelector('.lwb-state3-controls button'), node);
+    document.querySelector<HTMLDialogElement>('.lwb-state3-result-dialog')!.showModal = () => {};
+    node.click(); await Promise.all(tasks);
+    assert.deepEqual(opened, [2]);
+    timelines.clear(); render(3);
+    assert.equal(node.isConnected, false);
+});
+
 // U3: no saved result must not strand the latest player turn after reload/cancel;
 // recovery targets only that turn and does not purchase an update by merely opening UI (cost / dead end).
 test('U3: unsettled latest USER has direct settle/skip controls, UI cleanup does not cancel model work', async t => {

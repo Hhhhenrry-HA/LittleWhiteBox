@@ -192,15 +192,15 @@ export function initState3() {
         if (lifecycle.signal.aborted) {return;}
         if (!state3Selected() || inGroup(getContext())) { document.querySelectorAll('.lwb-state3-controls').forEach(node => node.remove()); return; }
         try {
-            const snapshot = adapter.capture();
-            if (!snapshot.history) { document.querySelectorAll('.lwb-state3-controls').forEach(node => node.remove()); return; }
+            const snapshot = adapter.view();
+            if (!snapshot) { document.querySelectorAll('.lwb-state3-controls').forEach(node => node.remove()); return; }
             const ctx = getContext(), definition = adapter.bundle().definition, updates = definition.updates;
             const userIndex = latestUserIndex(ctx.chat);
-            const beforeIndex = snapshot.history && updates.includes('before') && ctx.chat[userIndex]?.mes?.trim() ? userIndex : -1;
-            const results = snapshot.records.flatMap((record, index) => {
-                if (index !== beforeIndex && index !== snapshot.index) {return [];}
+            const beforeIndex = updates.includes('before') && ctx.chat[userIndex]?.mes?.trim() ? userIndex : -1;
+            const floors = beforeIndex >= 0 && beforeIndex !== snapshot.index ? [beforeIndex, snapshot.index] : [snapshot.index];
+            const results = floors.flatMap(index => {
                 const projected = recordResult(snapshot.state, snapshot.records, index), receipt = projected?.receipt;
-                return receipt && snapshot.history ? [{ index, result: (receipt.id === beforeResult?.receipt?.id && receipt.revision === beforeResult.receipt.revision ? beforeResult : projected) as Result,
+                return receipt ? [{ index, result: (receipt.id === beforeResult?.receipt?.id && receipt.revision === beforeResult.receipt.revision ? beforeResult : projected) as Result,
                     stage: ctx.chat[index]?.is_user ? 'before' as const : 'after' as const,
                     edited: Boolean(receipt.beforeUpdate && receipt.beforeUpdate.inputDigest !== digest(ctx.chat[index]?.mes)) }] : [];
             });
@@ -216,13 +216,14 @@ export function initState3() {
                     stage: ctx.chat[resultIndex]?.is_user ? 'before' : 'after', edited: false });}
             }
             const timelines = replies.views();
+            const latest = new Map(results.map(item => [item.index, item]));
             for (const [index, task] of timelines) {
                 const receipt = snapshot.records[index].entries.at(-1);
                 if (task.revision !== undefined && task.revision !== receipt?.revision) {timelines.delete(index); continue;}
-                const item = results.find(item => item.index === index);
+                const item = latest.get(index);
                 if (item && task.edited) {item.edited = true;}
                 const feedback = task.unsaved ?? task.failure;
-                if (feedback && !results.some(item => item.index === index)) {
+                if (feedback && !item) {
                     results.push({ index, result: feedback, stage: task.stage, edited: false });
                 }
             }
@@ -248,9 +249,7 @@ export function initState3() {
     function openingReady() {
         const ctx = getContext();
         if (inGroup(ctx) || !ctx.characters?.[ctx.characterId]?.data?.extensions?.[CARD_EXTENSION]) {return true;}
-        const snapshot = adapter.capture(0);
-        if (!snapshot.history) {return !adapter.bundle().definition.openings;}
-        return snapshot.history.openingMode === 'common' || Boolean(snapshot.records[0]?.entries.some(isOpeningReceipt));
+        return adapter.openingReady();
     }
     function initializeGreeting() {
         if (openingWork?.epoch === lifecycle) {return openingWork.promise;}

@@ -40,6 +40,21 @@ export function createState3Page(api: State3Api, rollbackTargets: (index: number
         node.addEventListener('click', () => { observeBackgroundTask(act(action, node), { source: import.meta.url, operation: 'pageAction' }); });
         return node;
     };
+    // A historical button only needs its floor. Avoid capturing old results,
+    // snapshots and cancellation callbacks in long-lived DOM listeners.
+    function historyControl(floor: number) {
+        const group = element('div', undefined, 'lwb-state3-controls lwb-variable-controls');
+        group.dataset.floor = String(floor);
+        group.dataset.history = 'true';
+        const open = button(COPY.floorButtons.result, () => {
+            if (group.isConnected) {resultDialog.open(floor);}
+        });
+        open.title = COPY.result;
+        const status = element('span');
+        status.setAttribute('role', 'status');
+        group.append(open, status);
+        return group;
+    }
     function cancel() { generation++; controller?.abort(); }
     async function act(action: Action, node: HTMLButtonElement) {
         controller?.abort(); const turn = ++generation;
@@ -228,22 +243,39 @@ export function createState3Page(api: State3Api, rollbackTargets: (index: number
             updates: UpdateStage[]; beforeIndex: number; definition?: Definition; timelines?: Map<number, Timeline>;
             historical?(index: number): Result | undefined; cancelTask?(index: number): void;
         }) {
-            document.querySelectorAll('.lwb-state3-controls').forEach(node => node.remove());
+            const stale = new Set(document.querySelectorAll('.lwb-state3-controls'));
             latestAiIndex = index; latestUserIndex = beforeIndex;
             const status = api.updateStatus(), busyIndex = status.index ?? index;
             const pending = [...timelines.values()].some(task => !task.finished);
             resultDialog.sync(results, index, status, beforeIndex, definition, timelines, historical);
             const floors = new Set([...timelines.keys(), ...results.filter(item => item.index >= 0 && item.index === (item.stage === 'before' ? beforeIndex : index)).map(item => item.index),
                 ...(updates.includes('after') && index >= 0 ? [index] : []), ...(beforeIndex >= 0 ? [beforeIndex] : [])]);
-            for (const floor of floors) {
-                const floorTarget = document.querySelector(`.mes[mesid="${floor}"] .mes_text`);
+            const byFloor = new Map(results.map(item => [item.index, item]));
+            for (const message of document.querySelectorAll('.mes[mesid]')) {
+                const floor = Number(message.getAttribute('mesid'));
+                if (!floors.has(floor)) {continue;}
+                const floorTarget = message.querySelector('.mes_text');
                 if (floorTarget) {
-                    const item = results.find(item => item.index === floor), last = item?.result;
+                    const item = byFloor.get(floor), last = item?.result;
                     const task = timelines.get(floor), step = task?.steps.at(-1);
                     const isBefore = task ? task.stage === 'before' : floor === beforeIndex;
                     const latest = floor === (isBefore ? beforeIndex : index);
                     const busy = task ? !task.finished : status.busy && floor === busyIndex;
                     const unsettled = !last || last.ok && !last.receipt;
+                    const stage = resultStage(busy ? undefined : last, isBefore ? 'before' : 'after')!;
+                    const label = step && (busy || !latest && step.phase !== 'success' || step.phase === 'cancelled') ? COPY.phaseLabel(step)
+                        : busy ? COPY.phaseLabel(status) : item?.edited || task?.edited ? COPY.messageEdited
+                        : unsettled && !task?.finished ? COPY.unsettled : resultLabel(last, task);
+                    if (!latest && task?.finished && !task.unsaved) {
+                        const sibling = floorTarget.nextElementSibling as HTMLElement | null;
+                        const history = sibling && stale.has(sibling) && sibling.dataset.history && sibling.dataset.floor === String(floor)
+                            ? sibling : historyControl(floor);
+                        if (history.dataset.stage !== stage) {history.dataset.stage = stage;}
+                        const statusLabel = history.lastElementChild!;
+                        if (statusLabel.textContent !== label) {statusLabel.textContent = label;}
+                        if (!stale.delete(history)) {floorTarget.after(history);}
+                        continue;
+                    }
                     const group = element('div', undefined, 'lwb-state3-controls lwb-variable-controls');
                     group.dataset.floor = String(floor);
                     const current = () => group.isConnected && (!latest || floor === (isBefore ? latestUserIndex : latestAiIndex));
@@ -271,14 +303,13 @@ export function createState3Page(api: State3Api, rollbackTargets: (index: number
                     } else if (resultStage(last) !== 'opening' || updates.includes('after')) {group.append(calculate(resultStage(last) === 'opening' ? 'settle' : 'recompute'));}
                     if (last || task) {group.append(control('result', () => resultDialog.open(floor)));}
                     if (latest) {group.append(control('settings', () => this.open()));}
-                    group.dataset.stage = resultStage(busy ? undefined : last, isBefore ? 'before' : 'after')!;
-                    const statusLabel = element('span', step && (busy || !latest && step.phase !== 'success' || step.phase === 'cancelled') ? COPY.phaseLabel(step)
-                        : busy ? COPY.phaseLabel(status) : item?.edited || task?.edited ? COPY.messageEdited
-                        : unsettled && !task?.finished ? COPY.unsettled : resultLabel(last, task));
+                    group.dataset.stage = stage;
+                    const statusLabel = element('span', label);
                     statusLabel.setAttribute('role', 'status'); group.append(statusLabel);
                     floorTarget.after(group);
                 }
             }
+            stale.forEach(node => node.remove());
         },
         dispose() { destroyApiEditor(); cancel(); api.cancel(); resultDialog.dispose(); if (dialog.open) {dialog.close();} dialog.remove(); style.remove(); document.querySelectorAll('.lwb-state3-controls').forEach(node => node.remove()); },
     };

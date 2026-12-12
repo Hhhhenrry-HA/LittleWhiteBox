@@ -31,12 +31,14 @@ export interface Timeline {
     edited?: boolean;
     unchanged?: Unchanged;
 }
-interface Task extends Timeline {
+interface ReplyView extends Timeline {
     story?: string;
     checkedText?: string;
+    current: () => boolean;
+}
+interface Task extends ReplyView {
     submission?: Submission;
     message: ChatMessage;
-    current: () => boolean;
     controller: AbortController;
 }
 interface Generation {
@@ -87,16 +89,46 @@ function unchanged(result: Success, submission?: Submission): Unchanged | undefi
     return { kind, paths, same: [...same.values()] };
 }
 
+// Older floors get their changes from the chat receipt. Keep only the status
+// and edit tracking once the live diagnostics fall outside the recent window.
+const RECENT_TASKS = 32;
+
 /** The running update owns its request. Only the next reply needs a waiting slot. */
 export function createReplyTasks(owner: Owner) {
     const tasks = new Map<ChatMessage, Task>();
+    let history = new WeakMap<ChatMessage, ReplyView>();
     let generation: Generation | undefined, active: Task | undefined, next: Task | undefined;
     let checking: AbortController | undefined;
     const waiting = new Set<() => void>();
     function start(message: ChatMessage, stage: UpdateStage) {
         const task: Task = { message, stage, current: captureReplyVersion(message), controller: new AbortController(), steps: [], finished: false };
+        history.delete(message);
+        tasks.delete(message);
         tasks.set(message, task);
         return task;
+    }
+    function trim() {
+        if (tasks.size <= RECENT_TASKS) {return;}
+        const completed = [...tasks.values()].filter(task => task.finished && !task.unsaved);
+        for (const task of completed.slice(0, -RECENT_TASKS)) {
+            const message = task.message;
+            const { stage, story, current, revision, requests, corrections, local, steps, failure } = task;
+            const last = steps.at(-1)!;
+            const diagnostics = failure?.diagnostics.map(({ code, reason, cause, extension }) => {
+                if (code === 'extension-execution') {return { code, extension };}
+                if (code !== 'model-request') {return { code, reason };}
+                const provider = cause as Diagnostic;
+                return { code, cause: { code: provider.code, status: provider.status } };
+            });
+            history.set(message, {
+                stage, story, current, revision, requests, corrections, local, finished: true,
+                // A zero delta alone cannot distinguish an empty submission from a rule correction.
+                unchanged: task.unchanged && { kind: task.unchanged.kind, paths: [], same: [] },
+                steps: [{ phase: steps[0].phase, at: steps[0].at }, { phase: last.phase, at: last.at }],
+                failure: diagnostics && { ok: false, diagnostics },
+            });
+            tasks.delete(message);
+        }
     }
     function finish(task: Task, result: Result) {
         if (task.finished) {return;}
@@ -115,6 +147,7 @@ export function createReplyTasks(owner: Owner) {
             task.failure = result;
             record(task, result.diagnostics[0]?.code === 'cancelled' ? 'cancelled' : 'failed', undefined, result.diagnostics[0]);
         }
+        trim();
     }
     function stop(task: Task, code: string) {
         task.controller.abort();
@@ -284,11 +317,12 @@ export function createReplyTasks(owner: Owner) {
                 delete task.unsaved;
                 record(task, 'success');
             }
+            trim();
         },
         views() {
             const chat = owner.context().chat, views = new Map<number, Timeline>();
             chat.forEach((message, index) => {
-                const task = tasks.get(message);
+                const task = tasks.get(message) ?? history.get(message);
                 if (task?.current()) {
                     if (task.finished && task.story && task.checkedText !== message.mes) {
                         task.checkedText = message.mes;
@@ -301,7 +335,7 @@ export function createReplyTasks(owner: Owner) {
         },
         clear() {
             cancel();
-            active = next = undefined; tasks.clear();
+            active = next = undefined; tasks.clear(); history = new WeakMap();
             wake();
         },
     };

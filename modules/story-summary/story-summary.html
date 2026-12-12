@@ -953,17 +953,17 @@ loadBuildEntry('apps/story-summary').catch(reportBuildFailure);
         <div class="dream-notice" hidden><p id="dream-status" role="status"></p><button id="dream-retry" type="button" hidden></button></div>
         <section id="dream-history" class="dream-history" hidden>
             <div class="dream-history-head">
+                <button id="dream-prev" type="button">‹</button>
                 <strong id="dream-history-title"></strong>
+                <button id="dream-next" type="button">›</button>
                 <button id="dream-back" type="button"></button>
             </div>
-            <form id="dream-seek">
-                <button id="dream-prev" type="button">‹</button>
-                <input id="dream-floor" type="number" min="1" step="1" required inputmode="numeric">
-                <button id="dream-jump" type="submit"></button>
-                <button id="dream-next" type="button">›</button>
-            </form>
             <p id="dream-excerpt" class="dream-excerpt"></p>
             <div id="dream-members" class="dream-members"></div>
+            <form id="dream-seek" class="dream-recall-seek">
+                <input id="dream-floor" type="number" min="1" step="1" required inputmode="numeric">
+                <button id="dream-jump" type="submit"></button>
+            </form>
         </section>
         <section class="dream-reader" id="dream-reader" hidden>
             <div id="dream-body"></div>
