@@ -37,9 +37,10 @@ async function registerDirectory(t) {
     return join(directory, file);
 }
 
-function prepare(api, referenceImages, style = false) {
+function prepare(api, referenceImages, style = false, extraFiles = []) {
     const provider = api === 'gemini' ? 'gemini' : 'openai';
     const settings = { ...createDefaultSettings(provider), apiKey: 'offline', characterReferences: [{ id: 'a', file }] };
+    if (extraFiles.length) settings.characterReferences[0].extraFiles = extraFiles;
     if (style) Object.assign(settings.paramsPresets[0], { styleReferenceEnabled: true, styleReferenceFiles: [styleFile] });
     if (provider === 'openai') Object.assign(settings, { imageApi: api, responsesModel: 'caller' });
     const tasks = [{ scene: 'Morning.', resolvedForms: [{ name: 'Alice', libraryCharacterId: 'a' }] }];
@@ -104,12 +105,16 @@ test('manual edit input precedes the required portrait across Images, Responses 
 
 test('styles follow temporary and identity inputs on both transports, and style-only calls still send images', async t => {
     const path = await registerDirectory(t);
+    const side = file.replace('5011', '5012');
+    const sidePng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AP8AAP8FAAH/+lyI0QAAAABJRU5ErkJggg==';
     const sample = path.replace(file, styleFile);
     await writeFile(path, Buffer.from(png, 'base64'));
+    await writeFile(path.replace(file, side), Buffer.from(sidePng, 'base64'));
     await writeFile(sample, Buffer.from(stylePng, 'base64'));
     const calls = [];
     t.mock.method(globalThis, 'fetch', async (url, { body }) => {
         if (url === '/user/files/' + file) return new Response(await readFile(path));
+        if (url === '/user/files/' + side) return new Response(await readFile(path.replace(file, side)));
         if (url === '/user/files/' + styleFile) return new Response(await readFile(sample));
         if (url.href.endsWith('/responses')) {
             const { input, tools } = JSON.parse(body);
@@ -127,12 +132,12 @@ test('styles follow temporary and identity inputs on both transports, and style-
         return Response.json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: png } }] } }] });
     });
     for (const api of ['images', 'responses', 'gemini']) {
-        const batch = prepare(api, [manual], true);
+        const batch = prepare(api, [manual], true, [side]);
         const frontend = createMultimodalFrontendTransport(batch.provider, { decodeImage: decodeFixtureImage });
         const send = () => frontend.requestImage(batch.context, batch.items[0]);
         await send();
         await backend(batch);
-        assert.deepEqual(calls.splice(0), Array(2).fill([manual.data, png, stylePng]));
+        assert.deepEqual(calls.splice(0), Array(2).fill([manual.data, png, sidePng, stylePng]));
         delete batch.items[0].request.characterReferenceFiles;
         delete batch.items[0].request.referenceImages;
         await send();

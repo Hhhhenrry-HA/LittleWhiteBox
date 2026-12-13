@@ -20,11 +20,18 @@ export function assembleNaturalCharacters({ chars = [], resolvedForms = [] }) {
 
 function referenceInstructions(portraits, count, { characterReferenceGuide, styleReferenceFiles = [], styleReferenceGuide }) {
     if (!portraits.length && !styleReferenceFiles.length) return '';
+    let offset = count;
+    const identities = portraits.map(({ name, files }) => {
+        const first = offset + 1;
+        offset += files.length;
+        if (files.length === 1) return `Image ${first}: character reference for ${name}.`;
+        return `Images ${first}–${offset} show the same person, ${name}.`;
+    });
     return paragraphs([
         count === 1 ? 'Image 1 is the user-supplied input for the requested edit or reference.' : '',
         count > 1 ? `Images 1–${count} are user-supplied inputs for the requested edit or reference.` : '',
-        portraits.map(({ name }, index) => `Image ${count + index + 1}: character reference for ${name}.`).join('\n'),
-        styleReferenceFiles.map((_, index) => `Image ${count + portraits.length + index + 1}: artistic style reference.`).join('\n'),
+        identities.join('\n'),
+        styleReferenceFiles.map((_, index) => `Image ${offset + index + 1}: artistic style reference.`).join('\n'),
         portraits.length ? characterReferenceGuide : '',
         styleReferenceFiles.length ? styleReferenceGuide : '',
     ]);

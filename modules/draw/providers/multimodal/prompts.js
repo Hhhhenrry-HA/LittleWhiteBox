@@ -48,9 +48,12 @@ const styleGuide = `## 画风适配
 - 按指定媒介表现同一细节。例如画窗边的人物，半厚涂插画可写「细线勾出发丝，暖色块柔和地铺在脸颊上」，摄影可写「窗光掠过脸颊，保留自然的皮肤纹理」。保留人物年龄和辨识特征，避免额外引入与画风冲突的质感。
 - 核对取景和角色资料。固定外貌会自动拼入，正文未交代更换时，沿用已有配饰，避免给同一件饰物另写材质或颜色。服饰只补充镜头内可见的部分，半身镜头省略鞋袜。`;
 
-const characterReferenceGuide = `Use each numbered character reference only to identify the named person. Preserve their face shape, feature spacing, eyes, nose, lips, apparent age and distinctive facial details. Keep each person's features distinct and respect the selected character form.
+const previousCharacterGuide = `Use each numbered character reference only to identify the named person. Preserve their face shape, feature spacing, eyes, nose, lips, apparent age and distinctive facial details. Keep each person's features distinct and respect the selected character form.
 Reconstruct the same face from the viewpoint and head angle required by the current scene, even if the reference shows only one side. Infer newly visible features naturally.
 Follow the scene for head and body orientation, gaze, expression, action and clothing. Do not copy the character reference's pose, outfit, camera angle, framing or background. Render in the requested style.`;
+
+const characterReferenceGuide = `${previousCharacterGuide}
+When several images show the same person, combine their facial details into one consistent identity across viewing angles.`;
 
 const styleReferenceGuide = `Use the numbered artistic style references only for how the image is drawn. Match their line quality, brushwork, shading, color palette, lighting treatment and material rendering. Combine the shared qualities of multiple examples into one coherent style. Explicit written style directions take priority, including different treatments for people and backgrounds.
 Use the current scene for subjects, clothing, poses, camera, composition and setting. Preserve the identities specified by character references. Do not copy people, objects, text or layouts from the style examples.`;
@@ -62,6 +65,7 @@ export const NATURAL_PROMPT_DEFAULTS = Object.freeze({
 // Upgrade fields independently so edited and deliberately empty blocks survive.
 export function normalizeNaturalPromptField(field, value) {
     if (value === PREVIOUS_DEFAULTS[field]) return NATURAL_PROMPT_DEFAULTS[field];
+    if (field === 'characterReferenceGuide' && value === previousCharacterGuide) return characterReferenceGuide;
     if (field === 'tagGuideContent' && value === drawingGuide) return NATURAL_PROMPT_DEFAULTS.tagGuideContent;
     if (field !== 'fieldDescriptions') return value;
     if (!value.trim()) return value;

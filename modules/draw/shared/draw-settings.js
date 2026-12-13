@@ -5,7 +5,7 @@ import { normalizeGroupPresetState } from './character-group-presets.js';
 import { normalizeCharacterLibrary } from './character-library.js';
 import { hashStableValue } from './generation-fingerprint.js';
 import { createIdentifier } from '../../../shared/common/identifier.js';
-import { characterReference, setCharacterReference } from './character-reference.js';
+import { characterReference, characterReferenceFiles, setCharacterReference } from './character-reference.js';
 import { normalizePlannerRetry } from './planner-retry.js';
 import { API_PRESET_COPY } from './api-presets-copy.js';
 import { DEFAULT_MESSAGE_FILTER_RULES, normalizeMessageFilterRules } from './message-filter-rules.js';
@@ -297,7 +297,9 @@ async function startNovelReferenceCleanup() {
             const bindings = new Set();
             if (files.some(file => !references.isStyleReferenceFile(file))) {
                 const saved = await read(storage.filename);
-                if (saved) for (const character of saved.characterTags) bindings.add(characterReference(character)?.file);
+                for (const character of saved?.characterTags ?? []) {
+                    for (const file of characterReferenceFiles(characterReference(character))) bindings.add(file);
+                }
             }
             if (files.some(references.isStyleReferenceFile)) {
                 const settings = await Promise.all(['openai', 'gemini'].map(provider => read(`LittleWhiteBox_Draw_${provider}.json`)));
@@ -337,10 +339,10 @@ export async function updateSharedDrawSettingsPersistent(mutator, okText = 'å·²ä
                 }
             }
             const next = normalizeSharedDrawSettings(draft);
-            const retained = new Set(next.characterTags.map(character => characterReference(character)?.file));
-            const original = new Set([...oldById.values()].map(ref => ref?.file).filter(Boolean));
+            const retained = new Set(next.characterTags.flatMap(character => characterReferenceFiles(characterReference(character))));
+            const original = new Set([...oldById.values()].flatMap(characterReferenceFiles));
             const retired = [...original].filter(file => !retained.has(file));
-            const restored = [...retained].filter(file => file && !original.has(file));
+            const restored = [...retained].filter(file => !original.has(file));
             if (retired.length || restored.length) {
                 const { getCurrentUserHandle } = await import('../../../../../../user.js');
                 const owner = getCurrentUserHandle();

@@ -49,6 +49,81 @@ test('shared portrait editor reflects paid opt-in, restores failed changes and s
     assert.equal(row.querySelector('img').hidden, false);
 });
 
+test('portrait strip adds up to four photos, selects a new primary and removes the chosen photo', async t => {
+    const { document, window } = parseHTML(PAGE);
+    const originalDocument = globalThis.document;
+    const originalBitmap = globalThis.createImageBitmap;
+    globalThis.document = document;
+    const decode = Promise.withResolvers();
+    globalThis.createImageBitmap = () => decode.promise;
+    t.after(() => { globalThis.document = originalDocument; globalThis.createImageBitmap = originalBitmap; });
+    const create = document.createElement.bind(document);
+    t.mock.method(document, 'createElement', tag => tag === 'canvas' ? {
+        getContext: () => ({ fillRect() {}, drawImage() {} }),
+        toBlob: callback => callback(new Blob([atob(IMAGE)])),
+    } : create(tag));
+    const files = [1, 2, 3, 4].map(i => `lwb-novel-character-ref-0b2cde11-542d-474d-8bea-962ac674501${i}.png`);
+    const changes = [];
+    let saving = false;
+    const submit = document.getElementById('mm-generate');
+    const view = bindTestView({ document, provider: 'gemini', isSaving: () => saving, report() {} });
+    t.after(() => view.destroy());
+    async function whileSaving(operation) {
+        saving = true;
+        view.refreshSubmit();
+        try { return await operation(); }
+        finally { saving = false; view.refreshSubmit(); }
+    }
+    const mount = createCharacterReferenceEditor({ provider: 'gemini', whileSaving, save: async change => {
+        changes.push(change);
+        if (change.operation === 'add') return { file: files[0], extraFiles: files.slice(1), providers: ['gemini'] };
+        if (change.operation === 'promote') return { file: files[2], extraFiles: [files[0], files[1], files[3]], providers: ['gemini'] };
+        return { file: files[2], extraFiles: [files[0], files[1]], providers: ['gemini'] };
+    } });
+    const row = mount(document, { id: 'alice', characterReference: { file: files[0], providers: ['gemini'] } });
+    const add = row.querySelector('.nd-reference-add');
+    const input = row.querySelector('.nd-character-reference-input');
+    const pick = async count => {
+        add.click();
+        input.files = Array.from({ length: count }, () => new Blob(['sample'], { type: 'image/jpeg' }));
+        input.dispatchEvent(new window.Event('change'));
+        await nextTurn();
+    };
+    await pick(4);
+    assert.equal(changes.length, 0);
+    assert.match(row.textContent, /最多添加 4 张/);
+    await pick(3);
+    assert.equal(submit.disabled, true);
+    assert.equal(changes.length, 0);
+    decode.resolve({ width: 10, height: 10, close() {} });
+    await nextTurn();
+    assert.equal(submit.disabled, false);
+    assert.equal(changes.length, 1);
+    assert.equal(changes[0].images.length, 3);
+    assert.equal(add.hidden, true);
+    const thumbs = () => [...row.querySelectorAll('.nd-reference-thumb')];
+    const [promote, , remove] = row.querySelectorAll('.nd-reference-actions button');
+    assert.ok(promote.hidden);
+    thumbs()[2].click();
+    assert.equal(promote.hidden, false);
+    promote.click();
+    await nextTurn();
+    assert.equal(changes[1].targetFile, files[2]);
+    assert.equal(thumbs()[0].dataset.file, files[2]);
+    assert.equal(thumbs()[0].textContent, '主图');
+    thumbs()[3].click();
+    remove.click();
+    await nextTurn();
+    assert.equal(changes[2].targetFile, files[3]);
+    assert.equal(changes[2].expectedFile, files[2]);
+    assert.equal(add.hidden, false);
+    globalThis.createImageBitmap = async () => { throw new Error('bad image'); };
+    await pick(1);
+    assert.equal(submit.disabled, false);
+    assert.equal(changes.length, 3);
+    assert.match(row.textContent, /PNG/);
+});
+
 test('Responses preset writes validate before prompting, and discovery sends the current draft by the chosen route', async t => {
     const { document } = parseHTML(PAGE);
     const previousOption = document.defaultView.Option;

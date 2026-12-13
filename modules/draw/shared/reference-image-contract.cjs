@@ -5,11 +5,18 @@ const { isCharacterReferenceFile, READ_ERROR } = require('../providers/novelai/c
 // Per image request, across all reference images, before base64 expansion.
 const MAX_REFERENCE_BYTES = 4 * 1024 * 1024;
 const MAX_REFERENCE_IMAGES = 14;
+const MAX_CHARACTER_IMAGES = 4;
 const MAX_STYLE_IMAGES = 4;
 const STYLE_FILE_PATTERN = /^lwb-style-ref-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.png$/;
 const STYLE_READ_ERROR = '画风参考图读取失败，请更换图片';
 const isStyleReferenceFile = name => typeof name === 'string' && STYLE_FILE_PATTERN.test(name);
 const isStoredReferenceFile = name => isCharacterReferenceFile(name) || isStyleReferenceFile(name);
+
+function isCharacterReferenceSet({ file, extraFiles = [] }) {
+    if (!Array.isArray(extraFiles) || extraFiles.length >= MAX_CHARACTER_IMAGES) return false;
+    const files = [file, ...extraFiles];
+    return files.every(isCharacterReferenceFile) && new Set(files).size === files.length;
+}
 
 function validateStyleFiles(files = []) {
     if (!Array.isArray(files) || files.length > MAX_STYLE_IMAGES || new Set(files).size !== files.length
@@ -103,5 +110,6 @@ async function resolveStoredImages(request, load, compress, signal) {
 }
 
 module.exports = Object.freeze({ base64Size, validateReferenceImages, validateStoredFiles, resolveStoredImages, hasStoredReferences,
+    MAX_CHARACTER_IMAGES, isCharacterReferenceSet,
     MAX_STYLE_IMAGES, validateStyleFiles, isStyleReferenceFile, isStoredReferenceFile, STYLE_READ_ERROR,
     MAX_REFERENCE_BYTES, MAX_REFERENCE_IMAGES, MIME_TYPES, MIME_EXTENSIONS });

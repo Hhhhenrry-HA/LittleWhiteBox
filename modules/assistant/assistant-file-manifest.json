@@ -3864,14 +3864,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/browser-runtime.test.js",
       "relativePath": "modules/draw/providers/multimodal/browser-runtime.test.js",
       "extension": ".js",
-      "sizeBytes": 57905
+      "sizeBytes": 61548
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/character-reference-transport.test.js",
       "relativePath": "modules/draw/providers/multimodal/character-reference-transport.test.js",
       "extension": ".js",
-      "sizeBytes": 10501
+      "sizeBytes": 10975
     },
     {
       "source": "littlewhitebox",
@@ -3885,7 +3885,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/compiler.js",
       "relativePath": "modules/draw/providers/multimodal/compiler.js",
       "extension": ".js",
-      "sizeBytes": 7411
+      "sizeBytes": 7777
     },
     {
       "source": "littlewhitebox",
@@ -3920,14 +3920,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/image-card-runtime.js",
       "relativePath": "modules/draw/providers/multimodal/image-card-runtime.js",
       "extension": ".js",
-      "sizeBytes": 7990
+      "sizeBytes": 9178
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/multimodal.test.js",
       "relativePath": "modules/draw/providers/multimodal/multimodal.test.js",
       "extension": ".js",
-      "sizeBytes": 26370
+      "sizeBytes": 27910
     },
     {
       "source": "littlewhitebox",
@@ -3955,21 +3955,21 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/prompt-assembly.js",
       "relativePath": "modules/draw/providers/multimodal/prompt-assembly.js",
       "extension": ".js",
-      "sizeBytes": 2300
+      "sizeBytes": 2520
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/prompts.js",
       "relativePath": "modules/draw/providers/multimodal/prompts.js",
       "extension": ".js",
-      "sizeBytes": 8633
+      "sizeBytes": 8930
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/reference-snapshot.js",
       "relativePath": "modules/draw/providers/multimodal/reference-snapshot.js",
       "extension": ".js",
-      "sizeBytes": 1593
+      "sizeBytes": 1682
     },
     {
       "source": "littlewhitebox",
@@ -3983,7 +3983,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/runtime.js",
       "relativePath": "modules/draw/providers/multimodal/runtime.js",
       "extension": ".js",
-      "sizeBytes": 7185
+      "sizeBytes": 7184
     },
     {
       "source": "littlewhitebox",
@@ -4046,14 +4046,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/settings-ui.js",
       "relativePath": "modules/draw/providers/multimodal/settings-ui.js",
       "extension": ".js",
-      "sizeBytes": 27103
+      "sizeBytes": 27109
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/settings-ui.test.js",
       "relativePath": "modules/draw/providers/multimodal/settings-ui.test.js",
       "extension": ".js",
-      "sizeBytes": 18967
+      "sizeBytes": 22653
     },
     {
       "source": "littlewhitebox",
@@ -4137,7 +4137,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/novelai/floating-panel.js",
       "relativePath": "modules/draw/providers/novelai/floating-panel.js",
       "extension": ".js",
-      "sizeBytes": 85018
+      "sizeBytes": 84286
     },
     {
       "source": "littlewhitebox",
@@ -4312,7 +4312,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/novelai/tests/character-reference.test.js",
       "relativePath": "modules/draw/providers/novelai/tests/character-reference.test.js",
       "extension": ".js",
-      "sizeBytes": 9726
+      "sizeBytes": 10079
     },
     {
       "source": "littlewhitebox",
@@ -4382,7 +4382,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/novelai/tests/quick-test-handler.test.js",
       "relativePath": "modules/draw/providers/novelai/tests/quick-test-handler.test.js",
       "extension": ".js",
-      "sizeBytes": 17209
+      "sizeBytes": 19001
     },
     {
       "source": "littlewhitebox",
@@ -4487,7 +4487,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/server/draw-runs/envelope.js",
       "relativePath": "modules/draw/server/draw-runs/envelope.js",
       "extension": ".js",
-      "sizeBytes": 27478
+      "sizeBytes": 27421
     },
     {
       "source": "littlewhitebox",
@@ -4914,21 +4914,21 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/character-reference-editor.js",
       "relativePath": "modules/draw/shared/character-reference-editor.js",
       "extension": ".js",
-      "sizeBytes": 4597
+      "sizeBytes": 7506
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/character-reference-save.js",
       "relativePath": "modules/draw/shared/character-reference-save.js",
       "extension": ".js",
-      "sizeBytes": 2931
+      "sizeBytes": 4489
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/character-reference.js",
       "relativePath": "modules/draw/shared/character-reference.js",
       "extension": ".js",
-      "sizeBytes": 1335
+      "sizeBytes": 1659
     },
     {
       "source": "littlewhitebox",
@@ -5194,7 +5194,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/draw-settings.js",
       "relativePath": "modules/draw/shared/draw-settings.js",
       "extension": ".js",
-      "sizeBytes": 16529
+      "sizeBytes": 16644
     },
     {
       "source": "littlewhitebox",
@@ -5208,7 +5208,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/draw-theme.css",
       "relativePath": "modules/draw/shared/draw-theme.css",
       "extension": ".css",
-      "sizeBytes": 5656
+      "sizeBytes": 6098
     },
     {
       "source": "littlewhitebox",
@@ -5747,7 +5747,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/provider-floating-panel.js",
       "relativePath": "modules/draw/shared/provider-floating-panel.js",
       "extension": ".js",
-      "sizeBytes": 67890
+      "sizeBytes": 67203
     },
     {
       "source": "littlewhitebox",
@@ -5810,7 +5810,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/reference-image-contract.cjs",
       "relativePath": "modules/draw/shared/reference-image-contract.cjs",
       "extension": ".cjs",
-      "sizeBytes": 5742
+      "sizeBytes": 6116
     },
     {
       "source": "littlewhitebox",
@@ -6055,7 +6055,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/settings-shell.css",
       "relativePath": "modules/draw/shared/settings-shell.css",
       "extension": ".css",
-      "sizeBytes": 15056
+      "sizeBytes": 15859
     },
     {
       "source": "littlewhitebox",
@@ -6370,7 +6370,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/tests/draw-run-contract.test.js",
       "relativePath": "modules/draw/shared/tests/draw-run-contract.test.js",
       "extension": ".js",
-      "sizeBytes": 23227
+      "sizeBytes": 23727
     },
     {
       "source": "littlewhitebox",

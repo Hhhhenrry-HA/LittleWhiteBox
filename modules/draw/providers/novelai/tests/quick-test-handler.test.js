@@ -260,6 +260,33 @@ test('character photo save ignores cleanup-storage failure and retains the old b
     assert.equal(root.settings.characterTags[0].characterReference, undefined);
     assert.equal(root.settings.characterTags[0].novelReferenceFile, undefined);
     assert.equal(api.getSharedDrawSettings().characterTags[0].novelReferenceFile, undefined);
+    const edit = async change => {
+        await api.handleFrameMessage({ data: { type: 'SAVE_CHARACTER_REFERENCE', characterId: 'alice', requestId: 'edit', ...change } });
+        assert.equal(host.messages.at(-1).state, 'success');
+        return root.settings.characterTags[0];
+    };
+    const beforeBatch = writes;
+    await edit({ operation: 'add', images: [bytes, bytes] });
+    assert.equal(writes, beforeBatch + 1);
+    const [main, side] = uploads.slice(-2);
+    await toggle('gemini', true, main);
+    assert.deepEqual(root.settings.characterTags[0].characterReference, { file: main, extraFiles: [side], providers: ['gemini', 'novelai'] });
+    const promoted = await edit({ operation: 'promote', targetFile: side, expectedFile: main });
+    assert.equal(promoted.novelReferenceFile, side);
+    assert.deepEqual(promoted.characterReference.extraFiles, [main]);
+    const replaced = await edit({ bytes, targetFile: main, expectedFile: side });
+    assert.equal(replaced.novelReferenceFile, side);
+    assert.deepEqual(replaced.characterReference.extraFiles, [uploads.at(-1)]);
+    const removed = await edit({ bytes: null, targetFile: side, expectedFile: side });
+    assert.equal(removed.novelReferenceFile, uploads.at(-1));
+    assert.deepEqual(removed.characterReference, { file: uploads.at(-1), providers: ['gemini', 'novelai'] });
+    await toggle('novelai', false, removed.novelReferenceFile);
+    const added = await edit({ operation: 'add', images: [bytes] });
+    assert.equal(added.novelReferenceFile, undefined);
+    const last = await edit({ bytes: null, targetFile: uploads.at(-1) });
+    assert.equal(last.novelReferenceFile, undefined);
+    assert.deepEqual(last.characterReference, { file: removed.novelReferenceFile, providers: ['gemini'] });
+    await send(null);
     for (const provider of ['openai', 'gemini']) {
         const stale = structuredClone(root.settings.characterTags);
         const change = { characterId: 'alice', bytes, expectedFile: null };

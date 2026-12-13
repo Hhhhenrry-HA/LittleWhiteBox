@@ -45,8 +45,8 @@ async function prepareSnapshot(execution, input, resolveScene, provider) {
     const presentCharacters = directCharacterRoster(input, shared);
     const captured = captureReferenceSettings(provider, execution, shared, presentCharacters);
     // Cache the actual portrait attached to each form, independently of local IDs.
-    const files = new Map(captured.characterReferences.map(binding => [binding.id, binding.file]));
-    const roster = presentCharacters.map(({ libraryCharacterId, ...form }) => ({ ...form, file: files.get(libraryCharacterId) }));
+    const files = new Map(captured.characterReferences.map(({ id, ...portrait }) => [id, portrait]));
+    const roster = presentCharacters.map(({ libraryCharacterId, ...form }) => ({ ...form, ...files.get(libraryCharacterId) }));
     const fingerprint = {
         characterRoster: sha256(stableSerialize(roster)),
         imageConnection: sha256(stableSerialize({ apiBaseUrl, apiKey, sendMode, imageApi, responsesModel })),

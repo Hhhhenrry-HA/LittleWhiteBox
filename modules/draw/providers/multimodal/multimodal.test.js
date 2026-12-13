@@ -72,6 +72,19 @@ for (const provider of ['gemini', 'openai']) {
         assert.ok(text.endsWith('Apply only facial identity.'));
         assert.equal(artifacts[0].tags, finalScene);
         assert.throws(() => compileMultimodalBatchFor(provider, tasks, { ...recipe, referenceImages: Array(13).fill(ref) }), /14/);
+        const side = first.replace('5011', '5013');
+        const front = first.replace('5011', '5014');
+        recipe.characterReferences[0].extraFiles = [side];
+        recipe.characterReferences[1].extraFiles = [front];
+        recipe.styleReferenceFiles = [first.replace('novel-character', 'style')];
+        const mixed = compileMultimodalBatchFor(provider, tasks, recipe);
+        assert.deepEqual(mixed.items[0].request.characterReferenceFiles, [second, front, first, side]);
+        const labels = 'Images 2–3 show the same person, Mia.\nImages 4–5 show the same person, Robin（Night）.\n\nImage 6: artistic style reference.';
+        assert.ok(mixed.artifacts[0].promptData.positive.endsWith(labels + '\n\nApply only facial identity.'));
+        const empty = compileMultimodalBatchFor(provider, tasks, { ...recipe, characterReferenceGuide: '' });
+        assert.ok(empty.artifacts[0].promptData.positive.endsWith(labels));
+        assert.equal(mixed.items[1].request.characterReferenceFiles, undefined);
+        assert.throws(() => compileMultimodalBatchFor(provider, tasks, { ...recipe, referenceImages: Array(10).fill(ref) }), /14/);
     });
     test(`${provider}: direct planning preserves style and library looks while adapting the moment`, () => {
         const settings = createDefaultSettings(provider);
@@ -191,10 +204,13 @@ Render them in the requested style. Use the current scene for clothing, pose, ex
     const settings = createDefaultSettings('openai');
     const [preset] = settings.promptPresets;
     const [compositionGuide] = preset.tagGuideContent.split('\n\n## 画风适配');
+    const [previousCharacterGuide] = preset.characterReferenceGuide.split('\nWhen several images');
+    assert.match(preset.characterReferenceGuide, /combine their facial details/);
     settings.promptPresets = [
         { ...preset, sceneRules: oldRules, tagGuideContent: oldGuide, characterReferenceGuide: oldPortraitGuide },
         { ...preset, id: 'custom', name: 'Custom', sceneRules: '固定长镜头', tagGuideContent: oldGuide, characterReferenceGuide: '只参考眼睛' },
         { ...preset, id: 'empty', name: 'Empty', sceneRules: oldRules, tagGuideContent: '', characterReferenceGuide: '' },
+        { ...preset, id: 'portrait', name: 'Portrait', characterReferenceGuide: previousCharacterGuide },
         { ...preset, id: 'composition', name: 'Composition', tagGuideContent: compositionGuide },
         { ...preset, id: 'edited', name: 'Edited', tagGuideContent: compositionGuide + '\n按水彩画法处理' },
     ];
@@ -203,8 +219,9 @@ Render them in the requested style. Use the current scene for clothing, pose, ex
         preset,
         { ...settings.promptPresets[1], tagGuideContent: preset.tagGuideContent },
         { ...settings.promptPresets[2], sceneRules: preset.sceneRules },
-        { ...settings.promptPresets[3], tagGuideContent: preset.tagGuideContent },
-        settings.promptPresets[4],
+        { ...settings.promptPresets[3], characterReferenceGuide: preset.characterReferenceGuide },
+        { ...settings.promptPresets[4], tagGuideContent: preset.tagGuideContent },
+        settings.promptPresets[5],
     ]);
     assert.deepEqual(normalizeSettings('openai', restored), restored);
 });

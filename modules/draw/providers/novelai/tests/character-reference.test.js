@@ -36,6 +36,11 @@ const selected = batch => batch.items.map(item => item.request.characterReferenc
 test('references follow actual cast per image and carried IDs, never prose mentions or renamed characters', () => {
     const batch = compile(tasks, recipe);
     assert.deepEqual(selected(batch), [first, second, null, null]);
+    const extra = first.replace('5011', '5013');
+    const withExtras = structuredClone(recipe);
+    withExtras.knownCharacters[0].characterReference.extraFiles = [extra];
+    assert.deepEqual(selected(compile(tasks, withExtras)), [first, second, null, null]);
+    assert.deepEqual(getPotentialNovelReferenceFiles(roster, withExtras), [first, second]);
     assert.deepEqual(getSelectedNovelReferenceFiles([tasks[0]], recipe), [first]);
     assert.deepEqual(getSelectedNovelReferenceFiles([tasks[2], tasks[3]], recipe), []);
     const metadata = batch.artifacts.map(projection.buildDisplayMetadata);

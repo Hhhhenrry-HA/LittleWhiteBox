@@ -1,11 +1,12 @@
-import { characterReference, REFERENCE_PROVIDERS } from './character-reference.js';
+import { characterReference, characterReferenceFiles, REFERENCE_PROVIDERS } from './character-reference.js';
+import references from './reference-image-contract.cjs';
 import { CHARACTER_REFERENCE_COPY as COPY, CHARACTER_REFERENCE_FORMATS, characterReferenceUrl,
     prepareCharacterReferenceFile } from '../providers/novelai/character-reference-files.js';
 import { observeBackgroundTask } from '../../../shared/common/async-errors.js';
 
-const labels = { openai: 'GPT Image', gemini: 'Gemini', novelai: 'NovelAI（' + COPY.cost + '）' };
+const labels = { openai: 'GPT Image', gemini: 'Gemini', novelai: 'NovelAI（仅主图，' + COPY.cost + '）' };
 
-export function createCharacterReferenceEditor({ save, prepare, provider }) {
+export function createCharacterReferenceEditor({ save, prepare, provider, whileSaving = operation => operation() }) {
     // The character list can be redrawn while an upload is pending.
     const pending = new Map();
     return function mount(document, character) {
@@ -17,17 +18,31 @@ export function createCharacterReferenceEditor({ save, prepare, provider }) {
             node.textContent = text;
             return node;
         };
+        const button = (text, onClick, classes = 'btn btn-sm') => {
+            const node = element('button', classes, text);
+            node.type = 'button';
+            node.addEventListener('click', onClick);
+            return node;
+        };
         const row = element('div', 'nd-character-reference');
-        const photo = element('img', '');
-        photo.alt = COPY.label;
-        photo.loading = 'lazy';
+        const strip = element('div', 'nd-reference-strip');
+        let selected = ref?.file;
+        let replacing;
         const input = element('input', 'nd-character-reference-input');
         input.type = 'file';
         input.accept = CHARACTER_REFERENCE_FORMATS;
         input.hidden = true;
-        const pick = element('button', 'btn btn-sm');
-        const remove = element('button', 'btn btn-sm', COPY.remove);
-        pick.type = remove.type = 'button';
+        function pick(targetFile) {
+            replacing = targetFile;
+            input.multiple = !targetFile;
+            input.click();
+        }
+        const add = button('', () => pick());
+        const replace = button(COPY.replace, () => pick(selected));
+        const remove = button(COPY.remove, () => submit({ targetFile: selected, bytes: null }));
+        const promote = button('设为主图', () => submit({ operation: 'promote', targetFile: selected }));
+        const actions = element('div', 'nd-reference-actions');
+        actions.append(promote, replace, remove);
         const status = element('span', 'status-text');
         status.setAttribute('role', 'status');
         const choices = element('div', 'character-reference-choices');
@@ -43,30 +58,69 @@ export function createCharacterReferenceEditor({ save, prepare, provider }) {
             choices.append(label);
             return box;
         });
-        row.append(element('span', 'form-label', COPY.label), photo, pick, remove, input, cost, choices, status);
+        row.append(element('span', 'form-label', COPY.label), strip, actions, input, cost, choices, status);
+        function select(file) {
+            selected = file;
+            promote.hidden = file === ref?.file;
+            for (const thumb of strip.querySelectorAll('[data-file]')) {
+                thumb.setAttribute('aria-pressed', String(thumb.dataset.file === file));
+            }
+        }
+        function thumbnail(file, index) {
+            const thumb = button('', () => select(file), 'nd-reference-thumb');
+            thumb.dataset.file = file;
+            const photo = element('img', '');
+            photo.alt = index === 0 ? '角色主图' : `角色补充图 ${index}`;
+            photo.loading = 'lazy';
+            photo.src = characterReferenceUrl(file);
+            thumb.append(photo);
+            if (!index && ref.extraFiles?.length) thumb.append(element('span', '', '主图'));
+            return thumb;
+        }
         function render(next, error = '') {
             ref = next;
             const busy = pending.has(id);
-            photo.hidden = remove.hidden = choices.hidden = !ref;
+            const files = characterReferenceFiles(ref);
+            actions.hidden = choices.hidden = !ref;
             cost.hidden = provider !== 'novelai' || Boolean(ref);
-            if (ref) photo.src = characterReferenceUrl(ref.file);
-            else photo.removeAttribute('src');
-            pick.textContent = ref ? COPY.replace : COPY.add;
-            for (const control of [pick, remove, ...switches]) control.disabled = busy;
+            add.textContent = ref ? '＋' : COPY.add;
+            add.title = ref ? '添加补充图' : COPY.add;
+            add.setAttribute('aria-label', add.title);
+            add.classList.toggle('nd-reference-add', Boolean(ref));
+            add.hidden = files.length >= references.MAX_CHARACTER_IMAGES;
+            const thumbs = strip.querySelectorAll('[data-file]');
+            if (!strip.contains(add) || thumbs.length !== files.length || files.some((file, index) => thumbs[index].dataset.file !== file)) {
+                strip.replaceChildren(...files.map(thumbnail), add);
+            }
+            select(files.includes(selected) ? selected : ref?.file);
+            for (const control of row.querySelectorAll('button, input')) control.disabled = busy;
             for (const box of switches) box.checked = ref?.providers.includes(box.dataset.referenceProvider) ?? false;
             status.classList.toggle('error', Boolean(error));
             status.textContent = busy ? COPY.saving : error;
         }
-        async function update({ file, toggle }) {
+        async function update({ uploads, ...change }) {
             if (pending.has(id)) return;
+            if (change.operation === 'add' && uploads.length + characterReferenceFiles(ref).length > references.MAX_CHARACTER_IMAGES) {
+                render(ref, `每个角色最多添加 ${references.MAX_CHARACTER_IMAGES} 张参考图`);
+                return;
+            }
             const operation = { render };
             pending.set(id, operation);
-            const expectedFile = ref?.file ?? null;
             render(ref);
+            const expectedFile = ref?.file ?? null;
             try {
                 await prepare?.(id);
-                const change = toggle ? { toggle } : { bytes: file ? await prepareCharacterReferenceFile(file) : null };
+                if (change.operation === 'add') {
+                    change.images = [];
+                    for (const file of uploads) change.images.push(await prepareCharacterReferenceFile(file));
+                } else if (uploads) {
+                    change.bytes = await prepareCharacterReferenceFile(uploads[0]);
+                }
                 const result = await save({ characterId: id, expectedFile, ...change });
+                if (uploads && change.targetFile) {
+                    const index = characterReferenceFiles(ref).indexOf(change.targetFile);
+                    selected = characterReferenceFiles(result)[index];
+                }
                 pending.delete(id);
                 operation.render(result);
             } catch (error) {
@@ -75,14 +129,12 @@ export function createCharacterReferenceEditor({ save, prepare, provider }) {
             }
         }
         function submit(change) {
-            observeBackgroundTask(update(change), { source: import.meta.url, operation: 'saveCharacterReference' });
+            observeBackgroundTask(whileSaving(() => update(change)), { source: import.meta.url, operation: 'saveCharacterReference' });
         }
-        pick.addEventListener('click', () => input.click());
-        remove.addEventListener('click', () => submit({ file: null }));
         input.addEventListener('change', () => {
-            const file = input.files?.[0];
+            const uploads = Array.from(input.files);
             input.value = '';
-            if (file) submit({ file });
+            if (uploads.length) submit(replacing ? { uploads, targetFile: replacing } : { uploads, operation: 'add' });
         });
         for (const event of ['input', 'change']) row.addEventListener(event, event => event.stopPropagation());
         if (pending.has(id)) pending.get(id).render = render;

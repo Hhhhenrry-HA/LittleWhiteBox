@@ -145,7 +145,8 @@ for (const provider of ['gemini', 'openai']) test(`${provider}: built backend re
     const file = 'lwb-novel-character-ref-0b2cde11-542d-474d-8bea-962ac6745011.png';
     const knownCharacters = [{ libraryCharacterId: 'robin', name: 'Robin', appearance: 'chestnut hair', type: 'boy' },
         { libraryCharacterId: 'absent', name: 'Absent', appearance: 'silver hair' }];
-    settings.characterReferences = [{ id: 'robin', file }, { id: 'absent', file: file.replace('5011', '5012') }];
+    const side = file.replace('5011', '5013');
+    settings.characterReferences = [{ id: 'robin', file, extraFiles: [side] }, { id: 'absent', file: file.replace('5011', '5012') }];
     settings.promptPresets[0].characterReferenceGuide = 'Keep identity only.';
     const sample = file.replace('novel-character', 'style');
     Object.assign(settings.paramsPresets[0], { styleReferenceEnabled: true, styleReferenceFiles: [sample] });
@@ -163,17 +164,23 @@ for (const provider of ['gemini', 'openai']) test(`${provider}: built backend re
         scene: 'Morning in a doorway.', characters: [{ name: 'Robin', appear: 'blond hair', costume: 'school blazer', action: 'straightening a collar' }] }] } }] };
     const tasks = await runtime.executePreparedScenePlanner(accepted, { agentCaller: async () => ({ result }), logger: () => {} });
     const batch = runtime.compileDrawRunImages(provider, tasks, accepted.generationRecipe);
-    assert.deepEqual(batch.items[0].request.characterReferenceFiles, [file]);
+    assert.deepEqual(batch.items[0].request.characterReferenceFiles, [file, side]);
     const payload = batch.items[0].request.payload;
     const text = provider === 'gemini' ? payload.contents[0].parts[0].text : payload.prompt;
     assert.deepEqual(batch.items[0].request.styleReferenceFiles, [sample]);
-    assert.ok(text.endsWith('Image 1: character reference for Robin.\n\nImage 2: artistic style reference.\n\nKeep identity only.\n\nKeep brush strokes only.'));
+    assert.match(text, /Images 1–2 show the same person, Robin\./);
+    assert.ok(text.endsWith('Image 3: artistic style reference.\n\nKeep identity only.\n\nKeep brush strokes only.'));
     for (const value of [style, 'chestnut hair', 'school blazer', 'straightening a collar']) assert.equal(text.split(value).length - 1, 1);
     for (const value of ['blond hair', 'silver hair']) assert.equal(text.includes(value), false);
     const metadata = runtime.buildDisplayMetadata(batch.artifacts[0]);
     assert.equal(metadata.characterPrompts[0].libraryCharacterId, 'robin');
     assert.equal(metadata.positive, text);
     assert.equal(metadata.tags, tasks[0].scene);
+    for (const invalid of [[file], [side, side], [sample], ['../' + side], [side, side, side, side]]) {
+        settings.characterReferences[0].extraFiles = invalid;
+        assert.throws(() => validate(createScenePlannerEnvelope({ runId: 'invalid-photos', imageProvider: provider, prepared,
+            generationRecipe: createGenerationRecipe(provider, settings) })), /characterReferences/);
+    }
 });
 
 // Acceptance (protocol mismatch / lost paid reference): background requests carry

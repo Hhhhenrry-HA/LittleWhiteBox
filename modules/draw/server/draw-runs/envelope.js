@@ -4,8 +4,7 @@ const { MAX_TIMEOUT_MS } = require('../providers/upstream.js');
 const vertexContract = require('../../../agent-core/vertex-contract.cjs');
 const { NATIVE_SIMPLE, TOOL_MODE_OPTIONS, isToolModeProvider } = require('../../../agent-core/tool-mode-contract.cjs');
 const { normalizeImageApiContext } = require('../providers/image-api.js');
-const { validateReferenceImages, validateStyleFiles } = require('../../shared/reference-image-contract.cjs');
-const { isCharacterReferenceFile } = require('../../providers/novelai/character-reference-contract.cjs');
+const { validateReferenceImages, validateStyleFiles, isCharacterReferenceSet } = require('../../shared/reference-image-contract.cjs');
 const { readOpenAiImageApi } = require('../../shared/multimodal-image-protocol.cjs');
 
 const { MAX_ENVELOPE_BYTES } = require('../../../../server-plugin/littlewhitebox-server/runtime-contract.js');
@@ -399,9 +398,9 @@ function validateGenerationRecipe(provider, value, imageCount) {
             }
             const ids = new Set();
             for (const entry of recipe.characterReferences) {
-                assertExactKeys(entry, ['id', 'file'], `${path}.characterReferences`);
+                assertExactKeys(entry, ['id', 'file', 'extraFiles'], `${path}.characterReferences`, ['id', 'file']);
                 requireString(entry.id, `${path}.characterReferences.id`);
-                if (ids.has(entry.id) || !isCharacterReferenceFile(entry.file)) throw invalid(`${path}.characterReferences is invalid`);
+                if (ids.has(entry.id) || !isCharacterReferenceSet(entry)) throw invalid(`${path}.characterReferences is invalid`);
                 ids.add(entry.id);
             }
         }

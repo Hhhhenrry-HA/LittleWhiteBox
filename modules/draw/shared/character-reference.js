@@ -1,4 +1,5 @@
 import contract from '../providers/novelai/character-reference-contract.cjs';
+import references from './reference-image-contract.cjs';
 
 export const REFERENCE_PROVIDERS = ['openai', 'gemini', 'novelai'];
 
@@ -10,9 +11,14 @@ export function characterReference(character) {
         const file = character?.novelReferenceFile;
         return contract.isCharacterReferenceFile(file) ? { file, providers: ['novelai'] } : null;
     }
-    if (!contract.isCharacterReferenceFile(ref?.file)) return null;
+    if (!ref || !references.isCharacterReferenceSet(ref)) return null;
     const providers = REFERENCE_PROVIDERS.filter(id => Array.isArray(ref.providers) && ref.providers.includes(id));
-    return { file: ref.file, providers };
+    return { file: ref.file, providers, ...(ref.extraFiles?.length ? { extraFiles: [...ref.extraFiles] } : {}) };
+}
+
+// The first file is also the single portrait used by NovelAI and older clients.
+export function characterReferenceFiles(ref) {
+    return ref ? [ref.file, ...(ref.extraFiles ?? [])] : [];
 }
 
 export function setCharacterReference(character, ref) {

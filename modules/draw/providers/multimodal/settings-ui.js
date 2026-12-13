@@ -263,7 +263,8 @@ function bindFrame(document, provider) {
                 });
                 if (!ok) throw new Error(COPY.saveFailed);
             },
-            save: change => whileSaving(() => saveCharacterReference(provider, change, getCurrentUserHandle(), getRequestHeaders)),
+            whileSaving,
+            save: change => saveCharacterReference(provider, change, getCurrentUserHandle(), getRequestHeaders),
         }),
         getSettingsDocument: () => document, updateStatusText: report,
         runSaveButtonTask, withSaveTimeout: task => task,
