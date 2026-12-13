@@ -7,6 +7,7 @@ import { createCharacterReferenceEditor } from '../../shared/character-reference
 import { apiFieldsFor, createDefaultSettings, validateConnection } from './settings-model.js';
 import { createSettingsRepository } from './settings-repository.js';
 import { bindSettingsPresetList } from './settings-preset-list.js';
+import { bindStyleReferences } from './settings-style-references.js';
 import { bindTestView } from './settings-test-view.js';
 import { bindImageApiFields } from './settings-image-api.js';
 import { createApiPresetPage } from '../../shared/api-preset-page.js';
@@ -213,6 +214,107 @@ test('parameter presets save drafts, survive failed writes, switch and delete sa
     bar.destroy();
 });
 
+test('style tiles stage until save, preview, retry, toggle, copy, switch and retire only the last binding', async t => {
+    const { document, window } = parseHTML(PAGE);
+    const provider = 'gemini';
+    const query = selector => document.querySelector(selector);
+    window.prompt = () => 'Copy';
+    window.confirm = () => true;
+    const retired = [], uploads = [];
+    const root = {};
+    const storage = { getStrict: async key => root[key], setAndSave: async (key, value) => { root[key] = value; } };
+    const repo = createSettingsRepository(() => storage, removed => retired.push(...removed));
+    const styles = bindStyleReferences(document, { getCurrentUserHandle: () => 'user', getRequestHeaders: () => ({}) });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem() { return null; }, setItem() {}, removeItem() {} } });
+    const bitmap = globalThis.createImageBitmap;
+    globalThis.createImageBitmap = async () => ({ width: 1800, height: 900, close() {} });
+    t.after(() => {
+        globalThis.createImageBitmap = bitmap;
+        if (original) Object.defineProperty(globalThis, 'localStorage', original);
+        else delete globalThis.localStorage;
+        styles.destroy();
+    });
+    const create = document.createElement.bind(document);
+    t.mock.method(document, 'createElement', tag => {
+        const node = create(tag);
+        if (tag === 'canvas') {
+            node.getContext = () => ({ fillRect() {}, drawImage() {} });
+            node.toBlob = callback => {
+                assert.equal(node.width, 1536);
+                assert.equal(node.height, 768);
+                callback(new Blob([atob(IMAGE)]));
+            };
+        }
+        return node;
+    });
+    t.mock.method(globalThis, 'fetch', async (url, { body }) => {
+        assert.equal(url, '/api/files/upload');
+        uploads.push(JSON.parse(body).name);
+        return new Response('', { status: uploads.length === 2 ? 500 : 200 });
+    });
+    const dialog = query('#mm-style-preview');
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    const picker = query('#mm-style-files');
+    const checkbox = query('[name="styleReferenceEnabled"]');
+    const pick = count => {
+        picker.files = Array.from({ length: count }, () => new Blob(['sample'], { type: 'image/webp' }));
+        picker.dispatchEvent(new window.Event('change'));
+    };
+    let fields;
+    const bar = bindSettingsPresetList({ root: query('[data-presets="params"]'), label: 'Parameters',
+        getState: () => repo.get(provider), listKey: 'paramsPresets', selectionKey: 'selectedParamsPresetId',
+        persist: (mutate, value) => styles.save(value, () => repo.update(provider, mutate)),
+        readFields: () => ({ ...fields, ...styles.read() }),
+        fillFields: value => { fields = value; styles.fill(value); } });
+    t.after(() => bar.destroy());
+    const action = async name => { query(`[data-preset-action="${name}"]`).click(); await nextTurn(); };
+    pick(2);
+    const names = styles.read().styleReferenceFiles;
+    assert.equal(names.length, 2);
+    assert.equal(checkbox.checked, true);
+    assert.equal(bar.isDirty(), true);
+    assert.equal(uploads.length, 0);
+    query('.mm-style-thumb').click();
+    assert.equal(dialog.open, true);
+    dialog.click();
+    assert.equal(dialog.open, false);
+    pick(3);
+    assert.match(query('#mm-style-status').textContent, /4/);
+    await action('save');
+    assert.equal(root.settings, undefined);
+    assert.equal(bar.isDirty(), true);
+    await action('save');
+    assert.deepEqual(uploads, [...names, ...names]);
+    assert.deepEqual(root.settings.paramsPresets[0].styleReferenceFiles, names);
+    assert.equal(bar.isDirty(), false);
+    assert.ok(query('.mm-style-thumb img').src.endsWith(names[0]));
+    assert.equal(query('.mm-style-thumb img').loading, 'lazy');
+    await action('duplicate');
+    assert.equal(root.settings.paramsPresets.length, 2);
+    checkbox.checked = false;
+    await action('save');
+    assert.equal(root.settings.paramsPresets[1].styleReferenceEnabled, false);
+    assert.deepEqual(root.settings.paramsPresets[1].styleReferenceFiles, names);
+    query('.mm-style-remove').click();
+    await action('save');
+    assert.deepEqual(root.settings.paramsPresets[1].styleReferenceFiles, names.slice(1));
+    assert.deepEqual(retired, []);
+    query('.preset-row[data-preset-id="default"]').click();
+    await nextTurn();
+    assert.equal(checkbox.checked, true);
+    assert.deepEqual(styles.read().styleReferenceFiles, names);
+    await action('delete');
+    assert.deepEqual(retired, [names[0]]);
+    assert.equal(uploads.length, 4);
+    query('.mm-style-remove').click();
+    assert.equal(checkbox.disabled, true);
+    await action('save');
+    assert.deepEqual(retired, names);
+});
+
 test('uploaded references reach only the current test request; removed and closed references do not leak', async () => {
     const { window, document } = parseHTML(PAGE);
     window.HTMLElement.prototype.scrollIntoView = () => {};
@@ -220,8 +322,8 @@ test('uploaded references reach only the current test request; removed and close
     const settings = createDefaultSettings(provider);
     const image = new Blob([Uint8Array.from(atob(IMAGE), character => character.charCodeAt(0))], { type: 'image/png' });
     const inputs = [];
-    let finish;
-    const binding = bindTestView({ document, provider, getSettings: () => settings, report: () => {},
+    let finish, saving = false;
+    const binding = bindTestView({ document, provider, getSettings: () => settings, report: () => {}, isSaving: () => saving,
         readBlob: async blob => `data:${blob.type};base64,${IMAGE}`,
         loadRuntime: async () => ({ generateTestImage: (id, input) => {
             assert.equal(id, provider);
@@ -241,10 +343,21 @@ test('uploaded references reach only the current test request; removed and close
     assert.equal($('mm-references').children.length, 2);
     $('mm-references').querySelector('button').click();
     $('mm-prompt').value = 'Retain the frame';
+    saving = true;
+    binding.refreshSubmit();
+    assert.equal($('mm-generate').disabled, true);
+    $('mm-generate').dispatchEvent(new window.Event('click'));
+    await nextTurn();
+    assert.equal(inputs.length, 0);
+    saving = false;
+    binding.refreshSubmit();
+    assert.equal($('mm-generate').disabled, false);
     $('mm-generate').click();
     await nextTurn();
     assert.deepEqual(inputs[0].referenceImages, [{ mimeType: 'image/png', data: IMAGE }]);
     assert.equal(inputs[0].prompt, 'Retain the frame');
+    binding.refreshSubmit();
+    assert.equal($('mm-generate').disabled, true);
     assert.equal(Object.hasOwn(inputs[0].settings, 'referenceImages'), false);
     $('mm-cancel').click();
     assert.equal(inputs[0].signal.aborted, true);

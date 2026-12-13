@@ -19,7 +19,7 @@ export function bindPromptEditor({ document, provider, getState, persist, getPre
     const extra = document.getElementById('mm-extra-prompt-fields');
     const fields = {};
     const editors = {};
-    const blocks = { opening: ['topSystem'], guide: ['tagGuideContent', 'characterReferenceGuide'], rules: ['sceneRules'], tools: ['fieldDescriptions'] };
+    const blocks = { opening: ['topSystem'], guide: ['tagGuideContent', 'characterReferenceGuide', 'styleReferenceGuide'], rules: ['sceneRules'], tools: ['fieldDescriptions'] };
     let draftLayout;
     let owner;
     const readFields = () => ({ ...Object.fromEntries(FIELD_KEYS.map(key => [key, fields[key].value])), layout: draftLayout });
@@ -82,7 +82,7 @@ export function bindPromptEditor({ document, provider, getState, persist, getPre
             field.rows = 5;
             fields[key] = field;
             label.append(create('span', 'form-label', COPY[key]), field);
-            if (key === 'characterReferenceGuide') label.append(create('span', 'form-hint', COPY.characterReferenceGuideHint));
+            if (COPY[`${key}Hint`]) label.append(create('span', 'form-hint', COPY[`${key}Hint`]));
             field.addEventListener('input', () => { layoutEditor.refreshSummaries(); updateDraftNotice(); });
             editor.append(label, button(COPY.restoreDefault, () => {
                 field.value = NATURAL_PROMPT_DEFAULTS[key];
@@ -131,7 +131,7 @@ export function bindPromptEditor({ document, provider, getState, persist, getPre
         try {
             const { type, version, name, ...value } = JSON.parse(await selected.text());
             if (type !== TEMPLATE_FILE_TYPE || version !== TEMPLATE_FILE_VERSION || typeof name !== 'string' || !name.trim()
-                || FIELD_KEYS.some(key => !(key === 'characterReferenceGuide' && value[key] === undefined)
+                || FIELD_KEYS.some(key => !(['characterReferenceGuide', 'styleReferenceGuide'].includes(key) && value[key] === undefined)
                     && typeof value[key] !== 'string')) throw new Error(COPY.invalidPromptImport);
             const layout = value.layout === undefined ? undefined : normalizeLayout(value.layout).layout;
             await bar.saveAs(name.trim(), { ...promptFields(value), layout });

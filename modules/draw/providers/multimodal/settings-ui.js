@@ -29,6 +29,7 @@ import { apiFieldsFor, createDefaultSettings, defaultParams, GEMINI_ASPECT_RATIO
 import { getSettings, loadSettings, subscribeSettings, updateSettingsPersistent } from './settings.js';
 import { bindPromptEditor } from './settings-prompt-editor.js';
 import { bindSettingsPresetList } from './settings-preset-list.js';
+import { bindStyleReferences } from './settings-style-references.js';
 import { bindTestView } from './settings-test-view.js';
 import { bindImageApiFields } from './settings-image-api.js';
 import { MULTIMODAL_COPY as COPY } from './copy.js';
@@ -141,19 +142,37 @@ function bindFrame(document, provider) {
     const paramKeys = Object.keys(defaultParams(provider));
     field('maxImages').min = String(MAX_IMAGES_OVERRIDE_MIN);
     field('maxImages').max = String(MAX_IMAGES_OVERRIDE_MAX);
+    const styles = bindStyleReferences(document, { getCurrentUserHandle, getRequestHeaders });
     const params = bindSettingsPresetList({
-        root: q('[data-presets="params"]'), label: COPY.parameters, getState, persist,
+        root: q('[data-presets="params"]'), label: COPY.parameters, getState,
+        persist: (mutator, fields) => whileSaving(() => styles.save(fields, () => persist(mutator))),
         fieldset: $('mm-params-form'), listKey: 'paramsPresets', selectionKey: 'selectedParamsPresetId',
-        readFields: () => ({ positivePrefix: field('positivePrefix').value, params: Object.fromEntries(paramKeys.map(key => [key, field(key).value])), maxImages: field('maxImages').value === '' ? null : Number(field('maxImages').value) }),
-        fillFields: ({ positivePrefix, params, maxImages }) => {
+        readFields: () => ({
+            positivePrefix: field('positivePrefix').value,
+            params: Object.fromEntries(paramKeys.map(key => [key, field(key).value])),
+            maxImages: field('maxImages').value === '' ? null : Number(field('maxImages').value),
+            ...styles.read(),
+        }),
+        fillFields: ({ positivePrefix, params, maxImages, ...references }) => {
+            styles.fill(references);
             field('positivePrefix').value = positivePrefix;
             field('maxImages').value = maxImages;
             for (const key of paramKeys) field(key).value = params[key];
         },
     });
     const test = bindTestView({ document, provider, getSettings: getState, report,
-        onPreviewChange: () => promptEditor.refreshPreview() });
-    const promptEditor = bindPromptEditor({ document, provider, getState, persist, getPreview: test.getPreview });
+        isSaving: () => globalBusy > 0, onPreviewChange: () => promptEditor.refreshPreview() });
+    async function whileSaving(operation) {
+        globalBusy++;
+        test.refreshSubmit();
+        try { return await operation(); }
+        finally {
+            globalBusy--;
+            test.refreshSubmit();
+        }
+    }
+    const promptEditor = bindPromptEditor({ document, provider, getState,
+        persist: mutator => whileSaving(() => persist(mutator)), getPreview: test.getPreview });
     const apiDefaults = createDefaultSettings(provider);
     const apiFields = apiFieldsFor(provider);
     const sendButtons = [...document.querySelectorAll('[data-send-mode]')];
@@ -196,7 +215,7 @@ function bindFrame(document, provider) {
         getSettings: getState, getSettingsDocument: () => document, querySettings: q,
         containerSelector: '#mm-api-presets', panelSelector: '[data-page="api"]', formSelector: '#mm-api-form',
         readConfig, fillConfig, validateForm: imageApi.validate,
-        persist: async mutator => { await persist(mutator); return true; },
+        persist: async mutator => { await whileSaving(() => persist(mutator)); return true; },
         prompt: (message, fallback) => document.defaultView.prompt(message, fallback),
         confirm: message => document.defaultView.confirm(message),
     });
@@ -206,9 +225,7 @@ function bindFrame(document, provider) {
     for (const button of sendButtons) button.addEventListener('click', () => setSendMode(button.dataset.sendMode));
     on('#mm-api-save', 'click', async event => {
         if (!imageApi.validate()) return;
-        globalBusy++;
-        try { await runSaveButtonTask(event.currentTarget, api.save, { statusElementId: 'mm-api-status' }); }
-        finally { globalBusy--; }
+        await runSaveButtonTask(event.currentTarget, api.save, { statusElementId: 'mm-api-status' });
     });
     const imageTitle = field('imageTitleMode');
     imageTitle.value = shared.imageTitleMode;
@@ -246,11 +263,7 @@ function bindFrame(document, provider) {
                 });
                 if (!ok) throw new Error(COPY.saveFailed);
             },
-            async save(change) {
-                globalBusy++;
-                try { return await saveCharacterReference(provider, change, getCurrentUserHandle(), getRequestHeaders); }
-                finally { globalBusy--; }
-            },
+            save: change => whileSaving(() => saveCharacterReference(provider, change, getCurrentUserHandle(), getRequestHeaders)),
         }),
         getSettingsDocument: () => document, updateStatusText: report,
         runSaveButtonTask, withSaveTimeout: task => task,
@@ -397,6 +410,7 @@ function bindFrame(document, provider) {
             agentSurface?.destroy();
             statusCheck?.abort();
             imageApi.destroy();
+            styles.destroy();
             params.destroy();
             promptEditor.destroy();
             test.destroy();

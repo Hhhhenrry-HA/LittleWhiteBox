@@ -1,3 +1,4 @@
+import references from './reference-image-contract.cjs';
 import { drawNotify } from './draw-toast.js';
 // 共享画图设置与 NovelAI Provider 设置共用现行 settings 根对象；此模块只拥有通用字段。
 import { normalizeGroupPresetState } from './character-group-presets.js';
@@ -282,15 +283,32 @@ async function startNovelReferenceCleanup() {
         getOwner: getCurrentUserHandle,
         getHeaders: getRequestHeaders,
         hasPendingWork: () => hasPendingNovelReferenceWork(getRequestHeaders),
-        async readBindings() {
-            const response = await fetch(`/user/files/${storage.filename}`, {
-                cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000), headers: getRequestHeaders(),
-            });
-            if (response.status === 404) return new Set();
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const saved = (await response.json())?.[SERVER_FILE_KEY];
-            if (!saved || !Array.isArray(saved.characterTags)) throw new Error('无法确认角色图库绑定');
-            return new Set(saved.characterTags.map(character => characterReference(character)?.file));
+        async readBindings(files) {
+            const read = async filename => {
+                const response = await fetch(`/user/files/${filename}`, {
+                    cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000), headers: getRequestHeaders(),
+                });
+                if (response.status === 404) return null;
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const saved = (await response.json())?.[SERVER_FILE_KEY];
+                if (!saved) throw new Error('无法确认参考图绑定');
+                return saved;
+            };
+            const bindings = new Set();
+            if (files.some(file => !references.isStyleReferenceFile(file))) {
+                const saved = await read(storage.filename);
+                if (saved) for (const character of saved.characterTags) bindings.add(characterReference(character)?.file);
+            }
+            if (files.some(references.isStyleReferenceFile)) {
+                const settings = await Promise.all(['openai', 'gemini'].map(provider => read(`LittleWhiteBox_Draw_${provider}.json`)));
+                for (const saved of settings) {
+                    if (!saved) continue;
+                    for (const preset of saved.paramsPresets) {
+                        for (const file of references.validateStyleFiles(preset.styleReferenceFiles)) bindings.add(file);
+                    }
+                }
+            }
+            return bindings;
         },
     });
 }

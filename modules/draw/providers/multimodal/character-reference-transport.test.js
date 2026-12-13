@@ -19,6 +19,8 @@ const require = createRequire(import.meta.url);
 const runtime = require('../../../../server-plugin/littlewhitebox-server/tests/runtime-fixture.js').bundle.createRuntime();
 const owner = 'portrait-owner';
 const file = 'lwb-novel-character-ref-0b2cde11-542d-474d-8bea-962ac6745011.png';
+const styleFile = file.replace('novel-character', 'style');
+const stylePng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN3sAAAAASUVORK5CYII=';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const manual = { mimeType: 'image/jpeg', data: '/9j/4A==' };
 
@@ -35,9 +37,10 @@ async function registerDirectory(t) {
     return join(directory, file);
 }
 
-function prepare(api, referenceImages) {
+function prepare(api, referenceImages, style = false) {
     const provider = api === 'gemini' ? 'gemini' : 'openai';
     const settings = { ...createDefaultSettings(provider), apiKey: 'offline', characterReferences: [{ id: 'a', file }] };
+    if (style) Object.assign(settings.paramsPresets[0], { styleReferenceEnabled: true, styleReferenceFiles: [styleFile] });
     if (provider === 'openai') Object.assign(settings, { imageApi: api, responsesModel: 'caller' });
     const tasks = [{ scene: 'Morning.', resolvedForms: [{ name: 'Alice', libraryCharacterId: 'a' }] }];
     const { items, context, delay } = compileMultimodalBatch(provider, tasks, createGenerationRecipe(provider, settings, { referenceImages }));
@@ -96,6 +99,51 @@ test('manual edit input precedes the required portrait across Images, Responses 
     await assert.rejects(backend(batch), { code: 'character_reference_unreadable' });
     const browser = createMultimodalFrontendTransport('openai');
     await assert.rejects(browser.requestImage(batch.context, batch.items[0]), /角色参考图读取失败/);
+    assert.equal(calls.length, 0);
+});
+
+test('styles follow temporary and identity inputs on both transports, and style-only calls still send images', async t => {
+    const path = await registerDirectory(t);
+    const sample = path.replace(file, styleFile);
+    await writeFile(path, Buffer.from(png, 'base64'));
+    await writeFile(sample, Buffer.from(stylePng, 'base64'));
+    const calls = [];
+    t.mock.method(globalThis, 'fetch', async (url, { body }) => {
+        if (url === '/user/files/' + file) return new Response(await readFile(path));
+        if (url === '/user/files/' + styleFile) return new Response(await readFile(sample));
+        if (url.href.endsWith('/responses')) {
+            const { input, tools } = JSON.parse(body);
+            assert.equal(tools[0].action, 'edit');
+            calls.push(input[0].content.slice(1).map(part => part.image_url.split(',')[1]));
+            const response = { output: [{ type: 'image_generation_call', status: 'completed', result: png }] };
+            return new Response(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response })}\n\n`,
+                { headers: { 'Content-Type': 'text/event-stream' } });
+        }
+        if (url.href.endsWith('/images/edits')) {
+            calls.push(await Promise.all(body.getAll('image[]').map(async image => Buffer.from(await image.arrayBuffer()).toString('base64'))));
+            return Response.json({ data: [{ b64_json: png }] });
+        }
+        calls.push(JSON.parse(body).contents[0].parts.slice(1).map(part => part.inlineData.data));
+        return Response.json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: png } }] } }] });
+    });
+    for (const api of ['images', 'responses', 'gemini']) {
+        const batch = prepare(api, [manual], true);
+        const frontend = createMultimodalFrontendTransport(batch.provider, { decodeImage: decodeFixtureImage });
+        const send = () => frontend.requestImage(batch.context, batch.items[0]);
+        await send();
+        await backend(batch);
+        assert.deepEqual(calls.splice(0), Array(2).fill([manual.data, png, stylePng]));
+        delete batch.items[0].request.characterReferenceFiles;
+        delete batch.items[0].request.referenceImages;
+        await send();
+        await backend(batch);
+        assert.deepEqual(calls.splice(0), [[stylePng], [stylePng]]);
+        await assert.rejects(backend(batch, 'other'), { code: 'style_reference_unreadable' });
+    }
+    await rm(sample);
+    const batch = prepare('images', [], true);
+    await assert.rejects(backend(batch), /画风参考图读取失败/);
+    await assert.rejects(createMultimodalFrontendTransport('openai').requestImage(batch.context, batch.items[0]), /画风参考图读取失败/);
     assert.equal(calls.length, 0);
 });
 

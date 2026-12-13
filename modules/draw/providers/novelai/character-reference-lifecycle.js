@@ -1,4 +1,4 @@
-import contract from './character-reference-contract.cjs';
+import contract from '../../shared/reference-image-contract.cjs';
 import { deleteCharacterReferenceFile } from './character-reference-files.js';
 import { observeBackgroundTask } from '../../../../shared/common/async-errors.js';
 
@@ -72,7 +72,7 @@ async function sweep() {
             if (await hasPendingWork()) retry = true;
             else {
                 // One settings read for the entire cleanup batch.
-                const bindings = await readBindings();
+                const bindings = await readBindings(due.map(([, entry]) => entry.name));
                 for (const [key, entry] of due) {
                     if (getOwner() !== owner || held.has(key) || pending.get(key) !== entry) continue;
                     try {
@@ -94,14 +94,14 @@ async function sweep() {
                         }
                     } catch (error) {
                         retry = true;
-                        console.warn('[Draw] 角色参考图清理将重试', error);
+                        console.warn('[Draw] 参考图清理将重试', error);
                     }
                 }
             }
         }
     } catch (error) {
         retry = true;
-        console.warn('[Draw] 角色参考图清理将重试', error);
+        console.warn('[Draw] 参考图清理将重试', error);
     } finally {
         sweeping = false;
         const remaining = [...pending.values()].filter(entry => entry.owner === owner);
@@ -120,7 +120,7 @@ export function resumeNovelReferenceCleanup(options) {
     try {
         for (const key of Object.keys(localStorage).filter(key => key.startsWith(prefix))) {
             const name = key.slice(prefix.length);
-            if (!contract.isCharacterReferenceFile(name) || pending.has(key)) continue;
+            if (!contract.isStoredReferenceFile(name) || pending.has(key)) continue;
             pending.set(key, { owner, name, deadline: Number(localStorage.getItem(key)) || 0 });
         }
     } catch (error) { console.warn('[Draw] 无法恢复角色参考图清理记录', error); }

@@ -4,7 +4,7 @@ const { MAX_TIMEOUT_MS } = require('../providers/upstream.js');
 const vertexContract = require('../../../agent-core/vertex-contract.cjs');
 const { NATIVE_SIMPLE, TOOL_MODE_OPTIONS, isToolModeProvider } = require('../../../agent-core/tool-mode-contract.cjs');
 const { normalizeImageApiContext } = require('../providers/image-api.js');
-const { validateReferenceImages } = require('../../shared/reference-image-contract.cjs');
+const { validateReferenceImages, validateStyleFiles } = require('../../shared/reference-image-contract.cjs');
 const { isCharacterReferenceFile } = require('../../providers/novelai/character-reference-contract.cjs');
 const { readOpenAiImageApi } = require('../../shared/multimodal-image-protocol.cjs');
 
@@ -390,7 +390,7 @@ function validateGenerationRecipe(provider, value, imageCount) {
         requireString(recipe.negativePromptOverride, `${path}.negativePromptOverride`, { allowEmpty: true });
     } else if (NATURAL_IMAGE_PROVIDERS.has(provider)) {
         const fields = ['apiBaseUrl', 'apiKey', 'timeout', 'delayMs', 'params', 'referenceImages', 'positivePrefix'];
-        const allowed = [...fields, 'characterReferences', 'characterReferenceGuide'];
+        const allowed = [...fields, 'characterReferences', 'characterReferenceGuide', 'styleReferenceFiles', 'styleReferenceGuide'];
         if (provider === 'openai') allowed.push('imageApi', 'responsesModel');
         recipe = assertExactKeys(value, allowed, path, fields);
         if (recipe.characterReferences !== undefined) {
@@ -405,6 +405,7 @@ function validateGenerationRecipe(provider, value, imageCount) {
                 ids.add(entry.id);
             }
         }
+        if (recipe.styleReferenceGuide !== undefined) requireString(recipe.styleReferenceGuide, `${path}.styleReferenceGuide`, { allowEmpty: true });
         if (recipe.characterReferenceGuide !== undefined) requireString(recipe.characterReferenceGuide, `${path}.characterReferenceGuide`, { allowEmpty: true });
         requireString(recipe.positivePrefix, `${path}.positivePrefix`, { allowEmpty: true });
         requirePositiveNumber(recipe.timeout, `${path}.timeout`);
@@ -412,6 +413,7 @@ function validateGenerationRecipe(provider, value, imageCount) {
         assertPlainObject(recipe.params, `${path}.params`);
         try {
             normalizeImageApiContext({ url: recipe.apiBaseUrl, key: recipe.apiKey }, { urlField: `${path}.apiBaseUrl`, keyField: `${path}.apiKey` });
+            validateStyleFiles(recipe.styleReferenceFiles);
             validateReferenceImages(recipe.referenceImages, `${path}.referenceImages`);
             if (provider === 'openai') readOpenAiImageApi(recipe);
         } catch (error) {

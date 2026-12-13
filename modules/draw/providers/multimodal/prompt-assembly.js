@@ -18,13 +18,15 @@ export function assembleNaturalCharacters({ chars = [], resolvedForms = [] }) {
     });
 }
 
-function referenceInstructions(portraits, count, guide) {
-    if (!portraits.length) return '';
+function referenceInstructions(portraits, count, { characterReferenceGuide, styleReferenceFiles = [], styleReferenceGuide }) {
+    if (!portraits.length && !styleReferenceFiles.length) return '';
     return paragraphs([
         count === 1 ? 'Image 1 is the user-supplied input for the requested edit or reference.' : '',
         count > 1 ? `Images 1–${count} are user-supplied inputs for the requested edit or reference.` : '',
         portraits.map(({ name }, index) => `Image ${count + index + 1}: character reference for ${name}.`).join('\n'),
-        guide,
+        styleReferenceFiles.map((_, index) => `Image ${count + portraits.length + index + 1}: artistic style reference.`).join('\n'),
+        portraits.length ? characterReferenceGuide : '',
+        styleReferenceFiles.length ? styleReferenceGuide : '',
     ]);
 }
 
@@ -34,7 +36,7 @@ export function assembleNaturalPrompt(task, recipe = {}, portraits = []) {
     return {
         positive: paragraphs([recipe.positivePrefix, task.scene,
             ...characterPrompts.map(character => paragraphs([character.name, character.prompt])),
-            referenceInstructions(portraits, count, recipe.characterReferenceGuide)]),
+            referenceInstructions(portraits, count, recipe)]),
         negative: '',
         characterPrompts,
     };

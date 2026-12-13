@@ -1,4 +1,4 @@
-import { getActiveParamsPreset, getEffectiveParams, providerDefinition } from './settings-model.js';
+import { activeStyleFiles, getActiveParamsPreset, getEffectiveParams, providerDefinition } from './settings-model.js';
 import { NON_EXPLICIT_ILLUSTRATION_INSTRUCTION, NATURAL_PROMPT_DEFAULTS } from './prompts.js';
 import { MULTIMODAL_COPY as COPY } from './copy.js';
 import { assembleNaturalCharacters } from './prompt-assembly.js';
@@ -59,9 +59,12 @@ export function generationGuidance(provider, settings, input = {}) {
         exclusions: input.negativePrompt ?? '',
         characters: input.characterPrompts ?? [],
         referenceImageCount: input.referenceImages?.length ?? 0,
+        ...(activeStyleFiles(preset).length ? {
+            styleReferenceUsage: 'The image service receives artistic style examples for every image. Follow the written style request and leave unspecified rendering choices to those examples. Plan the composition independently. Leave image numbering to the image service.',
+        } : {}),
         ...(names.length ? {
             characterIdentityReferences: [...new Set(names)],
-            characterReferenceUsage: 'The image service receives identity references only for listed characters depicted in each image. Include only visible characters. Describe their current outfits, pose and expression. Leave image numbering to the image service.',
+            characterReferenceUsage: 'The image service receives facial identity references for listed characters visible in each image. Choose the camera viewpoint from the story and user request. In action, specify the visible head angle relative to the camera separately from gaze direction, along with body pose, movement and expression. In costume, describe the current story outfit. Leave image numbering to the image service.',
         } : {}),
     });
 }

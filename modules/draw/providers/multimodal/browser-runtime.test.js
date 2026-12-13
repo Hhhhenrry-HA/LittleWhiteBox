@@ -120,6 +120,36 @@ for (const sendMode of ['frontend', 'backend']) {
 }
 
 for (const provider of ['gemini', 'openai']) {
+    test(`${provider}: style-only public, text and automatic floor requests prepare backend files`, async () => {
+        const h = await setup(['A quiet field.'], {
+            'draw-run-browser.js': `export async function submitProviderDrawRun(options) {
+                await options.preparePlanner({maxPlanImages: 1});
+                globalThis.__drawJourneyReview.recipe = options.createGenerationRecipe();
+                return {status: 'accepted'};
+            }`,
+        });
+        const { host, api } = h;
+        const runtime = api.multimodalProviders[provider];
+        const sample = 'lwb-style-ref-0b2cde11-542d-474d-8bea-962ac6745011.png';
+        host.defaultSettings = id => {
+            const settings = api.createDefaultSettings(id);
+            Object.assign(settings.paramsPresets[0], { styleReferenceEnabled: true, styleReferenceFiles: [sample] });
+            return settings;
+        };
+        host.floorTasks = [{ scene: 'Grassy hills', placement: { mode: 'tail' } }];
+        let prepared = 0;
+        globalThis.fetch = async () => { prepared++; return Response.json({ ok: true }); };
+        try {
+            await runtime.init();
+            await runtime.publicGeneration.generate({ prompt: 'Quiet field' }, { ...host.defaultSettings(provider), apiKey: 'offline', sendMode: 'backend' });
+            await runtime.facade.generateImagesFromText({ source: 'ebook', text: 'Grass.' });
+            await runtime.facade.generateAndInsertImages({ messageId: 0, automatic: true });
+            assert.equal(prepared, 3);
+            assert.deepEqual(host.recipe.styleReferenceFiles, [sample]);
+            assert.equal(host.imageRequests.length, 2);
+            for (const request of host.imageRequests) assert.deepEqual(request.items[0].request.styleReferenceFiles, [sample]);
+        } finally { runtime.cleanup(); h.stop(); }
+    });
     test(`${provider}: browser text drawing saves both delivered pictures and real HTTP failures`, async () => {
         const { host, api, stop } = await setup(['text']);
         const runtime = api.multimodalProviders[provider];
@@ -197,6 +227,7 @@ for (const provider of ['gemini', 'openai']) for (const sendMode of ['frontend',
     test(`${provider} ${sendMode}: author text survives direct, floor and repeated redraw with the same gallery request`, async () => {
         const style = '90s film snapshot.authentic grain，平涂上色，干净无噪点';
         const scene = 'Morning light in an orphanage doorway.';
+        let currentStyle;
         const file = 'lwb-novel-character-ref-0b2cde11-542d-474d-8bea-962ac6745011.png';
         const shared = { characterTags: [
             { id: 'mia', name: 'Mia', aliases: ['Robin'], characterReference: { file: file.replace('5011', '5012'), providers: [provider] } },
@@ -220,6 +251,7 @@ for (const provider of ['gemini', 'openai']) for (const sendMode of ['frontend',
         host.defaultSettings = id => {
             const settings = api.createDefaultSettings(id);
             settings.paramsPresets[0].positivePrefix = style;
+            if (currentStyle) Object.assign(settings.paramsPresets[0], { styleReferenceEnabled: true, styleReferenceFiles: [currentStyle] });
             return settings;
         };
         const sent = [];
@@ -230,14 +262,15 @@ for (const provider of ['gemini', 'openai']) for (const sendMode of ['frontend',
                 prepared++;
                 return Response.json({ ok: true });
             }
-            if (url === '/user/files/' + activeFile) return new Response(Uint8Array.from(atob(png), v => v.charCodeAt(0)));
+            if (url === '/user/files/' + activeFile || url === '/user/files/' + currentStyle) return new Response(Uint8Array.from(atob(png), v => v.charCodeAt(0)));
             if (provider === 'gemini') {
                 const parts = JSON.parse(options.body).contents[0].parts;
                 assert.deepEqual(parts[1].inlineData, { mimeType: 'image/png', data: png });
+                assert.equal(parts.length, currentStyle ? 3 : 2);
                 sent.push(parts[0].text);
             } else {
                 assert.match(url.href, /images\/edits$/);
-                assert.equal(options.body.getAll('image[]').length, 1);
+                assert.equal(options.body.getAll('image[]').length, currentStyle ? 2 : 1);
                 sent.push(options.body.get('prompt'));
             }
             return Response.json(provider === 'gemini' ? { candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: png } }] } }] }
@@ -245,6 +278,7 @@ for (const provider of ['gemini', 'openai']) for (const sendMode of ['frontend',
         };
         host.onSubmit = job => {
             assert.deepEqual(job.items[0].request.characterReferenceFiles, [activeFile]);
+            assert.deepEqual(job.items[0].request.styleReferenceFiles, currentStyle ? [currentStyle] : undefined);
             sent.push(...job.items.map(({ request: { payload } }) => provider === 'gemini' ? payload.contents[0].parts[0].text : payload.prompt));
         };
         const runtime = api.multimodalProviders[provider];
@@ -260,6 +294,7 @@ for (const provider of ['gemini', 'openai']) for (const sendMode of ['frontend',
             for (let repeat = 0; repeat < 2; repeat++) {
                 assert.equal(preview.characterPrompts[0].libraryCharacterId, 'robin');
                 activeFile = file.replace('5011', String(5013 + repeat));
+                currentStyle = activeFile.replace('novel-character', 'style');
                 api.getSharedDrawSettings().characterTags[1].characterReference.file = activeFile;
                 const slotId = floor.images[0].slotId;
                 if (!h.messages[0].mes.includes(`[image:${slotId}]`)) h.messages[0].mes += ` [image:${slotId}]`;
@@ -269,6 +304,7 @@ for (const provider of ['gemini', 'openai']) for (const sendMode of ['frontend',
                 ({ preview } = await api.getDisplayPreviewForSlot(slotId));
                 assert.equal(preview.positive, sent.at(-1));
             }
+            assert.deepEqual(sent.map(prompt => prompt.split('Image 2: artistic style reference.').length - 1), [0, 0, 1, 1]);
             assert.equal(sent.length, 4);
             assert.equal(prepared, sendMode === 'backend' ? 4 : 0);
             assert.equal(host.plannerInputs.length, 4);
@@ -586,6 +622,62 @@ for (const origin of ['localhost', 'LAN HTTP']) test(`${origin}: two tabs merge 
     } finally { second.stop(); first.stop(); }
 });
 
+test('preset saves reuse the page cache and cleanup retains disabled styles in either provider', async t => {
+    const files = new Map(), deleted = [], requests = [];
+    const stored = {};
+    Object.defineProperties(stored, {
+        getItem: { value: key => stored[key] },
+        setItem: { value: (key, value) => { stored[key] = value; } },
+        removeItem: { value: key => { delete stored[key]; } },
+    });
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: stored });
+    t.after(() => {
+        if (original) Object.defineProperty(globalThis, 'localStorage', original);
+        else delete globalThis.localStorage;
+    });
+    const a = await setup(['Field'], { 'settings.js': null },
+        ['../providers/multimodal/settings.js', '../providers/novelai/character-reference-lifecycle.js']);
+    const style = 'lwb-style-ref-0b2cde11-542d-474d-8bea-962ac6745011.png';
+    const other = style.replace('5011', '5012');
+    const orphan = style.replace('5011', '5013');
+    try {
+        globalThis.fetch = async (url, options) => {
+            requests.push(options.method || 'GET');
+            if (url === '/api/files/upload') {
+                await a.settle(2);
+                const { name, data } = JSON.parse(options.body);
+                files.set('/user/files/' + name, JSON.parse(Buffer.from(data, 'base64').toString('utf8')));
+                return Response.json({});
+            }
+            if (url === '/api/files/delete') {
+                deleted.push(JSON.parse(options.body).path.split('/').at(-1));
+                return Response.json({});
+            }
+            return files.has(url) ? Response.json(files.get(url)) : new Response(null, { status: 404 });
+        };
+        await a.api.loadSharedDrawSettings();
+        await a.settle();
+        await a.api.loadSettings('openai');
+        await a.api.loadSettings('openai');
+        await Promise.all([
+            a.api.updateSettingsPersistent('openai', draft => { draft.paramsPresets[0].styleReferenceFiles = [style]; }),
+            a.api.updateSettingsPersistent('openai', draft => { draft.mode = 'auto'; }),
+        ]);
+        const fresh = await a.api.loadSettings('openai');
+        assert.deepEqual(requests, ['GET', 'POST', 'POST']);
+        assert.equal(fresh.mode, 'auto');
+        assert.deepEqual(fresh.paramsPresets[0].styleReferenceFiles, [style]);
+        assert.equal(fresh.paramsPresets[0].styleReferenceEnabled, false);
+        await a.api.updateSettingsPersistent('gemini', draft => { draft.paramsPresets[0].styleReferenceFiles = [other]; });
+        t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10000 });
+        a.api.queueNovelReferenceCleanup('review-user', [style, other, orphan]);
+        t.mock.timers.tick(12001);
+        await a.settle();
+        assert.deepEqual(deleted, [orphan]);
+    } finally { a.stop(); }
+});
+
 test('only enabled roles and providers enter the snapshot, with a private fingerprint for image replacements', async () => {
     const file = 'lwb-novel-character-ref-0b2cde11-542d-474d-8bea-962ac6745011.png';
     const characterReference = { file, providers: ['gemini'] };
@@ -658,7 +750,19 @@ test('a delayed snapshot protects its original portrait past cleanup and release
     const deleted = [];
     try {
         const input = { prompt: 'Alice' };
+        const sample = file.replace('novel-character', 'style');
+        let active = sample;
+        host.defaultSettings = id => {
+            const settings = api.createDefaultSettings(id);
+            Object.assign(settings.paramsPresets[0], { styleReferenceEnabled: true, styleReferenceFiles: [active] });
+            return settings;
+        };
         const snapshot = await facade.getGenerationSnapshot(input);
+        active = sample.replace('5011', '5014');
+        const later = await facade.getGenerationSnapshot(input);
+        assert.notDeepEqual(snapshot.fingerprint, later.fingerprint);
+        assert.ok(!JSON.stringify(snapshot.fingerprint).includes(sample));
+        later.dispose();
         t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10000 });
         Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { setItem() {}, removeItem() {} } });
         globalThis.fetch = async (url, options) => {
@@ -668,17 +772,18 @@ test('a delayed snapshot protects its original portrait past cleanup and release
         api.resumeNovelReferenceCleanup({ getOwner: () => 'review-user', getHeaders: () => ({}),
             readBindings: async () => new Set(), hasPendingWork: async () => false });
         api.getSharedDrawSettings().characterTags[0].characterReference.file = file.replace('5011', '5012');
-        api.queueNovelReferenceCleanup('review-user', [file]);
+        api.queueNovelReferenceCleanup('review-user', [file, sample]);
         t.mock.timers.tick(12001);
         await h.settle();
         assert.deepEqual(deleted, []);
         try {
             await facade.generateImage({ ...input, generationConfig: snapshot.execution, presentCharacters: snapshot.presentCharacters });
             assert.deepEqual(host.imageRequests[0].items[0].request.characterReferenceFiles, [file]);
+            assert.deepEqual(host.imageRequests[0].items[0].request.styleReferenceFiles, [sample]);
         } finally { snapshot.dispose(); }
         t.mock.timers.tick(30001);
         await h.settle();
-        assert.deepEqual(deleted, [file]);
+        assert.deepEqual(deleted, [file, sample]);
     } finally {
         if (original) Object.defineProperty(globalThis, 'localStorage', original);
         else delete globalThis.localStorage;

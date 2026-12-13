@@ -35,7 +35,7 @@ export function createMultimodalFrontendTransport(provider, { fetchImage = (...a
         const attempt = createImageRequestAttempt();
         let timeout;
         try {
-            const resolved = await references.resolveCharacterImages(item.request, loadCharacterReference, compressPortrait, signal);
+            const resolved = await references.resolveStoredImages(item.request, loadCharacterReference, compressPortrait, signal);
             const { url, ...request } = adapter.request(context, resolved);
             if (await onStarting?.() === false) return null;
             timeout = AbortSignal.timeout(item.timeout);
@@ -83,7 +83,8 @@ export function createMultimodalFrontendTransport(provider, { fetchImage = (...a
             const result = provider === 'openai' && context.imageApi === 'responses' && timeout?.aborted && !signal?.aborted
                 && ['AbortError', 'TimeoutError'].includes(error?.name)
                 ? { code: protocol.OPENAI_IMAGE_CODES.timedOut } : error;
-            const count = (item.request.referenceImages?.length || 0) + (item.request.characterReferenceFiles?.length || 0);
+            const count = (item.request.referenceImages?.length || 0) + (item.request.characterReferenceFiles?.length || 0)
+                + (item.request.styleReferenceFiles?.length || 0);
             throw attempt.failure(provider === 'openai' ? formatOpenAiImageError(result, count) : result);
         }
     }, { signal, onQueued });

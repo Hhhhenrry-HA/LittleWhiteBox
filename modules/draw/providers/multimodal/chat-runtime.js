@@ -39,6 +39,7 @@ import {
 } from '../../shared/backend-image-jobs.js';
 import { submitRecoverableImageJob } from '../../shared/recoverable-image-jobs.js';
 import { buildPlannerOptions, planDirectInput, runMultimodalScenePlan } from './planning.js';
+import references from '../../shared/reference-image-contract.cjs';
 import { compileMultimodalBatch, createGenerationRecipe, openAiImageMetadata } from './compiler.js';
 import { getSizeOptions as providerSizeOptions, providerDefinition } from './settings-model.js';
 import { getSettings, loadSettings, subscribeSettings, updateSettingsPersistent as updateProviderSettings } from './settings.js';
@@ -99,7 +100,7 @@ export function createMultimodalChatRuntime(provider, client, { openSettings, cl
             scope.signal.throwIfAborted();
             if (!hasImageBackendJobsCapability(status)) throw new Error(IMAGE_JOBS_UNAVAILABLE_MESSAGE);
             const { context, delay, items } = compiledBatch;
-            if (items.some(item => item.request.characterReferenceFiles?.length)) {
+            if (items.some(item => references.hasStoredReferences(item.request))) {
                 await prepareNovelReferenceBackend(getRequestHeaders, scope.signal);
                 checkChat?.();
                 signal?.throwIfAborted();
@@ -251,7 +252,9 @@ export function createMultimodalChatRuntime(provider, client, { openSettings, cl
                     const { selected, plannerOptions } = await planOptions();
                     if (recipe.characterReferences) {
                         recipe.characterReferences = referencesInCast(recipe.characterReferences, plannerOptions.presentCharacters);
-                        if (recipe.characterReferences.length) await prepareNovelReferenceBackend(getRequestHeaders, signal);
+                    }
+                    if (recipe.characterReferences?.length || recipe.styleReferenceFiles?.length) {
+                        await prepareNovelReferenceBackend(getRequestHeaders, signal);
                     }
                     const options = selected ? selectionPlannerOptions(selected, plannerOptions) : { ...plannerOptions, maxPlanImages };
                     return prepareScenePlannerInput({ ...options, executionTarget: 'server' });

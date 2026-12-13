@@ -56,6 +56,7 @@ for (const provider of ['gemini', 'openai']) {
         ], { includeLibraryIdentity: true });
         const guidance = JSON.parse(generationGuidance(provider, settings, { presentCharacters: roster }));
         assert.deepEqual(guidance.characterIdentityReferences, ['Robin', 'Mia']);
+        assert.match(guidance.characterReferenceUsage, /head angle relative to the camera separately from gaze direction/);
         const tasks = [...planned(finalScene, [{ name: 'Mia' }, { name: 'Rob', form: 'Night' }, { name: 'Robin' }], roster),
             ...planned('Empty street.', [], roster)];
         const recipe = createGenerationRecipe(provider, settings, { referenceImages: [ref] });
@@ -90,6 +91,45 @@ for (const provider of ['gemini', 'openai']) {
         assert.deepEqual(request.referenceImages, [ref]);
         assert.equal(original.prompt, 'RAW_SCENE');
         assert.throws(() => buildMultimodalRequest(provider, { ...original, params: getEffectiveParams(provider, settings) }));
+    });
+    test(`${provider}: style-only scenery, mixed numbering, old presets and shared limits`, () => {
+        const settings = createDefaultSettings(provider);
+        const preset = settings.paramsPresets[0];
+        delete preset.styleReferenceFiles;
+        delete preset.styleReferenceEnabled;
+        delete settings.promptPresets[0].styleReferenceGuide;
+        const legacy = normalizeSettings(provider, settings);
+        assert.deepEqual(legacy.paramsPresets[0].styleReferenceFiles, []);
+        assert.equal(legacy.paramsPresets[0].styleReferenceEnabled, false);
+        assert.match(legacy.promptPresets[0].styleReferenceGuide, /brushwork/);
+        const first = 'lwb-style-ref-0b2cde11-542d-474d-8bea-962ac6745011.png';
+        const files = [first, first.replace('5011', '5012')];
+        Object.assign(preset, { styleReferenceFiles: files, styleReferenceEnabled: true });
+        settings.characterReferences = [{ id: 'a', file: first.replace('style', 'novel-character') }];
+        settings.promptPresets[0].styleReferenceGuide = 'Use the brushwork.';
+        const guidance = generationGuidance(provider, settings);
+        assert.ok(!guidance.includes(first));
+        assert.ok(JSON.parse(guidance).styleReferenceUsage);
+        const tasks = [{ scene: 'Rain.' }, { scene: 'Dawn.', referenceImages: [ref],
+            resolvedForms: [{ name: 'Alice', libraryCharacterId: 'a' }] }];
+        const recipe = createGenerationRecipe(provider, settings);
+        const { artifacts } = compileMultimodalBatchFor(provider, tasks, recipe);
+        for (const item of artifacts) assert.deepEqual(item.request.styleReferenceFiles, files);
+        assert.equal(artifacts[0].promptData.positive, 'Rain.\n\nImage 1: artistic style reference.\nImage 2: artistic style reference.\n\nUse the brushwork.');
+        const text = artifacts[1].promptData.positive;
+        assert.match(text, /Image 2: character reference for Alice\./);
+        assert.match(text, /Reconstruct the same face from the viewpoint and head angle required by the current scene/);
+        assert.match(text, /Do not copy the character reference's pose, outfit, camera angle/);
+        assert.match(text, /Image 3: artistic style reference\.\nImage 4: artistic style reference\./);
+        assert.ok(text.endsWith('Use the brushwork.'));
+        assert.throws(() => compileMultimodalBatchFor(provider, [{ ...tasks[1], referenceImages: Array(12).fill(ref) }], recipe), /14/);
+        for (const invalid of [[first, first], ['../' + first], [settings.characterReferences[0].file], Array(5).fill(first)]) {
+            assert.throws(() => compileMultimodalBatchFor(provider, tasks, { ...recipe, styleReferenceFiles: invalid }), /画风/);
+        }
+        preset.styleReferenceEnabled = false;
+        const disabled = createGenerationRecipe(provider, normalizeSettings(provider, settings));
+        assert.equal(disabled.styleReferenceFiles, undefined);
+        assert.equal(compileMultimodalBatchFor(provider, tasks, disabled).artifacts[0].promptData.positive, 'Rain.');
     });
     test(`${provider}: scenery keeps the author style without inserting unused characters`, () => {
         const settings = createDefaultSettings(provider);
@@ -146,13 +186,15 @@ const compileMultimodalBatchFor = (provider, tasks, recipe) => (provider === 'ge
 test('saved composition defaults upgrade per field and preserve custom or empty instructions', () => {
     const oldRules = 'Choose a moment with a visible change in action, expression or setting. Let pose, distance and lighting carry the mood.';
     const oldGuide = 'Write in natural sentences. Introduce the subject and action, then describe the framing, surroundings and light. For an edit, name what should stay the same and what should look different.';
+    const oldPortraitGuide = `Use each numbered character reference only for the named person's identity. Preserve their facial features, hair, age and proportions, following explicit changes in the story and the selected character form.
+Render them in the requested style. Use the current scene for clothing, pose, expression, camera and setting. Do not copy the reference background or composition. Keep each person's features distinct.`;
     const settings = createDefaultSettings('openai');
     const [preset] = settings.promptPresets;
     const [compositionGuide] = preset.tagGuideContent.split('\n\n## 画风适配');
     settings.promptPresets = [
-        { ...preset, sceneRules: oldRules, tagGuideContent: oldGuide },
-        { ...preset, id: 'custom', name: 'Custom', sceneRules: '固定长镜头', tagGuideContent: oldGuide },
-        { ...preset, id: 'empty', name: 'Empty', sceneRules: oldRules, tagGuideContent: '' },
+        { ...preset, sceneRules: oldRules, tagGuideContent: oldGuide, characterReferenceGuide: oldPortraitGuide },
+        { ...preset, id: 'custom', name: 'Custom', sceneRules: '固定长镜头', tagGuideContent: oldGuide, characterReferenceGuide: '只参考眼睛' },
+        { ...preset, id: 'empty', name: 'Empty', sceneRules: oldRules, tagGuideContent: '', characterReferenceGuide: '' },
         { ...preset, id: 'composition', name: 'Composition', tagGuideContent: compositionGuide },
         { ...preset, id: 'edited', name: 'Edited', tagGuideContent: compositionGuide + '\n按水彩画法处理' },
     ];
@@ -260,7 +302,8 @@ test('prepared natural planning retains style and selected library characters ac
 
 test('settings writes serialize mutators and publish only confirmed changes', async () => {
     let disk, fail = false;
-    const repository = createSettingsRepository(() => ({ getStrict: async () => null, setAndSave: async (_key, value) => {
+    const repository = createSettingsRepository(() => ({ getStrict: async () => null, setAndSave: async (_key, value, options) => {
+        assert.equal(options.silent, false);
         if (fail) throw new Error('disk_failed');
         disk = structuredClone(value);
     } }));

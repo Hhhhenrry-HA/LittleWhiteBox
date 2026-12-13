@@ -1,6 +1,7 @@
 import { MediaApiError } from '../../../../shared/media-api.js';
 import { runPublicImageJob } from '../../shared/public-image-job.js';
 import { validateDrawParams } from '../../shared/public-api.js';
+import references from '../../shared/reference-image-contract.cjs';
 import { compileMultimodalBatch, createGenerationRecipe, validateMultimodalInput } from './compiler.js';
 import { defaultParams, getActiveParamsPreset } from './settings-model.js';
 
@@ -32,7 +33,7 @@ export function createDirectGeneration(provider, { jobs, frontend, plan, snapsho
                 ...(artifact.providerMetadata ? { providerMetadata: artifact.providerMetadata } : {}) });
             const requestItem = { ...item, request: { ...item.request, resultMode: 'all' } };
             if (settings.sendMode === 'backend') {
-                if (item.request.characterReferenceFiles?.length) await prepareReferences(signal);
+                if (references.hasStoredReferences(item.request)) await prepareReferences(signal);
                 return runPublicImageJob(jobs, { provider, context, delay, items: [requestItem] }, { signal, onProgress });
             }
             return frontend.requestImage(context, requestItem, { signal,

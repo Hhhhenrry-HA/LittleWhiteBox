@@ -147,11 +147,16 @@ for (const provider of ['gemini', 'openai']) test(`${provider}: built backend re
         { libraryCharacterId: 'absent', name: 'Absent', appearance: 'silver hair' }];
     settings.characterReferences = [{ id: 'robin', file }, { id: 'absent', file: file.replace('5011', '5012') }];
     settings.promptPresets[0].characterReferenceGuide = 'Keep identity only.';
+    const sample = file.replace('novel-character', 'style');
+    Object.assign(settings.paramsPresets[0], { styleReferenceEnabled: true, styleReferenceFiles: [sample] });
+    settings.promptPresets[0].styleReferenceGuide = 'Keep brush strokes only.';
     const prepared = await preparedFor('openai-compatible', {}, {
         ...naturalPlannerOptions(provider, settings, { presentCharacters: knownCharacters }), presentCharacters: knownCharacters,
     });
     assert.ok(!JSON.stringify(prepared.planner.prompt).includes(file));
     assert.ok(!JSON.stringify(prepared.planner.prompt).includes('Keep identity only.'));
+    assert.ok(!JSON.stringify(prepared.planner.prompt).includes(sample));
+    assert.ok(!JSON.stringify(prepared.planner.prompt).includes('Keep brush strokes only.'));
     const accepted = validate(createScenePlannerEnvelope({ runId: `author-style-${provider}`, imageProvider: provider, prepared,
         generationRecipe: createGenerationRecipe(provider, settings) })).envelope;
     const result = { toolCalls: [{ name: 'submit_scene_plan', arguments: { images: [{ insert_after: 1,
@@ -161,7 +166,8 @@ for (const provider of ['gemini', 'openai']) test(`${provider}: built backend re
     assert.deepEqual(batch.items[0].request.characterReferenceFiles, [file]);
     const payload = batch.items[0].request.payload;
     const text = provider === 'gemini' ? payload.contents[0].parts[0].text : payload.prompt;
-    assert.ok(text.endsWith('Image 1: character reference for Robin.\n\nKeep identity only.'));
+    assert.deepEqual(batch.items[0].request.styleReferenceFiles, [sample]);
+    assert.ok(text.endsWith('Image 1: character reference for Robin.\n\nImage 2: artistic style reference.\n\nKeep identity only.\n\nKeep brush strokes only.'));
     for (const value of [style, 'chestnut hair', 'school blazer', 'straightening a collar']) assert.equal(text.split(value).length - 1, 1);
     for (const value of ['blond hair', 'silver hair']) assert.equal(text.includes(value), false);
     const metadata = runtime.buildDisplayMetadata(batch.artifacts[0]);

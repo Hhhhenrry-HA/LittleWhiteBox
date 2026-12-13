@@ -1,3 +1,4 @@
+import { activeStyleFiles, getActiveParamsPreset } from './settings-model.js';
 import { getCurrentUserHandle } from '../../../../../../../user.js';
 import { characterLibraryFromSettings, selectEnabledCharacters } from '../../shared/character-library.js';
 import { referenceForProvider } from '../../shared/character-reference.js';
@@ -20,7 +21,8 @@ export function captureReferenceSettings(provider, settings, shared, cast) {
 }
 
 export function holdReferenceSnapshot(settings) {
-    const files = settings.characterReferences.map(binding => binding.file);
+    const files = (settings.characterReferences ?? []).map(binding => binding.file);
+    files.push(...activeStyleFiles(getActiveParamsPreset(settings)));
     if (files.length) return holdNovelReferenceFiles(getCurrentUserHandle(), files);
 }
 

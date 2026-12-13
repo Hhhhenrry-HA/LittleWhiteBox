@@ -103,7 +103,7 @@ export function createBackendItemError(item, { imageApi } = {}) {
         status: Number.isInteger(raw?.status) ? raw.status : 0,
         code: String(raw?.code || 'backend_item_failed'),
     });
-    if (['character_reference_unreadable', 'character_reference_too_large'].includes(error.code)) {
+    if (['character_reference_unreadable', 'style_reference_unreadable', 'character_reference_too_large'].includes(error.code)) {
         return withImageRequestOutcome(error, ImageRequestOutcome.NOT_SUBMITTED);
     }
     const outcome = imageApi || error.code === protocol.OPENAI_IMAGE_CODES.interrupted ? openAiResultOutcome(error) : undefined;

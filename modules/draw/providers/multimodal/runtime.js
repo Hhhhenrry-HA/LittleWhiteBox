@@ -33,8 +33,14 @@ export function createMultimodalPublicGeneration(provider, jobs = client, plan =
     } };
 }
 
-export async function captureMultimodalGeneration(execution, input, resolveScene = resolveDrawAgentProviderConfig, provider) {
-    const { apiBaseUrl, apiKey, timeout, sendMode, imageApi, responsesModel, overrideSize, paramsPresets, selectedParamsPresetId, promptPresets, selectedPromptPresetId } = execution;
+export function captureMultimodalGeneration(execution, input, resolveScene = resolveDrawAgentProviderConfig, provider) {
+    // A style preset can be replaced while the scene connection is still loading.
+    return withHeldReferences(execution, settings => prepareSnapshot(settings, input, resolveScene, provider));
+}
+
+async function prepareSnapshot(execution, input, resolveScene, provider) {
+    const { apiBaseUrl, apiKey, timeout, sendMode, imageApi, responsesModel, overrideSize, promptPresets, selectedPromptPresetId } = execution;
+    const { styleReferenceEnabled, styleReferenceFiles, ...paramsPreset } = getActiveParamsPreset(execution);
     const [{ providerConfig: sceneConfig }, shared] = await Promise.all([resolveScene({ timeout }), loadSharedDrawSettings()]);
     const presentCharacters = directCharacterRoster(input, shared);
     const captured = captureReferenceSettings(provider, execution, shared, presentCharacters);
@@ -46,7 +52,8 @@ export async function captureMultimodalGeneration(execution, input, resolveScene
         imageConnection: sha256(stableSerialize({ apiBaseUrl, apiKey, sendMode, imageApi, responsesModel })),
         sceneConfig: sha256(stableSerialize(sceneConfig)),
         timeout, overrideSize,
-        paramsPreset: paramsPresets.find(preset => preset.id === selectedParamsPresetId),
+        paramsPreset,
+        ...(styleReferenceEnabled ? { styleReferences: sha256(stableSerialize(styleReferenceFiles)) } : {}),
         promptPreset: promptPresets.find(preset => preset.id === selectedPromptPresetId),
     };
     return { execution: captured, sceneConfig, presentCharacters, fingerprint, dispose: holdReferenceSnapshot(captured) };

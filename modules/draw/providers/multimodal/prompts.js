@@ -19,6 +19,8 @@ const PREVIOUS_DEFAULTS = Object.freeze({
     topSystem: 'Frame each illustration around a specific moment the reader can recognize.',
     sceneRules: 'Choose a moment with a visible change in action, expression or setting. Let pose, distance and lighting carry the mood.',
     tagGuideContent: 'Write in natural sentences. Introduce the subject and action, then describe the framing, surroundings and light. For an edit, name what should stay the same and what should look different.',
+    characterReferenceGuide: `Use each numbered character reference only for the named person's identity. Preserve their facial features, hair, age and proportions, following explicit changes in the story and the selected character form.
+Render them in the requested style. Use the current scene for clothing, pose, expression, camera and setting. Do not copy the reference background or composition. Keep each person's features distinct.`,
     fieldDescriptions: '',
 });
 
@@ -46,11 +48,15 @@ const styleGuide = `## 画风适配
 - 按指定媒介表现同一细节。例如画窗边的人物，半厚涂插画可写「细线勾出发丝，暖色块柔和地铺在脸颊上」，摄影可写「窗光掠过脸颊，保留自然的皮肤纹理」。保留人物年龄和辨识特征，避免额外引入与画风冲突的质感。
 - 核对取景和角色资料。固定外貌会自动拼入，正文未交代更换时，沿用已有配饰，避免给同一件饰物另写材质或颜色。服饰只补充镜头内可见的部分，半身镜头省略鞋袜。`;
 
-const characterReferenceGuide = `Use each numbered character reference only for the named person's identity. Preserve their facial features, hair, age and proportions, following explicit changes in the story and the selected character form.
-Render them in the requested style. Use the current scene for clothing, pose, expression, camera and setting. Do not copy the reference background or composition. Keep each person's features distinct.`;
+const characterReferenceGuide = `Use each numbered character reference only to identify the named person. Preserve their face shape, feature spacing, eyes, nose, lips, apparent age and distinctive facial details. Keep each person's features distinct and respect the selected character form.
+Reconstruct the same face from the viewpoint and head angle required by the current scene, even if the reference shows only one side. Infer newly visible features naturally.
+Follow the scene for head and body orientation, gaze, expression, action and clothing. Do not copy the character reference's pose, outfit, camera angle, framing or background. Render in the requested style.`;
+
+const styleReferenceGuide = `Use the numbered artistic style references only for how the image is drawn. Match their line quality, brushwork, shading, color palette, lighting treatment and material rendering. Combine the shared qualities of multiple examples into one coherent style. Explicit written style directions take priority, including different treatments for people and backgrounds.
+Use the current scene for subjects, clothing, poses, camera, composition and setting. Preserve the identities specified by character references. Do not copy people, objects, text or layouts from the style examples.`;
 
 export const NATURAL_PROMPT_DEFAULTS = Object.freeze({
-    ...PREVIOUS_DEFAULTS, sceneRules: compositionRules, tagGuideContent: `${drawingGuide}\n\n${styleGuide}`, characterReferenceGuide,
+    ...PREVIOUS_DEFAULTS, sceneRules: compositionRules, tagGuideContent: `${drawingGuide}\n\n${styleGuide}`, characterReferenceGuide, styleReferenceGuide,
 });
 
 // Upgrade fields independently so edited and deliberately empty blocks survive.

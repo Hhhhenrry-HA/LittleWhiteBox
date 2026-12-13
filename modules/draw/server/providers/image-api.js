@@ -3,7 +3,7 @@
 const {
     createUpstreamError, detectImageMime, readErrorText, readJsonResponse,
 } = require('./upstream.js');
-const { base64Size, validateReferenceImages, validateCharacterFiles, resolveCharacterImages } = require('../../shared/reference-image-contract.cjs');
+const { base64Size, validateReferenceImages, validateStoredFiles, resolveStoredImages } = require('../../shared/reference-image-contract.cjs');
 const { readReferenceFile } = require('./novelai/reference-files.cjs');
 const { upstreamReason } = require('../../shared/multimodal-image-protocol.cjs');
 
@@ -37,11 +37,13 @@ function normalizeImageApi(context, items, { parseTimeout }, normalizePayload, n
         if (request.resultMode !== undefined && request.resultMode !== 'all') return { error: `${path}.request.resultMode is invalid` };
         try {
             const referenceImages = validateReferenceImages(request.referenceImages);
-            const characterReferenceFiles = validateCharacterFiles(request.characterReferenceFiles, referenceImages);
+            validateStoredFiles(request, referenceImages);
+            const { characterReferenceFiles, styleReferenceFiles } = request;
             normalized.push({ kind: 'image', request: {
                 payload: normalizePayload(request.payload, normalizedContext),
                 ...(referenceImages.length ? { referenceImages } : {}),
-                ...(characterReferenceFiles.length ? { characterReferenceFiles } : {}),
+                ...(characterReferenceFiles?.length ? { characterReferenceFiles } : {}),
+                ...(styleReferenceFiles?.length ? { styleReferenceFiles } : {}),
                 ...(request.resultMode === 'all' ? { resultMode: 'all' } : {}),
             }, timeout });
         } catch (error) {
@@ -107,7 +109,7 @@ async function decodeImageResult(values, { providerName, resultMode, incomplete 
 }
 
 function resolveImageRequest(owner, request, signal) {
-    return resolveCharacterImages(request, (name, signal) => readReferenceFile(owner, name, signal),
+    return resolveStoredImages(request, (name, signal) => readReferenceFile(owner, name, signal),
         async (png, budget, signal) => {
             const { compressPortrait } = await import('./image-decoder.mjs');
             return compressPortrait(Buffer.from(png, 'base64'), budget, signal);

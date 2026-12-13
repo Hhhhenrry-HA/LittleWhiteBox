@@ -5,6 +5,18 @@ const { isCharacterReferenceFile, READ_ERROR } = require('../providers/novelai/c
 // Per image request, across all reference images, before base64 expansion.
 const MAX_REFERENCE_BYTES = 4 * 1024 * 1024;
 const MAX_REFERENCE_IMAGES = 14;
+const MAX_STYLE_IMAGES = 4;
+const STYLE_FILE_PATTERN = /^lwb-style-ref-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.png$/;
+const STYLE_READ_ERROR = '画风参考图读取失败，请更换图片';
+const isStyleReferenceFile = name => typeof name === 'string' && STYLE_FILE_PATTERN.test(name);
+const isStoredReferenceFile = name => isCharacterReferenceFile(name) || isStyleReferenceFile(name);
+
+function validateStyleFiles(files = []) {
+    if (!Array.isArray(files) || files.length > MAX_STYLE_IMAGES || new Set(files).size !== files.length
+        || Array.from(files).some(file => !isStyleReferenceFile(file))) throw new Error(STYLE_READ_ERROR);
+    return files;
+}
+
 const MIME_EXTENSIONS = Object.freeze({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' });
 const MIME_TYPES = Object.freeze(Object.keys(MIME_EXTENSIONS));
 
@@ -38,25 +50,38 @@ function validateReferenceImages(value, field = 'referenceImages') {
     });
 }
 
-const budgetError = () => Object.assign(new Error('参考图合计超过 4 MiB，请缩小或减少临时参考图后重试'), { code: 'character_reference_too_large' });
+const budgetError = () => Object.assign(new Error('参考图合计超过 4 MiB，请缩小或减少参考图后重试'), { code: 'character_reference_too_large' });
 
-function validateCharacterFiles(files = [], manual = []) {
-    if (!Array.isArray(files) || Array.from(files).some(file => !isCharacterReferenceFile(file))) throw new Error(READ_ERROR);
-    if (files.length + manual.length > MAX_REFERENCE_IMAGES) throw new Error(`临时和角色参考图合计最多 ${MAX_REFERENCE_IMAGES} 张`);
+function validateStoredFiles({ characterReferenceFiles: portraits = [], styleReferenceFiles }, manual = []) {
+    if (!Array.isArray(portraits) || Array.from(portraits).some(file => !isCharacterReferenceFile(file))) throw new Error(READ_ERROR);
+    const files = [...portraits, ...validateStyleFiles(styleReferenceFiles)];
+    if (files.length + manual.length > MAX_REFERENCE_IMAGES) throw new Error(`临时、角色和画风参考图合计最多 ${MAX_REFERENCE_IMAGES} 张`);
     if (files.length && manual.reduce((total, image) => total + base64Size(image.data), 0) >= MAX_REFERENCE_BYTES) throw budgetError();
     return files;
 }
 
-async function resolveCharacterImages(request, load, compress, signal) {
-    const { characterReferenceFiles, ...rest } = request;
-    if (!characterReferenceFiles?.length) return request;
+function hasStoredReferences(request) {
+    return Boolean(request.characterReferenceFiles?.length || request.styleReferenceFiles?.length);
+}
+
+async function resolveStoredImages(request, load, compress, signal) {
+    if (!hasStoredReferences(request)) return request;
+    const { characterReferenceFiles, styleReferenceFiles, ...rest } = request;
     const images = validateReferenceImages(request.referenceImages);
-    const files = validateCharacterFiles(characterReferenceFiles, images);
+    const files = validateStoredFiles({ characterReferenceFiles, styleReferenceFiles }, images);
     let remaining = MAX_REFERENCE_BYTES - images.reduce((total, image) => total + base64Size(image.data), 0);
-    // Reserve space for the rest of the cast without decoding all portraits at once.
+    // Reserve space for later references without decoding every file at once.
     for (const [index, file] of files.entries()) {
         signal?.throwIfAborted();
-        const png = await load(file, signal);
+        const style = isStyleReferenceFile(file);
+        const unreadable = cause => Object.assign(new Error(style ? STYLE_READ_ERROR : READ_ERROR, { cause }),
+            { code: style ? 'style_reference_unreadable' : 'character_reference_unreadable' });
+        let png;
+        try { png = await load(file, signal); }
+        catch (cause) {
+            signal?.throwIfAborted();
+            throw unreadable(cause);
+        }
         signal?.throwIfAborted();
         const budget = Math.floor(remaining / (files.length - index));
         let image = { mimeType: 'image/png', data: png };
@@ -65,7 +90,7 @@ async function resolveCharacterImages(request, load, compress, signal) {
             try { jpeg = await compress(png, budget, signal); }
             catch (cause) {
                 signal?.throwIfAborted();
-                throw Object.assign(new Error(READ_ERROR, { cause }), { code: 'character_reference_unreadable' });
+                throw unreadable(cause);
             }
             signal?.throwIfAborted();
             if (!jpeg || base64Size(jpeg) > budget) throw budgetError();
@@ -77,5 +102,6 @@ async function resolveCharacterImages(request, load, compress, signal) {
     return { ...rest, referenceImages: validateReferenceImages(images) };
 }
 
-module.exports = Object.freeze({ base64Size, validateReferenceImages, validateCharacterFiles, resolveCharacterImages,
+module.exports = Object.freeze({ base64Size, validateReferenceImages, validateStoredFiles, resolveStoredImages, hasStoredReferences,
+    MAX_STYLE_IMAGES, validateStyleFiles, isStyleReferenceFile, isStoredReferenceFile, STYLE_READ_ERROR,
     MAX_REFERENCE_BYTES, MAX_REFERENCE_IMAGES, MIME_TYPES, MIME_EXTENSIONS });
