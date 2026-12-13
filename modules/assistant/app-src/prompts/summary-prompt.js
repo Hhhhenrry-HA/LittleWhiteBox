@@ -1,13 +1,4 @@
-import { SILENT_EFFORT } from '../../shared/direct-output.js';
-
-export const SUMMARY_SYSTEM_PROMPT = [
-    SILENT_EFFORT,
-    '',
-    "Maintain the assistant's conversation memory for its next work step.",
-    'The supplied source contains the existing summary and archived conversation records.',
-    'After compaction, your summary replaces the archived messages. The next assistant cannot reread their original text.',
-    "Keep enough detail for the next assistant to continue the user's task accurately without having to guess what happened in those messages.",
-].join('\n');
+export { SUMMARY_SYSTEM_PROMPT } from '../../../agent-core/runtime/summary-request.js';
 
 export const SUMMARY_REQUIREMENTS = [
     '## Fidelity to the record',

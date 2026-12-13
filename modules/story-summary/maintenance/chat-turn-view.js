@@ -1,6 +1,7 @@
 import { element, disclosure } from './ui-elements.js';
 import { reportMarkdown } from './report-markdown.js';
 import { MEMORY_CHAT_COPY as copy, memoryChatErrorText } from './chat-copy.js';
+import { PLAN_STATUS } from '../../agent-core/runtime/plan-contract.js';
 
 /** Only the changed turn is updated; streamed text is not reparsed as markdown. */
 export function createMemoryChatTurn(turn) {
@@ -22,9 +23,10 @@ export function createMemoryChatTurn(turn) {
     const error = element('div', 'memory-chat-turn-error');
     error.setAttribute('role', 'alert');
     const process = disclosure('', 'memory-chat-process');
+    const checklist = element('ol', 'memory-chat-plan');
     const toolList = element('ol', 'memory-chat-tools');
     const toolHint = element('small', 'memory-chat-tools-hint');
-    process.append(toolList, toolHint);
+    process.append(checklist, toolList, toolHint);
     reply.append(replyLabel, previous, progress, process, answer, saved, error);
     root.append(question, reply);
     const toolNodes = [];
@@ -79,8 +81,11 @@ export function createMemoryChatTurn(turn) {
         error.textContent = memoryChatErrorText(next.error);
         error.hidden = !error.textContent;
         const tools = next.tools || [], count = next.toolCount ?? tools.length;
-        process.hidden = !count;
-        process.firstElementChild.textContent = copy.tools(count);
+        process.hidden = !count && !next.plan?.length;
+        process.firstElementChild.textContent = [copy.tools(count), next.reviewed != null && copy.reviewed(next.reviewed)].filter(Boolean).join(' · ');
+        checklist.hidden = !next.plan?.length;
+        if (!checklist.hidden) checklist.replaceChildren(...next.plan.map(step =>
+            element('li', '', `${PLAN_STATUS[step.status]} · ${step.content}`)));
         toolHint.textContent = count > tools.length ? copy.toolsShown(tools.length) : '';
         toolHint.hidden = count <= tools.length;
         for (let index = 0; index < tools.length; index++) {

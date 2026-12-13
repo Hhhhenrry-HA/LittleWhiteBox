@@ -3,6 +3,11 @@ import { ARC_PROGRESS_MAX } from '../generate/arc-progress.js';
 
 export const recordHandle = record => `${record.collection}:${record.key}`;
 
+export function projectEventCard({ collection, key, value }) {
+    const { title, timeLabel, participants, memoryRole, summary } = value;
+    return { collection, key, title, timeLabel, participants: structuredClone(participants), memoryRole, summary };
+}
+
 // Model I/O uses one-based source floors and the generation progress scale.
 // Bookkeeping is exposed as read-only provenance, not editable story content.
 export function projectMemoryRecord(record, history = [], ownership) {
