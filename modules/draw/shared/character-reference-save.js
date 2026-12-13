@@ -34,7 +34,7 @@ async function uploadPhoto(name, bytes, getHeaders) {
 }
 
 export async function saveCharacterReference(provider, change, owner, getHeaders) {
-    const { characterId, bytes, toggle, expectedFile } = change;
+    const { characterId, bytes, toggle } = change;
     if (!REFERENCE_PROVIDERS.includes(provider)
         || !getSharedDrawSettings().characterTags.some(character => character.id === characterId)) {
         throw new Error(COPY.saveFailed);
@@ -61,7 +61,6 @@ export async function saveCharacterReference(provider, change, owner, getHeaders
             const character = settings.characterTags.find(item => item.id === characterId);
             if (!character) return;
             const current = characterReference(character);
-            if (expectedFile !== undefined && (current?.file ?? null) !== expectedFile) return;
             if (toggle) {
                 if (!current) return;
                 const providers = REFERENCE_PROVIDERS.filter(id =>

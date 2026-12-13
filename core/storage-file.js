@@ -4,7 +4,6 @@
 
 import { runWithAbortDeadline, throwIfSignalAborted, mergeAbortSignals } from '../shared/common/abort-utils.js';
 import { STORAGE_COPY } from './storage-copy.js';
-import { withStorageLock } from './storage-lock.js';
 import { observeBackgroundTask } from '../shared/common/async-errors.js';
 
 
@@ -50,7 +49,6 @@ export class StorageFile {
         this._cache = null;
         this._loading = null;
         this._readTimeoutMs = opts.readTimeoutMs || 0;
-        this._syncUpdates = opts.syncUpdates === true;
         this._dirtyVersion = 0;
         this._savedVersion = 0;
         this._saving = false;
@@ -72,7 +70,7 @@ export class StorageFile {
             const read = async (signal) => {
                 const res = await this._fetch(`/user/files/${this.filename}`, {
                     headers: this._getRequestHeaders(),
-                    cache: this._syncUpdates ? 'no-store' : 'no-cache',
+                    cache: 'no-cache',
                     signal,
                 });
                 throwIfSignalAborted(signal);
@@ -193,23 +191,16 @@ export class StorageFile {
             throw new TypeError('存储更新器必须是函数');
         }
 
-        const update = async (expires = Infinity) => {
+        return this._enqueueWrite(async () => {
             throwIfSignalAborted(signal);
-            if (this._syncUpdates) {
-                // A different tab may have committed while we waited for the lock.
-                if (this._loading) await this._loading;
-                if (!this.clearCache()) throw new Error('存储文件仍有待保存的更改');
-            }
             const current = await this._loadInternal();
             throwIfSignalAborted(signal);
             const draft = canonicalizeRecord(current).data;
             const result = await updater(draft);
             throwIfSignalAborted(signal);
-            if (Date.now() + STORAGE_UPLOAD_TIMEOUT_MS >= expires) throw new Error('保存锁已超时，请重试');
             const nextData = result === undefined ? draft : result;
             return this._replaceAndSave(canonicalizeRecord(nextData), silent, signal);
-        };
-        return this._enqueueWrite(() => this._syncUpdates ? withStorageLock(this.filename, signal, update) : update());
+        });
     }
 
     async _replaceAndSave(candidate, silent, signal) {

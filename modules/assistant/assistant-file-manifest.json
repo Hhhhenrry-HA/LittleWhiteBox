@@ -119,7 +119,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/core/server-storage.js",
       "relativePath": "core/server-storage.js",
       "extension": ".js",
-      "sizeBytes": 1465
+      "sizeBytes": 1446
     },
     {
       "source": "littlewhitebox",
@@ -147,7 +147,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/core/storage-file.js",
       "relativePath": "core/storage-file.js",
       "extension": ".js",
-      "sizeBytes": 13743
+      "sizeBytes": 13070
     },
     {
       "source": "littlewhitebox",
@@ -155,13 +155,6 @@
       "relativePath": "core/storage-file.test.js",
       "extension": ".js",
       "sizeBytes": 14248
-    },
-    {
-      "source": "littlewhitebox",
-      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/core/storage-lock.js",
-      "relativePath": "core/storage-lock.js",
-      "extension": ".js",
-      "sizeBytes": 2275
     },
     {
       "source": "littlewhitebox",
@@ -231,7 +224,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/draw.md",
       "relativePath": "docs/user/draw.md",
       "extension": ".md",
-      "sizeBytes": 27529
+      "sizeBytes": 27929
     },
     {
       "source": "littlewhitebox",
@@ -3864,7 +3857,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/browser-runtime.test.js",
       "relativePath": "modules/draw/providers/multimodal/browser-runtime.test.js",
       "extension": ".js",
-      "sizeBytes": 61548
+      "sizeBytes": 62190
     },
     {
       "source": "littlewhitebox",
@@ -4053,7 +4046,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/settings-ui.test.js",
       "relativePath": "modules/draw/providers/multimodal/settings-ui.test.js",
       "extension": ".js",
-      "sizeBytes": 22653
+      "sizeBytes": 22652
     },
     {
       "source": "littlewhitebox",
@@ -4382,7 +4375,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/novelai/tests/quick-test-handler.test.js",
       "relativePath": "modules/draw/providers/novelai/tests/quick-test-handler.test.js",
       "extension": ".js",
-      "sizeBytes": 19001
+      "sizeBytes": 19049
     },
     {
       "source": "littlewhitebox",
@@ -4914,14 +4907,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/character-reference-editor.js",
       "relativePath": "modules/draw/shared/character-reference-editor.js",
       "extension": ".js",
-      "sizeBytes": 7506
+      "sizeBytes": 7440
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/character-reference-save.js",
       "relativePath": "modules/draw/shared/character-reference-save.js",
       "extension": ".js",
-      "sizeBytes": 4489
+      "sizeBytes": 4379
     },
     {
       "source": "littlewhitebox",

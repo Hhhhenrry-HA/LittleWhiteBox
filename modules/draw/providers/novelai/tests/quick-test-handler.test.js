@@ -252,9 +252,9 @@ test('character photo save ignores cleanup-storage failure and retains the old b
     await toggle('gemini', true);
     await send(bytes);
     await toggle('novelai', true);
-    assert.equal(host.messages.at(-1).state, 'error', 'a stale toggle cannot activate a replacement photo');
-    assert.equal(root.settings.characterTags[0].novelReferenceFile, undefined);
-    assert.deepEqual(root.settings.characterTags[0].characterReference, { file: uploads[2], providers: ['openai', 'gemini'] });
+    assert.equal(host.messages.at(-1).state, 'success', 'the latest save applies to the current photo even when the editor had an older photo');
+    assert.equal(root.settings.characterTags[0].novelReferenceFile, uploads[2]);
+    assert.deepEqual(root.settings.characterTags[0].characterReference, { file: uploads[2], providers: ['openai', 'gemini', 'novelai'] });
     await send(null);
     assert.equal(host.messages.at(-1).state, 'success');
     assert.equal(root.settings.characterTags[0].characterReference, undefined);

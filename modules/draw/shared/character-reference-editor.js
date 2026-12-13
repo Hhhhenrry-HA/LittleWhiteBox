@@ -107,7 +107,6 @@ export function createCharacterReferenceEditor({ save, prepare, provider, whileS
             const operation = { render };
             pending.set(id, operation);
             render(ref);
-            const expectedFile = ref?.file ?? null;
             try {
                 await prepare?.(id);
                 if (change.operation === 'add') {
@@ -116,7 +115,7 @@ export function createCharacterReferenceEditor({ save, prepare, provider, whileS
                 } else if (uploads) {
                     change.bytes = await prepareCharacterReferenceFile(uploads[0]);
                 }
-                const result = await save({ characterId: id, expectedFile, ...change });
+                const result = await save({ characterId: id, ...change });
                 if (uploads && change.targetFile) {
                     const index = characterReferenceFiles(ref).indexOf(change.targetFile);
                     selected = characterReferenceFiles(result)[index];

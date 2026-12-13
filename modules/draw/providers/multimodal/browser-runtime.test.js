@@ -620,7 +620,7 @@ test('shared cache and active requests are separated by the scene snapshot; fing
     } finally { planGate.resolve(); h.stop(); }
 });
 
-for (const origin of ['localhost', 'LAN HTTP']) test(`${origin}: two tabs merge provider switches on a legacy character, including overlapping writes`, async t => {
+for (const origin of ['localhost', 'LAN HTTP']) test(`${origin}: the last completed save wins across tabs, including overlapping uploads`, async t => {
     if (origin === 'LAN HTTP') {
         const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
         Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} });
@@ -643,10 +643,17 @@ for (const origin of ['localhost', 'LAN HTTP']) test(`${origin}: two tabs merge 
     }, ['character-reference-save.js']);
     const first = await open();
     const second = await open();
+    let heldUpload;
     try {
         globalThis.fetch = async (url, options) => {
             if (url === '/user/files/LittleWhiteBox_NovelDraw.json') return Response.json(root);
             assert.equal(url, '/api/files/upload');
+            const held = heldUpload;
+            heldUpload = null;
+            if (held) {
+                held.started.resolve();
+                await held.finished.promise;
+            }
             await second.settle(2);
             root = JSON.parse(Buffer.from(JSON.parse(options.body).data, 'base64').toString('utf8'));
             return Response.json({});
@@ -660,12 +667,23 @@ for (const origin of ['localhost', 'LAN HTTP']) test(`${origin}: two tabs merge 
         await toggle(first, 'novelai', false);
         assert.equal(root.settings.characterTags[0].id, characterId);
         await toggle(second, 'gemini', true);
+        assert.deepEqual(root.settings.characterTags[0].characterReference.providers, ['gemini', 'novelai']);
+        assert.equal(root.settings.characterTags[0].novelReferenceFile, file);
+        assert.deepEqual((await first.api.loadSharedDrawSettings()).characterTags[0].characterReference.providers, ['gemini', 'novelai']);
+        const held = { started: Promise.withResolvers(), finished: Promise.withResolvers() };
+        heldUpload = held;
+        const slowSave = toggle(first, 'novelai', false);
+        try {
+            await held.started.promise;
+            const fastSave = toggle(second, 'openai', true);
+            await second.settle(8);
+            assert.deepEqual(root.settings.characterTags[0].characterReference.providers, ['openai', 'gemini', 'novelai']);
+            await fastSave;
+        } finally {
+            held.finished.resolve();
+            await slowSave;
+        }
         assert.deepEqual(root.settings.characterTags[0].characterReference.providers, ['gemini']);
-        assert.equal(root.settings.characterTags[0].novelReferenceFile, undefined);
-        assert.deepEqual((await first.api.loadSharedDrawSettings()).characterTags[0].characterReference.providers, ['gemini']);
-        await toggle(first, 'novelai', true);
-        await Promise.all([toggle(first, 'novelai', false), toggle(second, 'openai', true)]);
-        assert.deepEqual(root.settings.characterTags[0].characterReference.providers, ['openai', 'gemini']);
         assert.equal(root.settings.characterTags[0].novelReferenceFile, undefined);
     } finally { second.stop(); first.stop(); }
 });

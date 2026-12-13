@@ -22,8 +22,8 @@ test('shared portrait editor reflects paid opt-in, restores failed changes and s
     const file = 'lwb-novel-character-ref-0b2cde11-542d-474d-8bea-962ac6745011.png';
     const character = { id: 'alice', novelReferenceFile: file };
     const operation = Promise.withResolvers();
-    const mount = createCharacterReferenceEditor({ save: async ({ expectedFile, toggle }) => {
-        assert.equal(expectedFile, file);
+    const mount = createCharacterReferenceEditor({ save: async ({ characterId, toggle }) => {
+        assert.equal(characterId, 'alice');
         if (toggle.provider === 'gemini') throw new Error('save failed');
         return operation.promise;
     } });
@@ -115,7 +115,7 @@ test('portrait strip adds up to four photos, selects a new primary and removes t
     remove.click();
     await nextTurn();
     assert.equal(changes[2].targetFile, files[3]);
-    assert.equal(changes[2].expectedFile, files[2]);
+    assert.equal(changes[2].characterId, 'alice');
     assert.equal(add.hidden, false);
     globalThis.createImageBitmap = async () => { throw new Error('bad image'); };
     await pick(1);
