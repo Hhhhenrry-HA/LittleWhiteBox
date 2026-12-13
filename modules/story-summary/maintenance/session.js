@@ -2,7 +2,7 @@ import { editMemoryBatch, iterateMemoryRecords, memoryItems, memoryKey, sameMemo
 import { createEvidenceReader } from './evidence.js';
 import { isUserHidden } from '../data/message-visibility.js';
 import { MemoryMaintenanceError, requireMemory, memoryUpdated } from './errors.js';
-import { projectEventCard, projectMemoryRecord, memoryPolicy, recordHandle } from './records.js';
+import { compareCards, compareHandles, projectEventCard, projectMemoryRecord, memoryPolicy, recordHandle } from './records.js';
 import { maintenanceTask, memoryOwnership, subtractRanges, unionRanges, overlaps } from './ranges.js';
 import { buildMemoryOpening } from './opening.js';
 import { ARC_PROGRESS_MAX } from '../generate/arc-progress.js';
@@ -15,13 +15,6 @@ export { projectMemoryRecord } from './records.js';
 export { MEMORY_PAGE_CHARS, MEMORY_PAGE_SIZE, OPENING_TOKENS } from './limits.js';
 
 const generation = ({ maintenance: _receipts, source: _sourceProof, ...batch }) => batch;
-const cardOrder = new Intl.Collator('en', { numeric: true });
-function compareHandles(left, right) {
-    if (left === right) return 0;
-    return left < right ? -1 : 1;
-}
-// The same ordering must work even if a merge removed the cursor's event.
-const compareCards = (left, right) => cardOrder.compare(left, right) || compareHandles(left, right);
 const find = (memory, { collection, key }) => {
     const value = memoryItems(memory, collection).find(item => memoryKey(collection, item) === key) ?? null;
     return collection === 'facts' && value?.retracted ? null : value;
@@ -262,9 +255,13 @@ export function createMemorySession({ chatId, chat, json, atoms, l0Index, cutoff
         ensurePending().completions = unionRanges([...(pending?.completions || []), { from, to }]);
         return { status: 'staged', changed: 0, task: task({ includeStaged: true }) };
     }
-    function submit(args) {
+    function submit(args, review) {
         try {
             validateToolArguments(args, MEMORY_TOOLS.find(tool => tool.function.name === 'EditMemory').function.parameters);
+            if (review?.view === 'cards' && !args.edits.length && !conflicts.size) {
+                if (pending && args.note) pending.note = args.note;
+                return { status: 'unchanged', changed: 0 };
+            }
             const errors = [];
             const commands = args.edits.flatMap((operation, index) => {
                 try {
@@ -274,9 +271,12 @@ export function createMemorySession({ chatId, chat, json, atoms, l0Index, cutoff
                     } else requireMemory(operation.patch, 'invalid_arguments', '', 'patch');
                     if (kind !== 'merge') requireMemory(removeIds === undefined, 'invalid_arguments', '', 'removeIds');
                     const patch = structuredClone(operation.patch || {});
+                    // A copied marker would override the span inherited from all joined cards.
+                    if (review?.view === 'cards' && patch.summary) patch.summary = patch.summary.replace(/\s*\(#\d+(?:-\d+)?\)/gu, '').trim();
                     if (collection === 'facts' && Object.hasOwn(patch, 'isState')) { patch._isState = patch.isState; delete patch.isState; }
                     if (collection === 'arcs' && Object.hasOwn(patch, 'progress')) patch.progress /= ARC_PROGRESS_MAX;
-                    return [{ kind, collection, key, ...(removeIds ? { removeIds } : {}), ...(operation.patch ? { patch } : {}) }];
+                    return [{ kind, collection, key, ...(removeIds ? { removeIds } : {}), ...(operation.patch ? { patch } : {}),
+                        ...(kind === 'merge' && review?.view === 'cards' ? { adjacentOnly: true } : {}) }];
                 } catch (error) {
                     if (!(error instanceof MemoryMaintenanceError)) throw error;
                     error.entry = `edits[${index}]`; error.field ||= 'patch'; errors.push(error);
@@ -330,12 +330,12 @@ export function createMemorySession({ chatId, chat, json, atoms, l0Index, cutoff
                 ...(error.expected ? { expected: error.expected } : {}) }], unchecked: error.unchecked || [] };
         }
     }
-    function runTool(name, args = {}, current) {
+    function runTool(name, args = {}, current, review) {
         const tool = MEMORY_TOOLS.find(item => item.function.name === name);
         if (!tool) throw new MemoryMaintenanceError('unknown_tool', name, 'name');
         refresh(current);
         args = normalizeToolArguments(args, tool.function.parameters);
-        if (name === 'EditMemory') return submit(args);
+        if (name === 'EditMemory') return submit(args, review);
         validateToolArguments(args, tool.function.parameters);
         if (name === 'CompleteMaintenance') return complete(args);
         if (name === 'ReadMemory') {

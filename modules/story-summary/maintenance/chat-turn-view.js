@@ -10,7 +10,13 @@ export function createMemoryChatTurn(turn) {
     const question = element('div', 'memory-chat-question');
     const questionLabel = element('small', 'memory-chat-speaker', copy.user);
     const questionText = element('p');
-    question.append(questionLabel, questionText);
+    question.append(questionLabel);
+    const shortcut = copy.shortcuts.find(item => item.id === turn.shortcut);
+    if (shortcut) {
+        const instructions = disclosure(`${copy.shortcutLabel}（${shortcut.label}颗粒度）`);
+        instructions.append(questionText);
+        question.append(instructions);
+    } else question.append(questionText);
     const reply = element('div', 'memory-chat-reply');
     const replyLabel = element('small', 'memory-chat-speaker', copy.assistant);
     const answer = element('div', 'memory-chat-answer memory-outcome');
@@ -76,7 +82,8 @@ export function createMemoryChatTurn(turn) {
         showPrevious();
         saved.dataset.saved = String(next.saved || 0);
         saved.dataset.staged = String(next.staged || 0);
-        saved.textContent = [next.saved > 0 ? copy.saved(next.saved) : '', next.staged > 0 ? copy.staged(next.staged) : ''].filter(Boolean).join(' · ');
+        saved.textContent = [next.saved > 0 ? copy.saved(next.saved) : '', next.staged > 0 ? copy.staged(next.staged) : '',
+            next.indexPending ? copy.indexPending : ''].filter(Boolean).join(' · ');
         saved.hidden = !saved.textContent;
         error.textContent = memoryChatErrorText(next.error);
         error.hidden = !error.textContent;

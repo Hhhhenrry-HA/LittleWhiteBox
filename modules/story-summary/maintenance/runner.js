@@ -246,11 +246,11 @@ export async function runMemoryAgent(session, { adapter, config, signal, onCall 
         if ((recovery && !repairingConflict) || finalized) requireMemory(!['EditMemory', 'CompleteMaintenance'].includes(toolCall.name), 'save_recovery_required');
         const current = await readCurrent?.();
         requireMemory(!signal?.aborted, 'cancelled');
-        const execute = input => session.runTool(toolCall.name, input, current);
+        const execute = input => session.runTool(toolCall.name, input, current, review);
         if (pages && editFailed && args?.reviewedPage !== undefined) throw new MemoryMaintenanceError('edit_failed');
-        const result = pages && !recovery
-            ? pages.run(toolCall.name, normalizeToolArguments(args, definition.function.parameters), calls.length, execute)
-            : execute(args);
+        const input = pages ? normalizeToolArguments(args, definition.function.parameters) : args;
+        if (review?.view === 'cards') validateToolArguments(input, definition.function.parameters);
+        const result = pages ? pages.run(toolCall.name, input, calls.length, execute, !!recovery) : execute(input);
         if (result.reviewed !== undefined) prematureReplies = 0;
         if (repairingConflict && ['EditMemory', 'CompleteMaintenance'].includes(toolCall.name) && ['staged', 'unchanged'].includes(result.status)) {
             recovery = null;

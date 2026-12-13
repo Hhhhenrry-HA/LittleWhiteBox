@@ -17,21 +17,23 @@ export const GRAPH_VISIBILITY_TOOL = tool('SetRelationGraphVisibility', 'Remove 
     names: { type: 'array', items: string, minItems: 1 }, visible: { type: 'boolean', description: 'False removes from the graph; true restores.' },
 }, ['names', 'visible']);
 export function memoryChatTools(task, graphAvailable, review) {
+    if (task && review?.view === 'cards') return eventCardTools();
     const tools = [...(task ? [...MEMORY_TOOLS, PLAN_WRITE_TOOL] : []), READ_MAINTENANCE_TOOL, ...(graphAvailable ? [GRAPH_VISIBILITY_TOOL] : [])];
     if (task && review) {
         const index = tools.findIndex(item => item.function.name === 'EditMemory');
         const editTool = structuredClone(tools[index]);
-        editTool.function.parameters.properties.reviewedPage = {
-            type: 'integer', minimum: 1, description: 'The pageId just reviewed. Include in the last edit batch for that page, even if edits is empty.',
-        };
+        editTool.function.parameters.properties.reviewedPage = reviewedPage;
         tools[index] = editTool;
     }
     return tools;
 }
+const reviewedPage = {
+    type: 'integer', minimum: 1, description: 'The pageId just reviewed. Include in the last edit batch for that page, even if edits is empty.',
+};
 const fields = {
     events: {
-        title: { ...string, description: 'Recognizable episode title.' }, timeLabel: { ...string, description: 'Supported date or established event-relative time.' },
-        summary: { ...string, description: 'Concrete memory card. Omit the (#X-Y) marker to inherit the original or merged floor span.' },
+        title: { ...string, description: 'Recognizable episode title. Event embeddings use the title and summary together.' }, timeLabel: { ...string, description: 'Supported date or established event-relative time.' },
+        summary: { ...string, description: 'Complete replacement text. Omit floor markers to inherit the original or merged span. Supply a single (#X-Y) only to correct the source.' },
         participants: { ...strings, description: 'Main names of involved characters. When a merge omits it, the joined events\' participants are combined.' },
         causedBy: { ...strings, description: 'Complete list of existing event keys for direct causes or motives; [] clears causes. When a merge omits it, the joined events\' causes are combined.' },
         memoryRole: { type: 'string', enum: EVENT_MEMORY_ROLES },
@@ -116,3 +118,27 @@ export const MEMORY_TOOLS = [
         to: { type: 'integer', minimum: 1, description: 'Last floor maintained, inclusive, through task.cutoff.' },
     }, ['from', 'to']),
 ];
+
+// Card reviews edit prose only. The existing merge operation owns links and provenance.
+function eventCardTools() {
+    const read = MEMORY_TOOLS.find(item => item.function.name === 'ReadMemory').function.parameters.properties;
+    const events = { ...string, enum: ['events'], default: 'events' };
+    const readCards = tool('ReadMemory', 'Read L2 cards in numeric event ID order. originalTotal is the count before this review, total includes staged changes. For excerpts, follow next until the card is complete. A pageId requires acknowledgement via EditMemory before the next page. Look up one card by key without moving the page cursor.', {
+        collection: events, view: { ...string, enum: ['cards'], default: 'cards' },
+        key: read.key, cursor: read.cursor, limit: { ...read.limit, minimum: 1, description: 'Omit to use the full page size.' }, textOffset: read.textOffset,
+    });
+    const cardEdit = object({
+        collection: events, key: { ...string, description: 'Event key as read.' },
+        kind: { ...string, enum: ['edit', 'merge'], default: 'edit' },
+        removeIds: { ...strings, description: 'For merge only: list the other event keys, excluding key. Merge consecutive cards in reading order, even across pages. IDs can have gaps. The oldest card keeps its ID, time label and memory role.' },
+        patch: object({
+            title: fields.events.title,
+            summary: { ...string, description: 'Complete replacement text without floor markers. Required for a merge. Preserve unique details from every card, including those found only in a title or time label.' },
+        }),
+    }, ['key', 'patch']);
+    const editCards = tool('EditMemory', 'Stage changes to cards fully read in earlier responses of this review, including every key in removeIds. The application combines source ranges, participants and external causes and redirects references on merge. A rejected batch stages nothing. On staged or unchanged, follow next after acknowledging the page.', {
+        edits: { type: 'array', items: cardEdit, description: 'Only changed cards. Use [] to acknowledge an unchanged page.' },
+        reviewedPage, note: { ...string, description: 'Brief explanation of changes or unresolved issues.' },
+    }, ['edits']);
+    return [readCards, editCards, PLAN_WRITE_TOOL, READ_MAINTENANCE_TOOL];
+}

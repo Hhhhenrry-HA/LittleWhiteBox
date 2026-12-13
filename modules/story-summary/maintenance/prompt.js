@@ -31,7 +31,7 @@ An earlier stay in Changsha and a current home in Beijing can both be true. Reta
 Lasting location facts track regions or cities; movement between rooms belongs in events and anchors.
 Agreement between summary and anchor is not independent evidence. When verifying facts, check disputed claims against the relevant dialogue.
 An event's source marker locates an episode, not every claim's proof. causedBy identifies direct causes or explicit motives.
-Stages of the same occurrence can form one event; another occurrence on the same topic or a later consequence remains separate.
+By default, stages of the same occurrence can form one event; another occurrence on the same topic or a later consequence remains separate.
 A merged description keeps the chronological development and meaningful details of the whole episode.
 If dialogue cannot settle a claim, leave it unchanged and describe the uncertainty briefly.`,
 
@@ -79,7 +79,9 @@ export function memoryBrief(mode, config, summaryStyle, review) {
     const task = mode === 'chat' ? getMemoryChatPrompt(summaryStyle) : getMemoryMaintenancePrompt(summaryStyle);
     const delivery = createDeliveryProtocol(config, DEFAULT_REQUIREMENTS);
     const pageInstructions = review && `## Full collection review
-Begin with ReadMemory(${JSON.stringify(review)}). Finish each page before continuing. In the last EditMemory for the page, supply reviewedPage equal to the returned pageId. Use edits:[] for an unchanged page. Wait for success before following next. A partial excerpt needs its continuation first. Targeted lookups by key do not move the cursor.
+The user's requested grouping unit, detail and length take precedence over default grouping and writing preferences. Apply them to the current records returned by the tools. Examples illustrate the instructions only.
+Use only the tools and fields available for this request. Begin with ReadMemory(${JSON.stringify(review)}). Finish each page before continuing. In the last EditMemory for the page, supply reviewedPage equal to the returned pageId. Use edits:[] for an unchanged page. A partial excerpt needs its continuation first. Targeted lookups by key do not move the cursor.
+The page acknowledgement returns next on success (staged or unchanged). Follow that next directly without rereading the page. If a batch is rejected, resubmit its valid edits together with any corrections. Leave unresolved records unchanged and report them.
 After compaction, task.atCompaction.review gives the exact reviewed count, pending page and next arguments. Complete any pending page first. Deliver only after the final page has been acknowledged.`;
     const prompt = [delivery?.systemPrefix, task, pageInstructions, delivery?.instructions].filter(Boolean).join('\n\n');
     return { delivery, prompt };

@@ -152,6 +152,7 @@ export function createMemoryChatController({ identity, chatId, scheduler, execut
             receiveAnswer(result.summary);
             turn.saved = result.saved ?? turn.saved;
             turn.staged = result.staged ?? (result.status === 'completed' ? 0 : turn.staged);
+            if (result.index?.status === 'pending') turn.indexPending = true;
             turn.runId = result.runId;
             turn.receipts = result.receipts || [];
             if (result.error || result.code && result.status !== 'cancelled') {

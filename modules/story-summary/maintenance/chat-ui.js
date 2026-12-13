@@ -86,12 +86,15 @@ export function createMemoryChatDialog({ send, root = document.body }) {
     latest.hidden = true;
     const composer = element('form', 'memory-chat-composer');
     const shortcuts = element('div', 'memory-chat-shortcuts');
-    for (const { id, label, question } of copy.shortcuts) {
+    shortcuts.setAttribute('role', 'group');
+    shortcuts.setAttribute('aria-label', copy.shortcutLabel);
+    shortcuts.append(element('span', '', copy.shortcutLabel));
+    for (const { id, label, hint, question } of copy.shortcuts) {
         const shortcut = button(label, () => {
             if (!shortcuts.hidden && !input.value && !composing) sendQuestion(question, id);
         }, 'memory-chat-shortcut');
-        shortcut.title = question;
-        shortcut.setAttribute('aria-description', question);
+        shortcut.title = hint;
+        shortcut.setAttribute('aria-label', `${label}颗粒度，${hint}`);
         shortcuts.append(shortcut);
     }
     const regenerate = iconButton('↻', copy.regenerate, () => act('regenerate'), 'regenerate');
