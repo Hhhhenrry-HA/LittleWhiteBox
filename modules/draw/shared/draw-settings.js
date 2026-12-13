@@ -2,6 +2,9 @@ import { drawNotify } from './draw-toast.js';
 // 共享画图设置与 NovelAI Provider 设置共用现行 settings 根对象；此模块只拥有通用字段。
 import { normalizeGroupPresetState } from './character-group-presets.js';
 import { normalizeCharacterLibrary } from './character-library.js';
+import { hashStableValue } from './generation-fingerprint.js';
+import { createIdentifier } from '../../../shared/common/identifier.js';
+import { characterReference, setCharacterReference } from './character-reference.js';
 import { normalizePlannerRetry } from './planner-retry.js';
 import { API_PRESET_COPY } from './api-presets-copy.js';
 import { DEFAULT_MESSAGE_FILTER_RULES, normalizeMessageFilterRules } from './message-filter-rules.js';
@@ -9,6 +12,7 @@ import { holdNovelReferenceFiles, queueNovelReferenceCleanup, resumeNovelReferen
 import { hasPendingNovelReferenceWork } from '../providers/novelai/character-reference-backend.js';
 
 const SERVER_FILE_KEY = 'settings';
+const SHARED_REVISION_KEY = 'lwb:draw:shared-revision';
 export const DEFAULT_SHARED_GALLERY_CACHE_DAYS = 3;
 
 // 图片标题显示模式：none 不显示 / overlay 图顶幼细悬浮条 / collapse 可点击折叠。
@@ -90,6 +94,13 @@ const NOVEL_DRAW_PROVIDER_SETTING_KEYS = new Set([
 let settingsCache = null;
 let settingsLoaded = false;
 let storagePromise = null;
+let loadedRevision;
+let loadingSettings;
+
+function sharedRevision() {
+    try { return globalThis.localStorage?.getItem(SHARED_REVISION_KEY); }
+    catch { return undefined; }
+}
 
 async function getStorage() {
     storagePromise ||= import('../../../core/server-storage.js')
@@ -120,6 +131,9 @@ export function normalizeSharedDrawSettings(saved = {}) {
     const characterLibrary = normalizeCharacterLibrary({
         characters: source.characterTags,
         groups: source.characterGroups,
+    }, {
+        // Loading and the first write independently normalize the same legacy rows.
+        makeId: (prefix, row, attempt) => hashStableValue([row, attempt], prefix),
     });
     // 预设里指向已删除分组的键在这里清理；applied 记录指向不存在的预设时置空。
     const groupPresetState = normalizeGroupPresetState({
@@ -188,12 +202,25 @@ export function mergeNovelDrawProviderSettingsIntoStorageRoot(storageValue, prov
 }
 
 export async function loadSharedDrawSettings() {
-    if (settingsLoaded && settingsCache) return settingsCache;
+    if (loadingSettings) return loadingSettings;
+    const revision = sharedRevision();
+    if (settingsLoaded && settingsCache && revision === loadedRevision) return settingsCache;
+    loadingSettings = readSharedDrawSettings(revision);
+    try { return await loadingSettings; }
+    finally { loadingSettings = null; }
+}
 
+async function readSharedDrawSettings(revision) {
+    const refreshing = settingsLoaded;
     try {
         const storage = await getStorage();
+        if (refreshing) {
+            await storage.waitForQueuedWrites();
+            storage.clearCache();
+        }
         const saved = await storage.getStrict(SERVER_FILE_KEY, null);
         settingsCache = normalizeSharedDrawSettings(saved || {});
+        loadedRevision = revision;
     } catch (error) {
         console.error('[DrawSettings] 加载共享画图设置失败:', error);
         settingsCache = null;
@@ -203,7 +230,7 @@ export async function loadSharedDrawSettings() {
     }
 
     settingsLoaded = true;
-    if (typeof localStorage !== 'undefined') {
+    if (!refreshing && typeof localStorage !== 'undefined') {
         startNovelReferenceCleanup().catch(error => console.warn('[DrawSettings] 无法恢复角色参考图清理', error));
     }
     return settingsCache;
@@ -234,6 +261,14 @@ export async function updateDrawSettingsRootPersistent(mutator, { silent = true 
     }, { silent });
     if (ok === false) return null;
     settingsCache = normalizeSharedDrawSettings(committed);
+    // Other tabs refresh before their next draw. Only an opaque revision is shared.
+    try {
+        if (globalThis.localStorage) {
+            const revision = createIdentifier();
+            localStorage.setItem(SHARED_REVISION_KEY, revision);
+            loadedRevision = revision;
+        }
+    } catch (error) { console.warn('[DrawSettings] 无法通知其他标签页刷新画图设置', error); }
     return committed;
 }
 
@@ -255,7 +290,7 @@ async function startNovelReferenceCleanup() {
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const saved = (await response.json())?.[SERVER_FILE_KEY];
             if (!saved || !Array.isArray(saved.characterTags)) throw new Error('无法确认角色图库绑定');
-            return new Set(saved.characterTags.map(character => character.novelReferenceFile));
+            return new Set(saved.characterTags.map(character => characterReference(character)?.file));
         },
     });
 }
@@ -275,19 +310,17 @@ export async function updateSharedDrawSettingsPersistent(mutator, okText = '已�
             if (typeof mutator === 'function') {
                 await mutator(draft);
             }
-            const oldById = new Map(current.characterTags.map(character => [character.id, character.novelReferenceFile]));
+            const oldById = new Map(current.characterTags.map(character => [character.id, characterReference(character)]));
             if (!editNovelReference) {
                 // Other drawing settings pages also save the whole shared library.
                 for (const character of draft.characterTags) {
                     if (!oldById.has(character.id)) continue;
-                    const file = oldById.get(character.id);
-                    if (file) character.novelReferenceFile = file;
-                    else delete character.novelReferenceFile;
+                    setCharacterReference(character, oldById.get(character.id));
                 }
             }
             const next = normalizeSharedDrawSettings(draft);
-            const retained = new Set(next.characterTags.map(character => character.novelReferenceFile));
-            const original = new Set([...oldById.values()].filter(Boolean));
+            const retained = new Set(next.characterTags.map(character => characterReference(character)?.file));
+            const original = new Set([...oldById.values()].map(ref => ref?.file).filter(Boolean));
             const retired = [...original].filter(file => !retained.has(file));
             const restored = [...retained].filter(file => file && !original.has(file));
             if (retired.length || restored.length) {

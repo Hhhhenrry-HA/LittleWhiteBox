@@ -40,8 +40,9 @@ import { DRAW_BACKEND_COPY, createDrawBackendStatusCopy } from '../../shared/dra
 import { createModuleEvents, event_types } from "../../../../core/event-manager.js";
 import { NovelDrawStorage } from "../../../../core/server-storage.js";
 import characterReferenceContract from './character-reference-contract.cjs';
-import { CHARACTER_REFERENCE_COPY, encodeReferenceBytes, loadCharacterReference } from './character-reference-files.js';
-import { holdNovelReferenceFiles, queueNovelReferenceCleanup, cancelNovelReferenceCleanup } from './character-reference-lifecycle.js';
+import { CHARACTER_REFERENCE_COPY, loadCharacterReference } from './character-reference-files.js';
+import { holdNovelReferenceFiles } from './character-reference-lifecycle.js';
+import { saveCharacterReference } from '../../shared/character-reference-save.js';
 import { prepareNovelReferenceBackend } from './character-reference-backend.js';
 import { initAfterAiGate, notifyAfterAiHint, registerAfterAiHandler } from "../../../../core/after-ai-gate.js";
 import {
@@ -1146,7 +1147,7 @@ async function loadSettings() {
         const saved = await NovelDrawStorage.getStrict(SERVER_FILE_KEY, null);
         console.log('[NovelDraw] loadSettings from server: autoLearn=%s, advMode=%s',
             saved?.autoLearnCharacters, saved?.advancedMode);
-        const promptUpgrade = migrateLegacyNovelPromptSettings(saved || {}, DEFAULT_PROMPT_CONFIG, PROMPT_TEMPLATE_VERSION);
+        let promptUpgrade = migrateLegacyNovelPromptSettings(saved || {}, DEFAULT_PROMPT_CONFIG, PROMPT_TEMPLATE_VERSION);
         settingsCache = normalizeSettings(promptUpgrade.settings);
 
         if (!saved
@@ -1154,10 +1155,14 @@ async function loadSettings() {
             || Number(saved._promptTemplateVersion) !== PROMPT_TEMPLATE_VERSION
             || saved.activeApiPresetId !== settingsCache.activeApiPresetId
             || promptUpgrade.migrated) {
-            settingsCache.configVersion = CONFIG_VERSION;
-            settingsCache.updatedAt = Date.now();
-            const storageValue = mergeNovelDrawProviderSettingsIntoStorageRoot(saved, settingsCache);
-            const savedMigration = await NovelDrawStorage.setAndSave(SERVER_FILE_KEY, storageValue, { silent: true });
+            const savedMigration = await NovelDrawStorage.updateAndSave(root => {
+                const latest = root[SERVER_FILE_KEY];
+                promptUpgrade = migrateLegacyNovelPromptSettings(latest || {}, DEFAULT_PROMPT_CONFIG, PROMPT_TEMPLATE_VERSION);
+                settingsCache = normalizeSettings(promptUpgrade.settings);
+                settingsCache.configVersion = CONFIG_VERSION;
+                settingsCache.updatedAt = Date.now();
+                root[SERVER_FILE_KEY] = mergeNovelDrawProviderSettingsIntoStorageRoot(latest, settingsCache);
+            }, { silent: true });
             if (!savedMigration) throw new Error(API_PRESET_COPY.saveFailed);
         }
         settingsLoaded = true;
@@ -3184,6 +3189,7 @@ async function runPreparedNovelSlots(input) {
     const job = input.job || createGenerationJob(messageId);
     let releaseReferences;
     try {
+        if (!input.settings) await loadSharedDrawSettings();
         const settings = input.settings || cloneSettingsObject(getRuntimeSettings());
         const preset = input.preset || cloneSettingsObject(getActiveParamsPreset());
         const vibeReferences = await ensurePresetVibeReady(settings, preset, {
@@ -4716,40 +4722,14 @@ async function handleFrameMessage(event) {
         }
 
         case 'SAVE_CHARACTER_REFERENCE': {
-            const { characterId, requestId, bytes } = data;
-            const owner = getCurrentUserHandle();
-            let filename = '';
-            let releaseReference;
+            const { characterId, requestId } = data;
             try {
-                if (!getSharedDrawSettings().characterTags.some(character => character.id === characterId)) {
-                    throw new Error(CHARACTER_REFERENCE_COPY.saveFailed);
-                }
-                if (bytes !== null) {
-                    if (!characterReferenceContract.isCharacterReferencePng(bytes)) throw new Error(CHARACTER_REFERENCE_COPY.invalid);
-                    filename = `lwb-novel-character-ref-${createIdentifier()}.png`;
-                    releaseReference = holdNovelReferenceFiles(owner, [filename]);
-                    queueNovelReferenceCleanup(owner, [filename]);
-                    const response = await fetch('/api/files/upload', { method: 'POST', headers: getRequestHeaders(),
-                        signal: AbortSignal.timeout(10000),
-                        body: JSON.stringify({ name: filename, data: encodeReferenceBytes(bytes) }) });
-                    if (!response.ok) throw new Error(CHARACTER_REFERENCE_COPY.saveFailed);
-                }
-                let updated = false;
-                const ok = await updateSharedSettingsPersistent(settings => {
-                    const character = settings.characterTags.find(item => item.id === characterId);
-                    if (!character) return;
-                    updated = true;
-                    if (filename) character.novelReferenceFile = filename;
-                    else delete character.novelReferenceFile;
-                }, '', { notify: false, editNovelReference: true });
-                if (!ok || !updated) throw new Error(CHARACTER_REFERENCE_COPY.saveFailed);
-                if (filename) cancelNovelReferenceCleanup(owner, filename);
-                postStatus('success', '', 'character-reference', { requestId, characterId, filename });
+                const reference = await saveCharacterReference('novelai', data, getCurrentUserHandle(), getRequestHeaders);
+                const filename = reference?.providers.includes('novelai') ? reference.file : '';
+                postStatus('success', '', 'character-reference', { requestId, characterId, reference, filename });
             } catch (error) {
                 console.error('[NovelDraw] 保存角色参考图失败', error);
                 postStatus('error', CHARACTER_REFERENCE_COPY.saveFailed, 'character-reference', { requestId, characterId });
-            } finally {
-                releaseReference?.();
             }
             break;
         }

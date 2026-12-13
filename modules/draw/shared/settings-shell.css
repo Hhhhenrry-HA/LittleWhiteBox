@@ -183,3 +183,16 @@ textarea.input[data-autofit] { min-height: 0; overflow-y: hidden; }
 .inline-name::placeholder { font-weight: 400; color: var(--text-muted); }
 .inline-name:hover { border-color: var(--border); }
 .inline-name:focus { outline: none; border-color: var(--border-focus); background: var(--bg-input); }
+/* Shared character photo controls in the NovelAI and natural-language editors. */
+.nd-character-reference, .character-reference-choices, .character-reference-choices label {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.nd-character-reference { margin-block: 8px; }
+.nd-character-reference img { width: 48px; height: 56px; object-fit: contain; border-radius: 4px; }
+.nd-character-reference .status-text:empty, .nd-character-reference [hidden] { display: none; }
+.character-reference-choices { flex-basis: 100%; gap: 6px 14px; }
+.character-reference-choices label { cursor: pointer; gap: 5px; font-size: 13px; }
+.character-reference-choices input[type="checkbox"] { margin: 0; width: auto; }

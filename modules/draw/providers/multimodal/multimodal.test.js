@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDefaultSettings, getEffectiveParams, normalizeSettings, getSizeOptions } from './settings-model.js';
 import { compileGemini, compileOpenAi, buildMultimodalRequest, createGenerationRecipe } from './compiler.js';
-import { adaptedDirectInput, generationGuidance, naturalPlannerOptions } from './planning-input.js';
+import { adaptedDirectInput, generationGuidance, naturalPlannerOptions, redrawPlannerInput } from './planning-input.js';
 import { createSettingsRepository } from './settings-repository.js';
 import { createSubmitScenePlanTool } from '../../shared/scene-plan-tool.js';
 import { parseSubmittedScenePlan } from '../../shared/scene-plan-contract.js';
@@ -23,14 +23,61 @@ function planned(scene, characters, roster = knownCharacters) {
         arguments: { images: [{ insert_after: 1, scene, characters }] } }] },
     { sceneSource: createSceneSource(scene), presentCharacters: roster }).tasks;
 }
+
+test('redraw resolves renamed roles by ID, keeps form separate and rejects an obsolete alias after removal', () => {
+    const saved = [{ name: 'Alice（Night）', baseName: 'Alice', form: 'Night', libraryCharacterId: 'original' }];
+    const input = { prompt: 'Alice at the window', characterPrompts: [{ name: saved[0].name, prompt: 'black dress' }] };
+    const other = { id: 'other', name: 'Mia', aliases: ['Alice', 'Eve'] };
+    const renamed = { id: 'original', name: 'Eve', formName: 'Day', forms: [{ name: 'Night', appearance: 'red hair' }] };
+    const { request, roster } = redrawPlannerInput(input, { characterTags: [other, renamed] }, saved);
+    assert.deepEqual(request.characterPrompts, [{ name: 'Eve', form: 'Night', prompt: 'black dress' }]);
+    assert.deepEqual(roster.map(form => form.libraryCharacterId), ['original', 'original']);
+    for (const name of ['Alice', 'Eve']) {
+        const [task] = planned(finalScene, [{ name, form: 'Night' }], roster);
+        assert.equal(task.resolvedForms[0].libraryCharacterId, 'original');
+        assert.equal(task.resolvedForms[0].appearance, 'red hair');
+    }
+    for (const characterTags of [[other], [other, { ...renamed, enabled: false }]]) {
+        assert.deepEqual(redrawPlannerInput(input, { characterTags }, saved).roster, []);
+    }
+});
 // Acceptance: author text survives once; only selected characters appear, with
 // fixed library looks and planned clothing/actions. Failure costs a paid wrong image.
 for (const provider of ['gemini', 'openai']) {
+    test(`${provider}: portraits follow depicted identities in cast order after manual inputs, including aliases and forms`, () => {
+        const settings = createDefaultSettings(provider);
+        const first = 'lwb-novel-character-ref-0b2cde11-542d-474d-8bea-962ac6745011.png';
+        const second = first.replace('5011', '5012');
+        settings.characterReferences = [{ id: 'robin', file: first }, { id: 'mia', file: second }];
+        settings.promptPresets[0].characterReferenceGuide = 'Apply only facial identity.';
+        const roster = detectPresentCharacters('Rob and Mia', [
+            { ...knownCharacters[0], id: 'robin', formName: 'Day', forms: [{ id: 'other', name: 'Night', appearance: 'red hair' }] },
+            { id: 'mia', name: 'Mia', appearance: 'black hair' },
+        ], { includeLibraryIdentity: true });
+        const guidance = JSON.parse(generationGuidance(provider, settings, { presentCharacters: roster }));
+        assert.deepEqual(guidance.characterIdentityReferences, ['Robin', 'Mia']);
+        const tasks = [...planned(finalScene, [{ name: 'Mia' }, { name: 'Rob', form: 'Night' }, { name: 'Robin' }], roster),
+            ...planned('Empty street.', [], roster)];
+        const recipe = createGenerationRecipe(provider, settings, { referenceImages: [ref] });
+        const { items, artifacts } = compileMultimodalBatchFor(provider, tasks, recipe);
+        assert.deepEqual(items[0].request.characterReferenceFiles, [second, first]);
+        assert.equal(artifacts[0].promptData.characterPrompts[1].libraryCharacterId, 'robin');
+        assert.equal(artifacts[0].promptData.characterPrompts[1].form, 'Night');
+        assert.equal(items[1].request.characterReferenceFiles, undefined);
+        assert.equal(artifacts[1].promptData.positive, 'Empty street.');
+        const text = artifacts[0].promptData.positive;
+        assert.match(text, /Image 1 is the user-supplied input/);
+        assert.match(text, /Image 2: character reference for Mia\.\nImage 3: character reference for Robin（Night）\./);
+        assert.ok(text.endsWith('Apply only facial identity.'));
+        assert.equal(artifacts[0].tags, finalScene);
+        assert.throws(() => compileMultimodalBatchFor(provider, tasks, { ...recipe, referenceImages: Array(13).fill(ref) }), /14/);
+    });
     test(`${provider}: direct planning preserves style and library looks while adapting the moment`, () => {
         const settings = createDefaultSettings(provider);
         settings.paramsPresets[0].positivePrefix = authorStyle;
         const original = { prompt: 'RAW_SCENE', negativePrompt: 'RAW_EXCLUSIONS', characterPrompts: [{ prompt: 'RAW_CHARACTER', uc: 'RAW_CHARACTER_EXCLUSION' }], referenceImages: [ref] };
-        assert.deepEqual(JSON.parse(generationGuidance(settings, original)), {
+        assert.deepEqual(JSON.parse(generationGuidance(provider, settings, original)), {
+            canvas: provider === 'gemini' ? '1:1' : 'auto',
             styleRequest: authorStyle, exclusions: 'RAW_EXCLUSIONS', characters: original.characterPrompts, referenceImageCount: 1,
         });
         const adapted = adaptedDirectInput(original, planned(finalScene,
@@ -64,6 +111,7 @@ for (const provider of ['gemini', 'openai']) {
         const restored = normalizeSettings(provider, settings);
         assert.deepEqual(restored, settings);
         assert.equal(getEffectiveParams(provider, restored)[provider === 'gemini' ? 'aspectRatio' : 'size'], settings.overrideSize);
+        assert.equal(JSON.parse(generationGuidance(provider, restored)).canvas, settings.overrideSize);
         const field = provider === 'gemini' ? 'aspectRatio' : 'size';
         const explicit = provider === 'gemini' ? '4:3' : '1024x1024';
         assert.equal(getEffectiveParams(provider, restored, { [field]: explicit })[field], explicit);
@@ -75,6 +123,7 @@ for (const provider of ['gemini', 'openai']) {
         assert.ok(options.systemInstruction.length);
         assert.equal(options.plannerProfile.promptStyle, 'natural');
         const tool = createSubmitScenePlanTool({ profile: options.plannerProfile });
+        assert.match(tool.function.parameters.properties.images.items.properties.orientation.description, /canvas/);
         const properties = tool.function.parameters.properties.images.items.properties.characters.items.properties;
         assert.ok(properties.name && properties.form && properties.appear && properties.costume && properties.action);
         assert.equal(properties.center, undefined);
@@ -93,6 +142,30 @@ for (const provider of ['gemini', 'openai']) {
     });
 }
 const compileMultimodalBatchFor = (provider, tasks, recipe) => (provider === 'gemini' ? compileGemini : compileOpenAi)(tasks, recipe);
+
+test('saved composition defaults upgrade per field and preserve custom or empty instructions', () => {
+    const oldRules = 'Choose a moment with a visible change in action, expression or setting. Let pose, distance and lighting carry the mood.';
+    const oldGuide = 'Write in natural sentences. Introduce the subject and action, then describe the framing, surroundings and light. For an edit, name what should stay the same and what should look different.';
+    const settings = createDefaultSettings('openai');
+    const [preset] = settings.promptPresets;
+    const [compositionGuide] = preset.tagGuideContent.split('\n\n## 画风适配');
+    settings.promptPresets = [
+        { ...preset, sceneRules: oldRules, tagGuideContent: oldGuide },
+        { ...preset, id: 'custom', name: 'Custom', sceneRules: '固定长镜头', tagGuideContent: oldGuide },
+        { ...preset, id: 'empty', name: 'Empty', sceneRules: oldRules, tagGuideContent: '' },
+        { ...preset, id: 'composition', name: 'Composition', tagGuideContent: compositionGuide },
+        { ...preset, id: 'edited', name: 'Edited', tagGuideContent: compositionGuide + '\n按水彩画法处理' },
+    ];
+    const restored = normalizeSettings('openai', settings);
+    assert.deepEqual(restored.promptPresets, [
+        preset,
+        { ...settings.promptPresets[1], tagGuideContent: preset.tagGuideContent },
+        { ...settings.promptPresets[2], sceneRules: preset.sceneRules },
+        { ...settings.promptPresets[3], tagGuideContent: preset.tagGuideContent },
+        settings.promptPresets[4],
+    ]);
+    assert.deepEqual(normalizeSettings('openai', restored), restored);
+});
 
 test('selected forms and new characters retain their own appearances without pulling library outfits into the picture', () => {
     const library = [{ name: 'Robin', appearance: 'chestnut hair', formName: 'Human',
@@ -171,6 +244,10 @@ test('prepared natural planning retains style and selected library characters ac
     assert.equal(transferred.planner.validationContext.centerMode, 'none');
     const documents = task.tools.slice(1).flatMap(tool => Object.values(tool.function.parameters.properties)
         .map(field => field.description)).join('\n');
+    assert.match(documents, /视角与构图/);
+    assert.match(documents, /景别、观察角度/);
+    assert.match(documents, /画风适配/);
+    assert.match(documents, /"canvas":"1:1"/);
     for (const source of ['RAW_STYLE_FIXTURE', 'RAW_EXCLUSION_FIXTURE', 'RAW_APPEARANCE_FIXTURE', 'RAW_CLOTHING_FIXTURE', 'CHARACTER_EXCLUSION_FIXTURE']) {
         assert.equal(documents.split(source).length - 1, 1);
     }

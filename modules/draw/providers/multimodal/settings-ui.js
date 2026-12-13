@@ -1,5 +1,8 @@
 import { extensionFolderPath } from '../../../../core/constants.js';
 import { getRequestHeaders } from '../../../../../../../../script.js';
+import { getCurrentUserHandle } from '../../../../../../../user.js';
+import { createCharacterReferenceEditor } from '../../shared/character-reference-editor.js';
+import { saveCharacterReference } from '../../shared/character-reference-save.js';
 import { observeAsyncCallback, observeBackgroundTask } from '../../../../shared/common/async-errors.js';
 import { DRAW_LAYERS } from '../../shared/draw-visuals.js';
 import { drawNotify } from '../../shared/draw-toast.js';
@@ -229,6 +232,26 @@ function bindFrame(document, provider) {
         retry.disabled = false;
     });
     const sections = createProviderSettingsSections({
+        mountCharacterReference: createCharacterReferenceEditor({
+            provider,
+            async prepare(id) {
+                if (getSharedDrawSettings().characterTags.some(item => item.id === id)) return;
+                const draft = readLibrary().characterTags.find(item => item.id === id);
+                if (!draft?.name) throw new Error('请先填写角色名称');
+                if (draft.groupId && !getSharedDrawSettings().characterGroups.some(group => group.id === draft.groupId)) {
+                    throw new Error('请先保存新建的角色分组');
+                }
+                const ok = await saveShared(settings => {
+                    if (!settings.characterTags.some(item => item.id === id)) settings.characterTags.push(draft);
+                });
+                if (!ok) throw new Error(COPY.saveFailed);
+            },
+            async save(change) {
+                globalBusy++;
+                try { return await saveCharacterReference(provider, change, getCurrentUserHandle(), getRequestHeaders); }
+                finally { globalBusy--; }
+            },
+        }),
         getSettingsDocument: () => document, updateStatusText: report,
         runSaveButtonTask, withSaveTimeout: task => task,
         onCharacterChange: refreshCharacterCounts,
@@ -261,7 +284,10 @@ function bindFrame(document, provider) {
     sections.ensureGroupPresetBinding();
     refreshCharacterCounts();
     const readLibrary = () => ({ characterTags: sections.getSharedCharacterTagsFromForm(), characterGroups: sections.getSharedCharacterGroupsFromForm() });
-    savedLibrary = JSON.stringify(readLibrary());
+    // Reference changes are committed separately, outside the text draft.
+    const librarySnapshot = value => JSON.stringify(value, (key, entry) =>
+        key === 'characterReference' || key === 'novelReferenceFile' ? undefined : entry);
+    savedLibrary = librarySnapshot(readLibrary());
     const readWorldbook = () => ({ ...worldbooks, enabled: $('sd-wb-enabled').checked, keywordFilterMode: $('sd-wb-filter-mode').value });
     let savedUseWorldInfo = shared.useWorldInfo === true;
     on('#sd-filter-add', 'click', () => sections.renderFilterRuleRow());
@@ -300,7 +326,7 @@ function bindFrame(document, provider) {
             settings.characterTags = characterTags;
             settings.characterGroups = characterGroups;
         }), { statusElementId: 'mm-global-status' });
-        if (ok) { savedLibrary = JSON.stringify(library); acknowledge(); }
+        if (ok) { savedLibrary = librarySnapshot(library); acknowledge(); }
     });
 
     function syncHeader(state) {
@@ -355,7 +381,7 @@ function bindFrame(document, provider) {
         if (forceClosing || globalBusy) return;
         const dirty = !isSameApiConfig(readConfig(), getState(), apiFields) || params.isDirty() || promptEditor.isDirty()
             || agentSurface?.getState().configDirty || savedRules !== JSON.stringify(sections.collectFilterRules())
-            || savedLibrary !== JSON.stringify(readLibrary()) || savedBooks !== JSON.stringify(readWorldbook())
+            || savedLibrary !== librarySnapshot(readLibrary()) || savedBooks !== JSON.stringify(readWorldbook())
             || savedUseWorldInfo !== $('sd-shared-use-worldinfo').checked;
         if (dirty && !document.defaultView.confirm(COPY.discardConfirm)) return;
         closeSettings(provider);

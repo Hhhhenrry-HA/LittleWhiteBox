@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { parseHTML } from 'linkedom';
+import { createCharacterReferenceEditor } from '../../shared/character-reference-editor.js';
 import { apiFieldsFor, createDefaultSettings, validateConnection } from './settings-model.js';
 import { createSettingsRepository } from './settings-repository.js';
 import { bindSettingsPresetList } from './settings-preset-list.js';
@@ -14,6 +15,38 @@ import { setHostChatCompletionsRequestHeadersProvider } from '../../../../shared
 
 const PAGE = readFileSync(new URL('./settings.html', import.meta.url), 'utf8');
 const IMAGE = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN3sAAAAASUVORK5CYII=';
+
+test('shared portrait editor reflects paid opt-in, restores failed changes and survives rerender during save', async () => {
+    const { document, window } = parseHTML(PAGE);
+    const file = 'lwb-novel-character-ref-0b2cde11-542d-474d-8bea-962ac6745011.png';
+    const character = { id: 'alice', novelReferenceFile: file };
+    const operation = Promise.withResolvers();
+    const mount = createCharacterReferenceEditor({ save: async ({ expectedFile, toggle }) => {
+        assert.equal(expectedFile, file);
+        if (toggle.provider === 'gemini') throw new Error('save failed');
+        return operation.promise;
+    } });
+    let row = mount(document, character);
+    const switches = () => [...row.querySelectorAll('[data-reference-provider]')];
+    const toggle = index => {
+        const box = switches()[index];
+        box.checked = !box.checked;
+        box.dispatchEvent(new window.Event('change'));
+    };
+    assert.match(row.textContent, /NovelAI.*\+5 Anlas/);
+    assert.deepEqual(switches().map(box => box.checked), [false, false, true]);
+    toggle(1);
+    await nextTurn();
+    assert.match(row.textContent, /save failed/);
+    assert.equal(switches()[1].checked, false);
+    toggle(2);
+    row = mount(document, character);
+    assert.ok(switches().every(box => box.disabled));
+    operation.resolve({ file, providers: [] });
+    await nextTurn();
+    assert.ok(switches().every(box => !box.checked && !box.disabled));
+    assert.equal(row.querySelector('img').hidden, false);
+});
 
 test('Responses preset writes validate before prompting, and discovery sends the current draft by the chosen route', async t => {
     const { document } = parseHTML(PAGE);

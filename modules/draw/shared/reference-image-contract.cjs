@@ -1,5 +1,7 @@
 'use strict';
 
+const { isCharacterReferenceFile, READ_ERROR } = require('../providers/novelai/character-reference-contract.cjs');
+
 // Per image request, across all reference images, before base64 expansion.
 const MAX_REFERENCE_BYTES = 4 * 1024 * 1024;
 const MAX_REFERENCE_IMAGES = 14;
@@ -36,4 +38,44 @@ function validateReferenceImages(value, field = 'referenceImages') {
     });
 }
 
-module.exports = Object.freeze({ base64Size, validateReferenceImages, MAX_REFERENCE_BYTES, MAX_REFERENCE_IMAGES, MIME_TYPES, MIME_EXTENSIONS });
+const budgetError = () => Object.assign(new Error('参考图合计超过 4 MiB，请缩小或减少临时参考图后重试'), { code: 'character_reference_too_large' });
+
+function validateCharacterFiles(files = [], manual = []) {
+    if (!Array.isArray(files) || Array.from(files).some(file => !isCharacterReferenceFile(file))) throw new Error(READ_ERROR);
+    if (files.length + manual.length > MAX_REFERENCE_IMAGES) throw new Error(`临时和角色参考图合计最多 ${MAX_REFERENCE_IMAGES} 张`);
+    if (files.length && manual.reduce((total, image) => total + base64Size(image.data), 0) >= MAX_REFERENCE_BYTES) throw budgetError();
+    return files;
+}
+
+async function resolveCharacterImages(request, load, compress, signal) {
+    const { characterReferenceFiles, ...rest } = request;
+    if (!characterReferenceFiles?.length) return request;
+    const images = validateReferenceImages(request.referenceImages);
+    const files = validateCharacterFiles(characterReferenceFiles, images);
+    let remaining = MAX_REFERENCE_BYTES - images.reduce((total, image) => total + base64Size(image.data), 0);
+    // Reserve space for the rest of the cast without decoding all portraits at once.
+    for (const [index, file] of files.entries()) {
+        signal?.throwIfAborted();
+        const png = await load(file, signal);
+        signal?.throwIfAborted();
+        const budget = Math.floor(remaining / (files.length - index));
+        let image = { mimeType: 'image/png', data: png };
+        if (base64Size(png) > budget) {
+            let jpeg;
+            try { jpeg = await compress(png, budget, signal); }
+            catch (cause) {
+                signal?.throwIfAborted();
+                throw Object.assign(new Error(READ_ERROR, { cause }), { code: 'character_reference_unreadable' });
+            }
+            signal?.throwIfAborted();
+            if (!jpeg || base64Size(jpeg) > budget) throw budgetError();
+            image = { mimeType: 'image/jpeg', data: jpeg };
+        }
+        remaining -= base64Size(image.data);
+        images.push(image);
+    }
+    return { ...rest, referenceImages: validateReferenceImages(images) };
+}
+
+module.exports = Object.freeze({ base64Size, validateReferenceImages, validateCharacterFiles, resolveCharacterImages,
+    MAX_REFERENCE_BYTES, MAX_REFERENCE_IMAGES, MIME_TYPES, MIME_EXTENSIONS });

@@ -27,7 +27,7 @@ export function buildSummaryChunks(turns, inputLimit, formatMessage) {
 export function buildSummarySource(lines, existingSummary = '') {
     return [
         ...(existingSummary?.trim()
-            ? ['已有历史摘要（当前记忆底稿，除非新增历史明确纠正，否则需要合并保留）:', existingSummary.trim(), '']
+            ? ['已有历史摘要（合并保留事实、归属、进度与未决事项，按后续记录更新）:', existingSummary.trim(), '']
             : []),
         ...lines,
     ].join('\n').trim();

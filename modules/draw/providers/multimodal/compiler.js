@@ -5,6 +5,7 @@ import { getActiveParamsPreset, getEffectiveParams, providerDefinition, validate
 import { MULTIMODAL_COPY as COPY } from './copy.js';
 import { formatOpenAiImageError } from './openai-image-errors.js';
 import { assembleNaturalPrompt } from './prompt-assembly.js';
+import { NATURAL_PROMPT_DEFAULTS } from './prompts.js';
 
 export function openAiImageMetadata({ imageApi, responsesModel }, requestedOutputFormat) {
     return { imageApi, ...(imageApi === 'responses' ? { responsesModel } : {}),
@@ -59,11 +60,16 @@ export function buildMultimodalRequest(provider, input) {
 }
 
 export function createGenerationRecipe(provider, settings, overrides = {}) {
+    const preset = settings.promptPresets?.find(item => item.id === settings.selectedPromptPresetId);
     return {
         apiBaseUrl: settings.apiBaseUrl, apiKey: settings.apiKey, timeout: settings.timeout, delayMs: 1,
         ...(provider === 'openai' ? validateOpenAiImageApi(settings) : {}),
         params: getEffectiveParams(provider, settings, overrides.params || overrides.paramsOverride || {}),
         referenceImages: references.validateReferenceImages(overrides.referenceImages),
+        ...(settings.characterReferences?.length ? {
+            characterReferences: settings.characterReferences,
+            characterReferenceGuide: preset?.characterReferenceGuide ?? NATURAL_PROMPT_DEFAULTS.characterReferenceGuide,
+        } : {}),
         positivePrefix: overrides.positivePrefix ?? getActiveParamsPreset(settings).positivePrefix,
     };
 }
@@ -74,12 +80,23 @@ export function compileMultimodalBatch(provider, scenePlan, recipe) {
     if (!Number.isFinite(recipe.timeout) || recipe.timeout <= 0) throw new TypeError(COPY.invalidParameter('timeout'));
     const params = validateParams(provider, recipe.params);
     const context = { url: recipe.apiBaseUrl, key: recipe.apiKey, ...(provider === 'openai' ? validateOpenAiImageApi(recipe) : {}) };
+    const bindings = new Map(recipe.characterReferences?.map(({ id, file }) => [id, file]));
     const artifacts = tasks.map(task => {
-        const promptData = assembleNaturalPrompt(task, recipe);
-        const input = { prompt: promptData.positive, params, referenceImages: task.referenceImages ?? recipe.referenceImages };
+        const referenceImages = task.referenceImages ?? recipe.referenceImages ?? [];
+        const selected = new Map();
+        for (const form of task.resolvedForms || []) {
+            const id = form?.libraryCharacterId;
+            if (bindings.has(id) && !selected.has(id)) selected.set(id, { name: form.name, file: bindings.get(id) });
+        }
+        const portraits = [...selected.values()];
+        const files = portraits.map(item => item.file);
+        references.validateCharacterFiles(files, referenceImages);
+        const promptData = assembleNaturalPrompt(task, recipe, portraits);
+        const request = buildMultimodalRequest(provider, { prompt: promptData.positive, params, referenceImages });
+        if (files.length) request.characterReferenceFiles = files;
         return { task, tags: task.scene, promptData,
             ...(provider === 'openai' ? { providerMetadata: openAiImageMetadata(context, params.outputFormat) } : {}),
-            request: buildMultimodalRequest(provider, input) };
+            request };
     });
     const delay = Math.max(1, recipe.delayMs || 0);
     return { provider, context, delay: { min: delay, max: delay },
