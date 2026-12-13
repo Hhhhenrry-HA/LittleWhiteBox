@@ -643,10 +643,13 @@ for (const origin of ['localhost', 'LAN HTTP']) test(`${origin}: the last comple
     }, ['character-reference-save.js']);
     const first = await open();
     const second = await open();
-    let heldUpload;
+    let heldUpload, reads = 0;
     try {
         globalThis.fetch = async (url, options) => {
-            if (url === '/user/files/LittleWhiteBox_NovelDraw.json') return Response.json(root);
+            if (url === '/user/files/LittleWhiteBox_NovelDraw.json') {
+                reads++;
+                return Response.json(root);
+            }
             assert.equal(url, '/api/files/upload');
             const held = heldUpload;
             heldUpload = null;
@@ -654,7 +657,6 @@ for (const origin of ['localhost', 'LAN HTTP']) test(`${origin}: the last comple
                 held.started.resolve();
                 await held.finished.promise;
             }
-            await second.settle(2);
             root = JSON.parse(Buffer.from(JSON.parse(options.body).data, 'base64').toString('utf8'));
             return Response.json({});
         };
@@ -663,27 +665,34 @@ for (const origin of ['localhost', 'LAN HTTP']) test(`${origin}: the last comple
         assert.ok(characterId);
         assert.equal(b.characterTags[0].id, characterId);
         const toggle = (tab, provider, enabled) => tab.api.saveCharacterReference('gemini',
-            { characterId, expectedFile: file, toggle: { provider, enabled } }, 'review-user', () => ({}));
+            { characterId, toggle: { provider, enabled } }, 'review-user', () => ({}));
         await toggle(first, 'novelai', false);
+        assert.equal(reads, 2, 'saving from a current page uses the cached settings');
         assert.equal(root.settings.characterTags[0].id, characterId);
         await toggle(second, 'gemini', true);
-        assert.deepEqual(root.settings.characterTags[0].characterReference.providers, ['gemini', 'novelai']);
-        assert.equal(root.settings.characterTags[0].novelReferenceFile, file);
-        assert.deepEqual((await first.api.loadSharedDrawSettings()).characterTags[0].characterReference.providers, ['gemini', 'novelai']);
+        assert.deepEqual(root.settings.characterTags[0].characterReference.providers, ['gemini']);
+        assert.equal(root.settings.characterTags[0].novelReferenceFile, undefined);
+        assert.equal(reads, 3);
+        assert.deepEqual((await first.api.loadSharedDrawSettings()).characterTags[0].characterReference.providers, ['gemini']);
         const held = { started: Promise.withResolvers(), finished: Promise.withResolvers() };
         heldUpload = held;
         const slowSave = toggle(first, 'novelai', false);
         try {
             await held.started.promise;
-            const fastSave = toggle(second, 'openai', true);
-            await second.settle(8);
-            assert.deepEqual(root.settings.characterTags[0].characterReference.providers, ['openai', 'gemini', 'novelai']);
-            await fastSave;
+            await toggle(second, 'novelai', true);
+            assert.equal(root.settings.characterTags[0].novelReferenceFile, file);
         } finally {
             held.finished.resolve();
             await slowSave;
         }
         assert.deepEqual(root.settings.characterTags[0].characterReference.providers, ['gemini']);
+        assert.equal(root.settings.characterTags[0].novelReferenceFile, undefined);
+        // Keep delayed file cleanup outside this settings-only server fixture.
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        await first.api.saveCharacterReference('gemini', { characterId, targetFile: file, bytes: null }, 'review-user', () => ({}));
+        assert.equal(await second.api.updateSharedDrawSettingsPersistent(settings => { settings.timeout = 90000; }), true);
+        assert.equal(root.settings.timeout, 90000);
+        assert.equal(root.settings.characterTags[0].characterReference, undefined);
         assert.equal(root.settings.characterTags[0].novelReferenceFile, undefined);
     } finally { second.stop(); first.stop(); }
 });

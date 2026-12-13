@@ -3857,7 +3857,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/browser-runtime.test.js",
       "relativePath": "modules/draw/providers/multimodal/browser-runtime.test.js",
       "extension": ".js",
-      "sizeBytes": 62190
+      "sizeBytes": 62802
     },
     {
       "source": "littlewhitebox",
@@ -4193,7 +4193,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/novelai/novel-draw.js",
       "relativePath": "modules/draw/providers/novelai/novel-draw.js",
       "extension": ".js",
-      "sizeBytes": 267952
+      "sizeBytes": 267729
     },
     {
       "source": "littlewhitebox",
@@ -5187,7 +5187,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/draw-settings.js",
       "relativePath": "modules/draw/shared/draw-settings.js",
       "extension": ".js",
-      "sizeBytes": 16644
+      "sizeBytes": 16742
     },
     {
       "source": "littlewhitebox",

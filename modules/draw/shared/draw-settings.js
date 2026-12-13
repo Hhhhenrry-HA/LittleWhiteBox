@@ -254,6 +254,8 @@ export async function updateDrawSettingsRootPersistent(mutator, { silent = true 
     if (!settingsLoaded || !settingsCache) {
         throw Object.assign(new Error(API_PRESET_COPY.notLoaded), { code: 'DRAW_SETTINGS_NOT_LOADED' });
     }
+    // 另一页已保存时，先刷新共用的文件缓存，再应用本次操作。
+    await loadSharedDrawSettings();
     const storage = await getStorage();
     let committed;
     const ok = await storage.updateAndSave(async (storageRoot) => {
@@ -262,7 +264,7 @@ export async function updateDrawSettingsRootPersistent(mutator, { silent = true 
     }, { silent });
     if (ok === false) return null;
     settingsCache = normalizeSharedDrawSettings(committed);
-    // Other tabs refresh before their next draw. Only an opaque revision is shared.
+    // Other tabs refresh before their next draw or save.
     try {
         if (globalThis.localStorage) {
             const revision = createIdentifier();
