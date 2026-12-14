@@ -312,6 +312,53 @@ for (const scope of ['main', 'delegate']) {
     }
 }
 
+// Wrong credentials: never save the old account while its replacement is loading, even after editing the region.
+test('Vertex waits for the selected file before allowing a preset write', async t => {
+    const h = fixture(t, { provider: 'google-vertex', vertex: { authMode: 'service-account', serviceAccountJson: 'old' } });
+    const pending = Promise.withResolvers();
+    const file = h.field('delegate', 'vertex-file');
+    file.files = [{ text: () => pending.promise }];
+    file.dispatchEvent(new window.Event('change'));
+    h.edit('delegate', 'vertex-location', 'us-central1');
+    h.save('delegate');
+    assert.equal(h.submitted(), undefined);
+    const json = JSON.stringify({ type: 'service_account', project_id: 'new-project',
+        client_email: 'test@new-project.iam.gserviceaccount.com', private_key: '-----BEGIN PRIVATE KEY-----fixture' });
+    pending.resolve(json);
+    await setImmediate();
+    h.save('delegate');
+    h.reload();
+    assert.equal(h.field('delegate', 'vertex-serviceAccountJson').value, json);
+    assert.equal(h.field('delegate', 'vertex-location').value, 'us-central1');
+});
+
+// Wrong credentials: failed or late file reads must never replace the current account on save.
+test('Vertex imports keep the last valid account and respect newer manual edits', async t => {
+    const h = fixture(t, { provider: 'google-vertex', vertex: { authMode: 'service-account' } });
+    const file = h.field('main', 'vertex-file');
+    const json = project => JSON.stringify({ type: 'service_account', project_id: project,
+        client_email: `test@${project}.iam.gserviceaccount.com`, private_key: '-----BEGIN PRIVATE KEY-----fixture' });
+    const select = text => {
+        file.files = [{ text }];
+        file.dispatchEvent(new window.Event('change'));
+    };
+    select(async () => json('first-project'));
+    await setImmediate();
+    select(async () => '{}');
+    await setImmediate();
+    h.save('main');
+    h.reload();
+    assert.equal(h.field('main', 'vertex-serviceAccountJson').value, json('first-project'));
+    const pending = Promise.withResolvers();
+    select(() => pending.promise);
+    h.edit('main', 'vertex-serviceAccountJson', json('manual-project'));
+    pending.resolve(json('late-project'));
+    await setImmediate();
+    h.save('main');
+    h.reload();
+    assert.equal(h.field('main', 'vertex-serviceAccountJson').value, json('manual-project'));
+});
+
 test('saving the complete logistics form changes only that API, including after reloading', async t => {
     const h = fixture(t, {}, true, { showImageInput: true });
     h.edit('main', 'model', 'unsaved-main');

@@ -1,5 +1,6 @@
 import { loadSharedAgentSettings } from '../../agent-core/settings-repository.js';
 import { resolveExecutionProviderConfig, isSillyTavernProvider } from '../../agent-core/provider-resolution.js';
+import { VERTEX_PROVIDER } from '../../agent-core/vertex-config.js';
 import { SUMMARY_AGENT_SCOPE } from './settings.js';
 import { buildProviderAssistantToolCallMessage, buildProviderToolResultMessage, resolveResultToolCalls } from '../../agent-core/runtime/protocol.js';
 import { replayAfterPrefixChange } from '../../agent-core/runtime/history-replay.js';
@@ -20,7 +21,10 @@ export { estimateMemoryChatContext } from './conversation.js';
 export async function createSharedMemoryAgent() {
     const settings = await loadSharedAgentSettings();
     const config = resolveExecutionProviderConfig(settings, SUMMARY_AGENT_SCOPE);
-    requireMemory(config.model?.trim() && (isSillyTavernProvider(config.provider) || config.baseUrl?.trim()), 'not_configured');
+    // Vertex resolves official endpoints and validates relay URLs when its adapter is created.
+    if (config.provider !== VERTEX_PROVIDER && !isSillyTavernProvider(config.provider)) {
+        requireMemory(config.baseUrl?.trim(), 'not_configured');
+    }
     const core = await import('../../agent-core/browser-entry.js');
     const { getRequestHeaders } = await import('../../../../../../../script.js');
     core.setHostChatCompletionsRequestHeadersProvider(() => getRequestHeaders());

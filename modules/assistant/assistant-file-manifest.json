@@ -224,7 +224,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/draw.md",
       "relativePath": "docs/user/draw.md",
       "extension": ".md",
-      "sizeBytes": 27929
+      "sizeBytes": 28272
     },
     {
       "source": "littlewhitebox",
@@ -1428,7 +1428,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/tests/settings-panel-fields.test.js",
       "relativePath": "modules/agent-core/tests/settings-panel-fields.test.js",
       "extension": ".js",
-      "sizeBytes": 23910
+      "sizeBytes": 26315
     },
     {
       "source": "littlewhitebox",
@@ -1652,7 +1652,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/ui/settings-panel.js",
       "relativePath": "modules/agent-core/ui/settings-panel.js",
       "extension": ".js",
-      "sizeBytes": 41051
+      "sizeBytes": 41143
     },
     {
       "source": "littlewhitebox",
@@ -1666,7 +1666,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/ui/vertex-settings.js",
       "relativePath": "modules/agent-core/ui/vertex-settings.js",
       "extension": ".js",
-      "sizeBytes": 4394
+      "sizeBytes": 5717
     },
     {
       "source": "littlewhitebox",
@@ -1687,7 +1687,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/vertex-config.js",
       "relativePath": "modules/agent-core/vertex-config.js",
       "extension": ".js",
-      "sizeBytes": 6226
+      "sizeBytes": 6399
     },
     {
       "source": "littlewhitebox",
@@ -3857,7 +3857,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/browser-runtime.test.js",
       "relativePath": "modules/draw/providers/multimodal/browser-runtime.test.js",
       "extension": ".js",
-      "sizeBytes": 62802
+      "sizeBytes": 63859
     },
     {
       "source": "littlewhitebox",
@@ -3878,14 +3878,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/compiler.js",
       "relativePath": "modules/draw/providers/multimodal/compiler.js",
       "extension": ".js",
-      "sizeBytes": 7777
+      "sizeBytes": 7717
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/copy.js",
       "relativePath": "modules/draw/providers/multimodal/copy.js",
       "extension": ".js",
-      "sizeBytes": 8888
+      "sizeBytes": 9230
     },
     {
       "source": "littlewhitebox",
@@ -3899,7 +3899,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/direct-generation.test.js",
       "relativePath": "modules/draw/providers/multimodal/direct-generation.test.js",
       "extension": ".js",
-      "sizeBytes": 13838
+      "sizeBytes": 15516
     },
     {
       "source": "littlewhitebox",
@@ -3976,21 +3976,21 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/runtime.js",
       "relativePath": "modules/draw/providers/multimodal/runtime.js",
       "extension": ".js",
-      "sizeBytes": 7184
+      "sizeBytes": 7340
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/settings-image-api.js",
       "relativePath": "modules/draw/providers/multimodal/settings-image-api.js",
       "extension": ".js",
-      "sizeBytes": 4478
+      "sizeBytes": 5106
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/settings-model.js",
       "relativePath": "modules/draw/providers/multimodal/settings-model.js",
       "extension": ".js",
-      "sizeBytes": 10753
+      "sizeBytes": 10941
     },
     {
       "source": "littlewhitebox",
@@ -4025,35 +4025,35 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/settings-test-view.js",
       "relativePath": "modules/draw/providers/multimodal/settings-test-view.js",
       "extension": ".js",
-      "sizeBytes": 9256
+      "sizeBytes": 9393
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/settings-ui.css",
       "relativePath": "modules/draw/providers/multimodal/settings-ui.css",
       "extension": ".css",
-      "sizeBytes": 2419
+      "sizeBytes": 2444
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/settings-ui.js",
       "relativePath": "modules/draw/providers/multimodal/settings-ui.js",
       "extension": ".js",
-      "sizeBytes": 27109
+      "sizeBytes": 27407
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/settings-ui.test.js",
       "relativePath": "modules/draw/providers/multimodal/settings-ui.test.js",
       "extension": ".js",
-      "sizeBytes": 22652
+      "sizeBytes": 25600
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/settings.html",
       "relativePath": "modules/draw/providers/multimodal/settings.html",
       "extension": ".html",
-      "sizeBytes": 13919
+      "sizeBytes": 14754
     },
     {
       "source": "littlewhitebox",
@@ -4480,7 +4480,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/server/draw-runs/envelope.js",
       "relativePath": "modules/draw/server/draw-runs/envelope.js",
       "extension": ".js",
-      "sizeBytes": 27421
+      "sizeBytes": 27517
     },
     {
       "source": "littlewhitebox",
@@ -4515,7 +4515,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/server/providers/gemini/adapter.js",
       "relativePath": "modules/draw/server/providers/gemini/adapter.js",
       "extension": ".js",
-      "sizeBytes": 3121
+      "sizeBytes": 3256
     },
     {
       "source": "littlewhitebox",
@@ -5572,7 +5572,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/multimodal-image-protocol.cjs",
       "relativePath": "modules/draw/shared/multimodal-image-protocol.cjs",
       "extension": ".cjs",
-      "sizeBytes": 12033
+      "sizeBytes": 12382
     },
     {
       "source": "littlewhitebox",
@@ -6363,7 +6363,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/tests/draw-run-contract.test.js",
       "relativePath": "modules/draw/shared/tests/draw-run-contract.test.js",
       "extension": ".js",
-      "sizeBytes": 23727
+      "sizeBytes": 24627
     },
     {
       "source": "littlewhitebox",
@@ -8603,7 +8603,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/maintenance/runner.js",
       "relativePath": "modules/story-summary/maintenance/runner.js",
       "extension": ".js",
-      "sizeBytes": 29146
+      "sizeBytes": 29343
     },
     {
       "source": "littlewhitebox",
@@ -9101,6 +9101,13 @@
       "relativePath": "modules/story-summary/tests/maintenance-index-cancellation.test.js",
       "extension": ".js",
       "sizeBytes": 13364
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/story-summary/tests/maintenance-provider.test.js",
+      "relativePath": "modules/story-summary/tests/maintenance-provider.test.js",
+      "extension": ".js",
+      "sizeBytes": 2539
     },
     {
       "source": "littlewhitebox",
@@ -12565,7 +12572,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/text-api/settings-ui.js",
       "relativePath": "modules/text-api/settings-ui.js",
       "extension": ".js",
-      "sizeBytes": 19634
+      "sizeBytes": 19844
     },
     {
       "source": "littlewhitebox",

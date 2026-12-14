@@ -120,6 +120,18 @@ test('background selection transfers only the selected manuscript to the model w
     }
 });
 
+// 后台聊天配图丢失鉴权选项会让中转站拒绝已完成场景分析的请求。
+test('background Gemini images carry the selected auth through the shipped runtime', async () => {
+    const settings = { ...createDefaultSettings('gemini'), apiKey: 'offline-key', authMode: 'bearer' };
+    const prepared = await preparedFor('openai-compatible', {}, naturalPlannerOptions('gemini', settings));
+    const envelope = createScenePlannerEnvelope({ runId: 'gemini-auth', imageProvider: 'gemini', prepared,
+        generationRecipe: createGenerationRecipe('gemini', settings) });
+    const accepted = validate(envelope).envelope;
+    assert.equal(runtime.compileDrawRunImages('gemini', [{ scene: source }], accepted.generationRecipe).context.authMode, 'bearer');
+    envelope.generationRecipe.authMode = 'unknown';
+    assert.throws(() => validate(envelope), { code: 'invalid_draw_run' });
+});
+
 test('background GPT Image floors keep the selected Responses calling model separate from the scene Agent', async () => {
     const settings = { ...createDefaultSettings('openai'), apiKey: 'offline-key', imageApi: 'responses', responsesModel: 'fixture-caller' };
     const prepared = await preparedFor('openai-compatible', {}, naturalPlannerOptions('openai', settings));

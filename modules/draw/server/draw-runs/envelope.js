@@ -5,7 +5,7 @@ const vertexContract = require('../../../agent-core/vertex-contract.cjs');
 const { NATIVE_SIMPLE, TOOL_MODE_OPTIONS, isToolModeProvider } = require('../../../agent-core/tool-mode-contract.cjs');
 const { normalizeImageApiContext } = require('../providers/image-api.js');
 const { validateReferenceImages, validateStyleFiles, isCharacterReferenceSet } = require('../../shared/reference-image-contract.cjs');
-const { readOpenAiImageApi } = require('../../shared/multimodal-image-protocol.cjs');
+const { readGeminiAuth, readOpenAiImageApi } = require('../../shared/multimodal-image-protocol.cjs');
 
 const { MAX_ENVELOPE_BYTES } = require('../../../../server-plugin/littlewhitebox-server/runtime-contract.js');
 const MAX_IMAGE_ITEMS = 20;
@@ -391,6 +391,7 @@ function validateGenerationRecipe(provider, value, imageCount) {
         const fields = ['apiBaseUrl', 'apiKey', 'timeout', 'delayMs', 'params', 'referenceImages', 'positivePrefix'];
         const allowed = [...fields, 'characterReferences', 'characterReferenceGuide', 'styleReferenceFiles', 'styleReferenceGuide'];
         if (provider === 'openai') allowed.push('imageApi', 'responsesModel');
+        else allowed.push('authMode');
         recipe = assertExactKeys(value, allowed, path, fields);
         if (recipe.characterReferences !== undefined) {
             if (!Array.isArray(recipe.characterReferences) || recipe.characterReferences.length > 500) {
@@ -415,6 +416,7 @@ function validateGenerationRecipe(provider, value, imageCount) {
             validateStyleFiles(recipe.styleReferenceFiles);
             validateReferenceImages(recipe.referenceImages, `${path}.referenceImages`);
             if (provider === 'openai') readOpenAiImageApi(recipe);
+            else readGeminiAuth(recipe);
         } catch (error) {
             throw invalid(error.message);
         }

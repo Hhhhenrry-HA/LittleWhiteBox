@@ -108,7 +108,9 @@ AI 画图让聊天自动或按需配上插图。小白X 先读 AI 的回复，�
 4. 在 `试画` 写自然语言描述后点 `生成图片`。改图时可添加 PNG、JPEG 或 WebP 临时参考图，也可以选用已有结果。临时图仅用于试画。想让角色每次出场都带图，请在 `角色标签` 里上传角色参考图。
 5. 试画结果进入同一图库；聊天仍使用原有楼层按钮、悬浮按钮及正文插图位置。取消不会自动重新购买生图请求。
 
-Gemini 使用原生 `generateContent`。GPT Image 在 `API 配置 → 出图接口` 选择：
+Gemini 在 `API 配置 → 鉴权方式` 选择 **Google 原生**（默认，使用 `x-goog-api-key`）或 **Bearer**（中转站要求 `Authorization: Bearer` 时选）。密钥只填 Key 本身。切换鉴权方式后，先保存到当前 API 预设，再试画。两种方式都用 `generateContent`；服务要求 `/v1beta/models/…` 时，API 地址填到 `/v1beta` 为止。
+
+GPT Image 在 `API 配置 → 出图接口` 选择：
 
 - **Images（默认）**：直接使用参数预设里的图像模型。官方 OpenAI 出图选这个。文生图走 `/images/generations`，带参考图走 `/images/edits`。
 - **Responses**：适用于提供 `/responses` 画图工具的服务，也支持文生图和参考图改图。必填 `调用模型`，选你所用 API 上支持调用画图工具的模型；可手填或点 `拉取模型`。它和场景 Agent 独立。图像模型、尺寸、质量、背景和出图格式仍来自参数预设，具体搭配由你的服务决定。

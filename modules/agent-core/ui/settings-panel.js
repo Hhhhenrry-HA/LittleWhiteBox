@@ -33,7 +33,7 @@ import { connectionFieldPrefix, syncBaseUrlHint, syncModelListAuthControls } fro
 import { normalizeSampling } from '../sampling.js';
 import { readSamplingForm, syncSamplingForm, bindSamplingSettings, validateSamplingForm } from './sampling-settings.js';
 import { normalizeVertexConfig, vertexRuntimeFields, VERTEX_PROVIDER } from '../vertex-config.js';
-import { readVertexSettings, syncVertexSettings, bindVertexSettings } from './vertex-settings.js';
+import { readVertexSettings, syncVertexSettings, bindVertexSettings, guardVertexImport } from './vertex-settings.js';
 import { MANUAL_MODEL_LABEL, syncHostedProviderHint } from './settings-markup.js';
 
 function refillSelect(select, options, placeholderLabel = '') {
@@ -685,7 +685,7 @@ export function createAgentSettingsPanel(deps = {}) {
 
     function saveForm(root, role, create = false) {
         const page = root.querySelector(`[data-config-page-panel="${role}"]`);
-        if (guardPresetBusy() || !validateSamplingForm(page)) return;
+        if (guardPresetBusy() || guardVertexImport(root, role) || !validateSamplingForm(page)) return;
         const saved = getSavedConfig();
         const draft = syncConfigDraft(root);
         const source = scopedName(role);
@@ -741,11 +741,12 @@ export function createAgentSettingsPanel(deps = {}) {
             if (!field('provider')) continue;
             const capture = () => syncConfigDraft(root);
             const updateCapability = () => { capture(); syncReasoningControls(root, scope); syncRuntimeText(root); };
-            bindVertexSettings(root, () => {
+            bindVertexSettings(root, key => {
                 capture();
+                if (key !== 'authMode') return;
                 const preset = formPreset(scope);
                 syncVertexSettings(root, preset.provider, preset.vertex, scope);
-            }, showToast, [scope]);
+            }, { scope });
             field('provider').addEventListener('change', () => {
                 const previous = formPreset(scope);
                 const preset = { ...readPresetFields(root, scope, previous, previous.provider), provider: field('provider').value };
