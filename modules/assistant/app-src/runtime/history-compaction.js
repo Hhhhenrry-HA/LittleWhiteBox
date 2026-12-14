@@ -1,4 +1,5 @@
 import { createModelRequestRetry } from './model-retry.js';
+import { chatWithUsage, recordModelUsage } from '../../../agent-core/runtime/prompt-cache-usage.js';
 import { resetMessageWindow } from '../../../agent-core/ui/message-windowing.js';
 import { checkpointText, currentCheckpoint, currentHistorySummary } from '../state/compaction-history.js';
 import { projectTaskPlan, taskPlanSnapshot } from '../state/task-plan.js';
@@ -126,7 +127,11 @@ export function createHistoryCompactionController(deps) {
                 try {
                     while (true) {
                         signal?.throwIfAborted();
-                        try { result = await adapter.chat(request, retry.transport); break; }
+                        try {
+                            result = await chatWithUsage(adapter, request,
+                                usage => recordModelUsage(state, state.activeRun, usage, { auxiliary: true }), retry.transport);
+                            break;
+                        }
                         catch (error) { if (!await retry.wait(error, signal)) throw error; }
                     }
                 } finally { retry.reset(); }

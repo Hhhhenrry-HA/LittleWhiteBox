@@ -710,6 +710,14 @@ export function injectAssistantStyles(rootId) {
         .xb-assistant-context-popover header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
         .xb-assistant-context-popover p { margin: 12px 0 0; font-size: 12px; line-height: 1.6; color: var(--xb-assistant-text-soft); }
         .xb-assistant-context-popover .xb-assistant-context-total { font-size: 18px; font-variant-numeric: tabular-nums; color: var(--xb-assistant-text); }
+        .xb-assistant-model-usage { white-space: pre-line; font-variant-numeric: tabular-nums; }
+        .xb-assistant-turn-usage {
+            display: block;
+            margin-top: 8px;
+            font-size: 12px;
+            color: var(--xb-assistant-text-soft);
+            font-variant-numeric: tabular-nums;
+        }
         .xb-assistant-mobile-actions { display: flex; flex-shrink: 0; gap: 4px; }
         .xb-assistant-toolbar .xb-assistant-mobile-settings { display: none; }
         .xb-assistant-chat-wrap {

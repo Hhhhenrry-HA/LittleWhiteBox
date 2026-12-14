@@ -5,6 +5,7 @@ import { DELIVERY_COPY } from '../../plugins/delivery/copy.js';
 import { isTimelineCompaction } from '../state/compaction-history.js';
 import { compactionRow } from './compaction-row.js';
 import { buildMarkdownFragment } from '../../../agent-core/ui/message-markdown.js';
+import { formatTurnUsage } from '../../../agent-core/ui/model-usage.js';
 import { createToolActivityProjection, isToolProcessStep } from './tool-activity.js';
 import { createToolProcess } from './tool-process.js';
 import { createMessageActions, MESSAGE_ACTION_COPY } from './message-actions.js';
@@ -107,6 +108,7 @@ export function createChatUi(deps) {
         return JSON.stringify({
             role: message.role,
             content: buildTextSignature(message.content),
+            turnUsage: message.turnUsage,
             attachments: normalizeAttachments(message.attachments).map((attachment) => ({
                 kind: attachment.kind,
                 name: attachment.name,
@@ -323,6 +325,12 @@ export function createChatUi(deps) {
             bubble.appendChild(gallery);
         }
 
+        if (message.turnUsage && !isEditing) {
+            const usage = document.createElement('small');
+            usage.className = 'xb-assistant-turn-usage';
+            usage.textContent = formatTurnUsage(message.turnUsage);
+            bubble.appendChild(usage);
+        }
         if (actions.length) {
             appendMessageActions(bubble, message, messageIndex, actions, isEditing);
         }

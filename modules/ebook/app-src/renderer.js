@@ -1,5 +1,6 @@
 import { normalizeThoughtBlocks } from '../../agent-core/runtime/protocol.js';
 import { renderMarkdownToHtml } from '../../agent-core/ui/message-markdown.js';
+import { formatSessionUsage, formatTurnUsage } from '../../agent-core/ui/model-usage.js';
 import { buildAgentSettingsPanelMarkup } from '../../agent-core/ui/settings-markup.js';
 import { escapeHtml, trimInlineText } from './text-utils.js';
 import { formatDraftMetrics, formatTextMetrics } from './text-metrics.js';
@@ -1464,6 +1465,7 @@ export function collectAgentRenderUnits(state = {}) {
                         <textarea class="xb-msg-editor" data-message-editor="${messageIndex}" rows="${Math.min(Math.max(content.split('\n').length, 4), 14)}">${escapeHtml(content)}</textarea>
                     </div>
                 ` : (content ? `<div class="xb-msg-content xb-msg-markdown xb-assistant-markdown">${renderMessageMarkdownHtml(content)}</div>` : '')}
+                ${!isEditing && message.turnUsage ? `<small class="xb-msg-usage">${escapeHtml(formatTurnUsage(message.turnUsage))}</small>` : ''}
             </div>
         `;
     };
@@ -1549,7 +1551,7 @@ function renderStudioShell(options = {}) {
     const agentInputAttr = (!state.isBusy && !readiness.canRun) ? 'disabled' : '';
     const sendButtonAttr = state.isCancellingRun || (!state.isBusy && !readiness.canRun) ? 'disabled' : '';
     const agentInputDraft = String(state.agentInputDraft || '');
-    const canClearConversation = !!state.messages?.length;
+    const canClearConversation = !!state.messages?.length || !!state.modelUsage;
     const layoutClass = ['focus-editor', 'focus-agent'].includes(state.studioLayout)
         ? state.studioLayout
         : 'balanced';
@@ -1644,7 +1646,10 @@ function renderStudioShell(options = {}) {
                             </div>
                         </div>
                         <div class="xb-agent-toolbar">
-                            <div class="xb-agent-context-meter" title="${escapeHtml(renderConversationContextMeterTitle(state, providerConfig))}">${escapeHtml(renderConversationContextMeterLabel(state, providerConfig))}</div>
+                            <details class="xb-agent-usage">
+                                <summary class="xb-agent-context-meter" title="${escapeHtml(renderConversationContextMeterTitle(state, providerConfig))}">${escapeHtml(renderConversationContextMeterLabel(state, providerConfig))}</summary>
+                                <div class="xb-agent-usage-panel">${escapeHtml(formatSessionUsage(state.modelUsage))}</div>
+                            </details>
                             <button id="xb-agent-clear" type="button" ${state.isBusy || !canClearConversation ? 'disabled' : ''}>清空对话</button>
                             <button id="xb-agent-open-settings" type="button">API配置</button>
                         </div>

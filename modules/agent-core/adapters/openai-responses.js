@@ -454,6 +454,7 @@ export class OpenAIResponsesAdapter {
             return error;
         };
         const parseResponse = (response) => {
+            task.onModelUsage?.(response?.usage);
             assertResponsesResponseShape(response);
             if (response.status === 'failed' || response.status === 'cancelled') {
                 throw responsesTerminationError(response.status, response.error?.code);

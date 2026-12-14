@@ -1289,6 +1289,7 @@ export class OpenAICompatibleAdapter {
             }, effectiveReasoning);
         });
 
+        task.onModelUsage?.(usage);
         if (simpleNative) assertSimpleNativeCallBatch(assistantSnapshot.tool_calls);
         assertSignedToolCallsIntact(assistantSnapshot);
         const providerPayload = buildProviderPayload(assistantSnapshot);
@@ -1392,6 +1393,7 @@ export class OpenAICompatibleAdapter {
             const finalCompletion = typeof stream.finalChatCompletion === 'function'
                 ? await stream.finalChatCompletion()
                 : null;
+            task.onModelUsage?.(finalCompletion?.usage ?? usage);
             const finalChoice = finalCompletion?.choices?.[0] || null;
             const finalMessage = finalChoice?.message || assistantSnapshot;
             assertSignedToolCallsIntact(finalMessage);
@@ -1432,6 +1434,7 @@ export class OpenAICompatibleAdapter {
                 signal: task.signal,
             }));
 
+        task.onModelUsage?.(response.usage);
         const choice = response.choices?.[0] || {};
         const message = choice.message || {};
         if (simpleNative) assertSimpleNativeCallBatch(message.tool_calls);

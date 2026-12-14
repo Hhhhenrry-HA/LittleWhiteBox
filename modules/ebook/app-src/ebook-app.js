@@ -1,4 +1,5 @@
 import { createEbookAgentRunner } from './agent-runner.js';
+import { formatSessionUsage } from '../../agent-core/ui/model-usage.js';
 import { adoptAgentRenderUnits, applyAgentRenderUnits } from './agent-render-dom.js';
 import { createBookController } from './book-controller.js';
 import { createEbookConversationStore } from './conversation-store.js';
@@ -478,6 +479,7 @@ export function createEbookApp(options = {}) {
             const providerConfig = getActiveProviderConfig();
             contextMeter.textContent = renderConversationContextMeterLabel(state, providerConfig);
             contextMeter.title = renderConversationContextMeterTitle(state, providerConfig);
+            root.querySelector('.xb-agent-usage-panel').textContent = formatSessionUsage(state.modelUsage);
         }
 
         const agentScroll = captureScrollState(root, '.xb-agent-main');
@@ -517,7 +519,7 @@ export function createEbookApp(options = {}) {
 
         const clearButton = root.querySelector('#xb-agent-clear');
         if (clearButton) {
-            const canClearConversation = !!state.messages?.length;
+            const canClearConversation = !!state.messages?.length || !!state.modelUsage;
             clearButton.disabled = state.isBusy || !canClearConversation;
         }
 

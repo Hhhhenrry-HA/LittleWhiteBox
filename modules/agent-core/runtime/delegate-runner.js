@@ -4,6 +4,7 @@ import {
     resolveResultToolCalls,
 } from './protocol.js';
 import { parseToolCallArguments } from './tool-arguments.js';
+import { chatWithUsage } from './prompt-cache-usage.js';
 
 const RESULT_SUMMARY_LIMIT = 420;
 const TRACE_SUMMARY_LIMIT = 240;
@@ -276,7 +277,7 @@ export function createDelegateRunner(deps = {}) {
                     });
                 }
                 try {
-                    result = await adapter.chat(preparedTask, retry?.transport);
+                    result = await chatWithUsage(adapter, preparedTask, parentRun.onDelegateUsage, retry?.transport);
                 } catch (error) {
                     if (await retry?.wait(error, parentRun?.controller?.signal)) {
                         previousRequestSignature = '';

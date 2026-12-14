@@ -1,5 +1,6 @@
 import { buildCurrentPlansContextText } from '../../agent-core/current-plans.js';
 import { createDelegateRunner } from '../../agent-core/runtime/delegate-runner.js';
+import { chatWithUsage, recordModelUsage } from '../../agent-core/runtime/prompt-cache-usage.js';
 import {
     buildProviderMessagesFromHistory,
     filterThoughtsForTurn,
@@ -569,6 +570,8 @@ export function createEbookAgentRunner(deps = {}) {
         }
         const runBook = { ...state.book };
         const runBookId = runBook.id;
+        const turn = {};
+        const onDelegateUsage = usage => recordModelUsage(state, turn, usage, { auxiliary: true });
         await persistConversation?.(runBookId);
 
         const providerConfig = getActiveProviderConfig();
@@ -616,7 +619,7 @@ export function createEbookAgentRunner(deps = {}) {
                 getSearchConfig: () => providerConfig,
                 signal: controller.signal,
                 isAbortError,
-                runDelegate: async (args) => await runDelegate(args, { controller, bookId: runBookId, book: runBook }),
+                runDelegate: async (args) => await runDelegate(args, { controller, bookId: runBookId, book: runBook, onDelegateUsage }),
             });
             const tools = runtime.getToolDefinitions();
             const allowedToolNames = new Set(tools.map((definition) => definition.function.name));
@@ -728,7 +731,7 @@ export function createEbookAgentRunner(deps = {}) {
                         usesFinalAnswerReminder: !!requestTask.finalAnswerReminderText,
                         messageCount: Array.isArray(requestTask.messages) ? requestTask.messages.length : 0,
                     });
-                    result = await adapter.chat(requestTask);
+                    result = await chatWithUsage(adapter, requestTask, usage => recordModelUsage(state, turn, usage));
                     console.info('[Ebook][ModelRequest] round:result', {
                         round,
                         provider: String(providerConfig?.provider || ''),
@@ -809,6 +812,7 @@ export function createEbookAgentRunner(deps = {}) {
                                 if (isDelegateTool) {
                                     toolResult = await runDelegate(args, {
                                         controller,
+                                        onDelegateUsage,
                                         bookId: runBookId,
                                         book: runBook,
                                         onDelegateProgress: (event) => {
@@ -877,6 +881,7 @@ export function createEbookAgentRunner(deps = {}) {
                 const finalMessage = {
                     role: 'assistant',
                     content: text,
+                    turnUsage: turn.turnUsage,
                     thoughts: filterThoughtsForCurrentTurn(
                         mergeThoughtBlocks(streamingAssistantMessage?.thoughts, result.thoughts),
                         streamingAssistantMessage,

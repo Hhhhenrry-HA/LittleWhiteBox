@@ -14,7 +14,7 @@ import { createDelegateRunner } from '../../agent-core/runtime/delegate-runner.j
 import { parseToolCallArguments } from '../../agent-core/runtime/tool-arguments.js';
 import { createToolBatchFeedback } from './runtime/tool-batch-feedback.js';
 import { agentErrorGuidance } from '../../agent-core/runtime/error-guidance.js';
-import { readPromptCacheUsage } from '../../agent-core/runtime/prompt-cache-usage.js';
+import { chatWithUsage, recordModelUsage } from '../../agent-core/runtime/prompt-cache-usage.js';
 import { assistantWebParameters, runAssistantWebTool } from '../web/tools.js';
 import { isWebTool } from './tooling.js';
 import { createWebResults } from '../../agent-core/runtime/web-results.js';
@@ -756,6 +756,12 @@ export function createAssistantRuntime(deps) {
     }
 
     async function runAssistantLoop(run, retry) {
+        let deliveredMessage;
+        run.onDelegateUsage = usage => {
+            recordModelUsage(state, run, usage, { auxiliary: true });
+            // A delegate can follow delivery in the same batch. Its receipt saves both updates.
+            if (deliveredMessage) deliveredMessage.turnUsage = run.turnUsage;
+        };
         const webResults = createWebResults(createRequestId);
         run.imagePolicy = bindImages('main');
         const providerConfig = run.providerConfig = getActiveProviderConfig();
@@ -884,8 +890,11 @@ export function createAssistantRuntime(deps) {
                 if (run.requestHadImages) requestTask.retainSession = false;
                 // The adapter may await before dispatch; it must not send a request built for an old image setting.
                 requestTask.isCurrent = () => imageInput === run.imagePolicy.enabled();
+                let promptCache;
                 try {
-                    result = await adapter.chat(requestTask, retry.transport);
+                    result = await chatWithUsage(adapter, requestTask, usage => {
+                        promptCache = recordModelUsage(state, run, usage);
+                    }, retry.transport);
                 } catch (error) {
                     if (error?.code === 'AGENT_REQUEST_STALE') {
                         streamActive = false;
@@ -915,7 +924,6 @@ export function createAssistantRuntime(deps) {
                 run.requestHadImages = false;
                 previousRequestSignature = requestTask.retainSession === false ? '' : requestSignature;
                 lastRequestCompactions = requestCompactions;
-                const promptCache = readPromptCacheUsage(result?.usage);
                 console.info('[Assistant][ModelRequest] round:result', {
                     round: rounds,
                     provider: String(providerConfig?.provider || ''),
@@ -985,7 +993,6 @@ export function createAssistantRuntime(deps) {
                 render();
 
                 const toolResponses = [];
-                let delivered = false;
                 for (const toolCall of calls) {
                     if (run.controller.signal.aborted) {
                         throw new Error('assistant_aborted');
@@ -999,7 +1006,6 @@ export function createAssistantRuntime(deps) {
                         : await executeAssistantToolCall(toolCall, parsedArguments, run, {
                             webResults, allowedToolNames, providerConfig, delivery, toolCallsAreNative: result.toolCallsAreNative === true,
                         }));
-                    if (toolCall.name === TOOL_DELIVER && toolResult?.ok === true) delivered = true;
                     const receipt = result => buildToolResultMessage({ toolCallId: toolCall.id, toolName: toolCall.name, toolResult: result });
                     if (toolCall.name === PLAN_WRITE && toolResult.ok === true) {
                         // Publish only after the conversation and its successful receipt commit together.
@@ -1011,6 +1017,11 @@ export function createAssistantRuntime(deps) {
                         } else {
                             state.messages.push(item);
                         }
+                    } else if (toolCall.name === TOOL_DELIVER && toolResult.ok === true) {
+                        deliveredMessage = prepareMessage(receipt(toolResult));
+                        deliveredMessage.turnUsage = run.turnUsage;
+                        state.messages.push(deliveredMessage);
+                        persistSession();
                     } else {
                         pushMessage(receipt(toolResult));
                     }
@@ -1024,7 +1035,7 @@ export function createAssistantRuntime(deps) {
                     });
                     render();
                 }
-                if (delivered) {
+                if (deliveredMessage) {
                     state.progressLabel = '';
                     render();
                     return;
@@ -1061,6 +1072,7 @@ export function createAssistantRuntime(deps) {
             } else if (streamingAssistantMessage) {
                 finalizeStreamingAssistantMessage(streamingAssistantMessage, {
                     content: result.text,
+                    turnUsage: run.turnUsage,
                     thoughts: result.thoughts,
                     providerPayload: result.providerPayload,
                 });
@@ -1068,6 +1080,7 @@ export function createAssistantRuntime(deps) {
                 pushMessage({
                     role: 'assistant',
                     content: result.text,
+                    turnUsage: run.turnUsage,
                     thoughts: result.thoughts,
                     providerPayload: result.providerPayload,
                 });

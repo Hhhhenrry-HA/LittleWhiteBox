@@ -1,5 +1,6 @@
 import { ACTIVITY_COPY as C } from './activity-copy.js';
 import { chromeIcon } from './chrome-icons.js';
+import { formatSessionUsage } from '../../../agent-core/ui/model-usage.js';
 
 export function contextMeterMarkup() {
     return `<details class="xb-assistant-context" id="xb-assistant-context">
@@ -14,6 +15,7 @@ export function contextMeterMarkup() {
                 <button id="xb-assistant-context-close" type="button" class="xb-assistant-chrome-button" aria-label="${C.closeContext}" title="${C.closeContext}">${chromeIcon('close')}</button>
             </header>
             <p class="xb-assistant-context-total" id="xb-assistant-context-total"></p>
+            <p class="xb-assistant-model-usage"></p>
             <p id="xb-assistant-context-policy"></p>
             <p id="xb-assistant-context-summary" hidden>${C.contextSummarized}</p>
             <p id="xb-assistant-context-phase" role="status" hidden></p>
@@ -30,6 +32,7 @@ export function renderContextMeter(root, state, { summaryTriggerTokens, buildCon
     const usage = C.contextUsage(buildContextMeterLabel());
     meter.setAttribute('aria-label', `${C.context}：${usage}`);
     root.querySelector('#xb-assistant-context-total').textContent = usage;
+    root.querySelector('.xb-assistant-model-usage').textContent = formatSessionUsage(state.modelUsage);
     root.querySelector('#xb-assistant-context-policy').textContent = C.contextPolicy(Math.round(summaryTriggerTokens / 1000));
     root.querySelector('#xb-assistant-context-summary').hidden = !summaryActive;
     const phase = root.querySelector('#xb-assistant-context-phase');

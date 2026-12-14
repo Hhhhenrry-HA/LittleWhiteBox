@@ -974,7 +974,37 @@ export function injectEbookStyles(rootId = 'xb-ebook-root') {
             justify-content: flex-end;
             gap: 8px;
         }
+        .xb-msg-usage {
+            display: block;
+            margin-top: 8px;
+            font-size: 12px;
+            color: var(--xb-text-muted);
+            font-variant-numeric: tabular-nums;
+        }
+        .xb-agent-usage { flex: none; }
+        .xb-agent-usage-panel {
+            position: absolute;
+            top: 100%;
+            left: 12px;
+            width: min(300px, calc(100% - 24px));
+            max-height: 50dvh;
+            overflow: auto;
+            padding: 14px;
+            border: 1px solid var(--xb-line-strong);
+            border-radius: 12px;
+            background: var(--xb-bg-card);
+            color: var(--xb-text-main);
+            box-shadow: var(--xb-shadow);
+            white-space: pre-line;
+            font-size: 12px;
+            line-height: 1.6;
+            font-variant-numeric: tabular-nums;
+        }
+        .xb-agent-context-meter::-webkit-details-marker { display: none; }
+        .xb-agent-context-meter::after { content: '▾'; margin-left: 6px; }
+        .xb-agent-usage[open] .xb-agent-context-meter::after { transform: rotate(180deg); }
         .xb-agent-context-meter {
+            cursor: pointer;
             display: inline-flex;
             align-items: center;
             justify-content: center;
