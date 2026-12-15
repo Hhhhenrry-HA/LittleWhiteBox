@@ -43,6 +43,7 @@
 .lwb-state3-result-dialog[open]{display:flex;flex-direction:column}
 .lwb-state3-result-dialog header{padding:16px 20px;margin:0;border-bottom:1px solid var(--SmartThemeBorderColor,#666);flex:none}
 .lwb-state3-result-dialog main{overflow:auto;padding:0 20px 16px;min-height:0}
+.lwb-state3-result-dialog main p{white-space:pre-wrap;overflow-wrap:anywhere}
 .lwb-state3-result-dialog main h3{display:none}
 .lwb-state3-result-dialog output{padding:0 20px 12px;margin:0;flex:none}
 .lwb-state3-result-dialog output:empty{padding:0}

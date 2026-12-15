@@ -269,7 +269,7 @@ export function createState3Page(api: State3Api, rollbackTargets: (index: number
                     const busy = task ? !task.finished : status.busy && floor === busyIndex;
                     const unsettled = !last || last.ok && !last.receipt;
                     const stage = resultStage(busy ? undefined : last, isBefore ? 'before' : 'after')!;
-                    const label = step && (busy || !latest && step.phase !== 'success' || step.phase === 'cancelled') ? COPY.phaseLabel(step)
+                    const label = step && (busy || step.phase === 'cancelled' || !latest && !last && step.phase !== 'success') ? COPY.phaseLabel(step)
                         : busy ? COPY.phaseLabel(status) : item?.edited || task?.edited ? COPY.messageEdited
                         : unsettled && !task?.finished ? COPY.unsettled : resultLabel(last, task);
                     if (!latest && task?.finished && !task.unsaved) {

@@ -29,6 +29,42 @@ function createPage(api: State3Api, document: Document, tasks: Promise<unknown>[
     return create(api, rollbackTargets);
 }
 
+// Missing diagnostics encourage blind retries. Show a short excerpt on the floor
+// and the exact full error in the result without requesting a second settlement.
+test('before, after and historical controls distinguish quota from throttling without requesting a retry', async t => {
+    const { document } = parseHTML('<html><head></head><body>' + [1, 2].map(index =>
+        `<div class="mes" mesid="${index}"><div class="mes_text"></div></div>`).join('') + '</body></html>');
+    const previous = globalThis.document; globalThis.document = document; t.after(() => {globalThis.document = previous;});
+    const tasks: Promise<unknown>[] = [];
+    let retries = 0;
+    const page = createPage({ updateStatus: () => ({ busy: false }), cancel() {}, update() {retries++;} } as unknown as State3Api, document, tasks, () => true);
+    t.after(() => page.dispose());
+    const message = 'provider detail\n  ' + 'x'.repeat(200) + 'end';
+    const issue = (code: string) => ({ code: 'model-request', api: 'delegate', cause: { status: 429, code, message } });
+    const before = { ok: true, committed: true, saved: true, diagnostics: [], changes: [], actions: [],
+        receipt: { source: 'before', beforeUpdate: { outcome: 'failed', diagnostics: [issue('rate_limit_exceeded')] } } } as unknown as Success;
+    const failure = { ok: false as const, diagnostics: [issue('insufficient_quota')] };
+    const timelines = new Map([[2, { finished: true, stage: 'after' as const, steps: [{ phase: 'failed', at: 1 }], failure }]]);
+    const status = (index: number) => document.querySelector(`[data-floor="${index}"] [role=status]`)!.textContent!;
+    const render = (latest: number) => page.mountControl(latest, [{ index: 1, result: before }, { index: 2, result: failure }],
+        { updates: ['before', 'after'], beforeIndex: 1, timelines });
+    render(2);
+    assert.ok(status(1).includes('rate_limit_exceeded'));
+    assert.ok(status(2).includes('insufficient_quota'));
+    assert.ok(status(2).includes('provider detail'));
+    assert.ok(!status(2).includes('end'));
+    const current = status(2);
+    const dialog = document.querySelector<HTMLDialogElement>('.lwb-state3-result-dialog')!;
+    dialog.showModal = () => {};
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-floor="2"] button')];
+    buttons.find(node => node.textContent === COPY.floorButtons.result)!.click(); await Promise.all(tasks);
+    assert.ok(dialog.textContent!.includes(COPY.sources.delegate));
+    assert.ok(dialog.textContent!.includes(message));
+    assert.equal(retries, 0);
+    render(4);
+    assert.equal(status(2), current);
+});
+
 test('progress refreshes reuse visible historical controls and read the latest projection on click', async t => {
     const { document } = parseHTML('<html><head></head><body><div class="mes" mesid="5"><div class="mes_text"></div></div></body></html>');
     const previous = globalThis.document; globalThis.document = document; t.after(() => {globalThis.document = previous;});

@@ -89,7 +89,7 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
         const idle = !author && ![...tasks.values()].some(entry => !entry.finished);
         const latest = idle && isLatest(index, stage);
         if (task) {
-            const retry = result.ok && result.saved === false ? 'save' : !result.ok || recordedFailure ? index === retryIndex ? 'local' : 'model' : undefined;
+            const retry = result.ok && result.saved === false ? 'save' : (!result.ok || recordedFailure) && index === retryIndex ? 'local' : undefined;
             showProgress(main, task, retry, definition);
         }
         const confirmUndo = () => globalThis.confirm(COPY.undoConfirm);

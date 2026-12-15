@@ -49,8 +49,6 @@ export const COPY = {
     conditionAny: (items: string[]) => `以下条件至少满足一项：${items.join('；')}`,
     conditionFunction: (name: string, expected: boolean) => expected ? `函数 ${name} 判定不成立` : `函数 ${name} 判定成立，需要不成立`,
     conditionUnavailable: '当前条件下无法执行',
-    providerStatus: (status: number) => `服务错误 ${status}`,
-    providerReason: (message: string) => `（${message}）`,
     conditionBefore: (name: string) => `本次操作前的${name}`,
     computedValue: '计算结果', trueValue: '是', falseValue: '否',
     comparisonSymbols: { eq: '=', ne: '≠', lt: '<', lte: '≤', gt: '>', gte: '≥' },
@@ -125,7 +123,8 @@ export const COPY = {
         calculating: '计算变量变化', saving: '保存结算结果', success: '结算完成', unsaved: '保存未确认', failed: settlementFailed,
     } as Record<string, string>,
     elapsed: (step: string, seconds: number) => `${step} · 已用 ${seconds} 秒`,
-    retryPaid: '重试需要重新请求 AI，可能产生费用。',
+    providerStatus: (status: number) => `HTTP ${status}`,
+    providerCooldown: (ms: number) => `服务要求等待 ${ms / 1000} 秒`,
     retryLocal: '重试会沿用 AI 的回复，无需再次请求。',
     retryDisk: '只需重试保存，不会再次请求 AI。',
     retryReasons: {
@@ -141,8 +140,6 @@ export const COPY = {
     } as Record<string, string>,
     retryRules: '提交未通过规则检查',
     retryFormat: '切换请求格式',
-    retryReason: (status?: number) => status === 429 ? '请求过于频繁' : status === 408 ? '请求超时'
-        : status && status >= 500 ? '服务暂时不可用' : '请求失败',
     phaseLabel: ({ phase, progress }: { phase: string; progress?: RetryProgress }): string => {
         if (!progress) {return COPY.phases[phase];}
         const name = phase === 'saving' ? '重存' : phase === 'calculating' ? '重算' : phase === 'correcting' ? '纠错' : '重试';
@@ -159,18 +156,10 @@ export const COPY = {
     diagnosticConflictHelp: '请选择不会写到同一位置的目标后重试。',
     diagnosticConstraint: '规则检查',
     reasons: { init: '新建时赋值', input: '直接修改', action: '动作', derive: '关联计算', correct: '规则修正', trigger: '状态触发', script: '计算脚本' },
-    modelErrors: {
-        AGENT_PROVIDER_ERROR: '模型服务返回错误，请检查供应商或中转服务。',
-        AGENT_NOT_CONFIGURED: '小白助手当前 API 没有选模型，请先在助手设置里选好模型。',
-        AGENT_DELEGATE_NOT_CONFIGURED: AGENT_API_COPY.missing('delegate'),
-        AGENT_LOGISTICS_NOT_CONFIGURED: AGENT_API_COPY.missing('logistics'),
-        AGENT_DISABLED: '小白X 已关闭，无法更新变量。',
-        AGENT_RESPONSE_REFUSED: '模型拒绝了这次更新请求，本次变量没有生效。',
-    },
     openingName: (index: number) => `第 ${index + 1} 条开场`,
     openingHelp: '各开场的不同初值写在 openings，顺序与开场白一致；共用值写在 initial。',
     errors: {
-        'model-delivery-unknown': '请求中断，可能已计费。已停止自动重试。',
+        'model-delivery-unknown': '请求中断，未收到确认。',
         'opening-start-required': '这张卡按开场设置初值，请在只有开场白的新聊天中启用规则。',
         'source-reserved': '此来源名称由开场初始化使用，请为卡内提交选择其他名称。',
         'opening-index': '开场序号需要是从 0 开始的整数。',
@@ -195,7 +184,7 @@ export const COPY = {
         'path': '路径需要由字段名组成的数组。', 'json': '提交中有不能保存的值。',
         'missing-parent': '要写入的父对象不存在，请先创建它。', 'array-index': '数组位置不合法。',
         'function_exception': '自定义函数执行失败。', 'target-missing': '找不到要更新的回复。',
-        'model-request': '请求模型服务失败，本次变量没有生效。请检查小白助手的 API 地址、密钥和网络后重试。',
+        'model-request': '请求模型服务失败，本次变量没有生效。',
         'nothing-to-save': '没有等待重试保存的结果。',
         'state-schema': '结算后的状态不符合定义。', 'constraint': '结算未通过规则检查。',
         'action-precondition': '动作的前提不成立。', 'action-parameters': '动作参数不符合要求。', 'action-missing': '找不到这个动作。',
@@ -248,6 +237,15 @@ export function diagnosticHelp(issue: Diagnostic) {
         default: return COPY.diagnosticInputHelp;
     }
 }
+// The Agent boundary already redacts credentials. Preserve the returned message
+// verbatim; neither HTTP status nor provider prose identifies a unique cause.
+export function providerErrorText(cause: Diagnostic, api?: unknown) {
+    const role = typeof api === 'string' && Object.hasOwn(COPY.sources, api) ? COPY.sources[api] : undefined;
+    const status = typeof cause.status === 'number' ? COPY.providerStatus(cause.status) : undefined;
+    const code = cause.code !== 'execution' && cause.code !== cause.message ? cause.code : undefined;
+    const header = [role, status, code].filter(Boolean).join(' · ');
+    return [header, cause.message].filter(Boolean).join('\n');
+}
 export function playerErrorText(error: unknown, definition?: Definition): string {
     const detail = error && typeof error === 'object' && 'code' in error ? error as Diagnostic : diagnostic(error);
     if (detail.code === 'model-submission' && typeof detail.reason === 'string' && Object.hasOwn(COPY.retryReasons, detail.reason)) {
@@ -255,13 +253,9 @@ export function playerErrorText(error: unknown, definition?: Definition): string
     }
     if (detail.code === 'extension-execution') {return detail.extension === 'prepare' ? COPY.prepareFailed : COPY.toolFailed;}
     if (detail.code === 'extension-after-failed') {return EXTENSION_COPY.afterFailureNotice;}
-    if (detail.code === 'model-request') {
-        const cause = detail.cause as Diagnostic;
-        const label = Object.hasOwn(COPY.modelErrors, cause.code)
-            ? COPY.modelErrors[cause.code as keyof typeof COPY.modelErrors] : COPY.errors['model-request'];
-        return [label,
-            typeof cause.status === 'number' ? COPY.providerStatus(cause.status) : undefined,
-            cause.message ? COPY.providerReason(cause.message) : undefined].filter(Boolean).join(' ');
+    if ((detail.code === 'model-request' || detail.code === 'model-delivery-unknown') && detail.cause) {
+        const text = providerErrorText(detail.cause as Diagnostic, detail.api) || COPY.errors[detail.code];
+        return typeof detail.retryAfterMs === 'number' ? [text, COPY.providerCooldown(detail.retryAfterMs)].join('\n') : text;
     }
     if (detail.code === 'action-precondition' && detail.condition) {
         return [detail.actionTitle || definition?.actions.find(action => action.id === detail.action)?.title,

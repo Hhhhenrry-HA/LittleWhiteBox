@@ -114,11 +114,11 @@ export function createReplyTasks(owner: Owner) {
             const message = task.message;
             const { stage, story, current, revision, requests, corrections, local, steps, failure } = task;
             const last = steps.at(-1)!;
-            const diagnostics = failure?.diagnostics.map(({ code, reason, cause, extension }) => {
+            const diagnostics = failure?.diagnostics.map(({ code, reason, cause, extension, api }) => {
                 if (code === 'extension-execution') {return { code, extension };}
-                if (code !== 'model-request') {return { code, reason };}
+                if (code !== 'model-request' && code !== 'model-delivery-unknown') {return { code, reason };}
                 const provider = cause as Diagnostic;
-                return { code, cause: { code: provider.code, status: provider.status } };
+                return { code, api, cause: { code: provider.code, status: provider.status } };
             });
             history.set(message, {
                 stage, story, current, revision, requests, corrections, local, finished: true,

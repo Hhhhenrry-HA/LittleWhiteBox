@@ -158,6 +158,7 @@ test('model boundary classifies arbitrary provider codes and session setup failu
         Object.assign(new Error('Connection error.'), { code: 'AGENT_REQUEST_FAILED' }),
         Object.assign(new Error('Invalid API key'), { code: 'invalid_api_key', status: 401 }),
         Object.assign(new Error('quota exhausted'), { code: 'insufficient_quota', status: 429 }),
+        Object.assign(new Error('account exhausted'), { code: 'insufficient_user_quota', status: 429 }),
         new Error('Failed to fetch'),
     ];
     for (const stage of ['before', 'after'] as const) {
@@ -169,7 +170,7 @@ test('model boundary classifies arbitrary provider codes and session setup failu
             h.answer(() => {throw error;});
             const result = await h.updater.update({ stage, index: h.chat().length - 1 });
             assert.equal(result.ok, false);
-            assert.deepEqual(result.diagnostics[0], { code: 'model-request', cause: diagnostic(error) });
+            assert.deepEqual(result.diagnostics[0], { code: 'model-request', api: 'main', cause: diagnostic(error) });
             assert.deepEqual(h.f.saved(), start);
             assert.equal(h.requests.length, 1);
             assert.equal(h.disposedSessions(), 1);
@@ -183,7 +184,7 @@ test('model boundary classifies arbitrary provider codes and session setup failu
         const start = h.f.saved();
         const result = await h.updater.update({ stage, index: h.chat().length - 1 });
         assert.equal(result.ok, false);
-        assert.deepEqual(result.diagnostics[0], { code: 'model-request', cause: diagnostic(error) });
+        assert.deepEqual(result.diagnostics[0], { code: 'model-request', api: 'main', cause: diagnostic(error) });
         assert.deepEqual(h.f.saved(), start);
         assert.equal(h.requests.length, 0);
         assert.equal(h.disposedSessions(), 0);
@@ -191,17 +192,40 @@ test('model boundary classifies arbitrary provider codes and session setup failu
     }
 });
 
-// An unknown delivery outcome must never buy a second request (duplicate billing).
-test('lost acknowledgements stop automatic billing after a single send', async t => {
-    for (const error of [{ code: 'ECONNRESET' }, { code: 'ETIMEDOUT' }, { status: 408 }, { status: 503 }, { status: 504 }]) {
+// Retry only the outstanding API turn. A recovered reply applies once; exhausting
+// the limit keeps the last error and writes nothing (lost or duplicated progress).
+test('transport failures use the assistant retry policy without replaying the settlement', async t => {
+    for (const error of [{ code: 'ECONNRESET' }, { code: 'ETIMEDOUT' }, { status: 408 }, { status: 500 }, { status: 503 }, { status: 504 }]) {
         const h = await harness(); t.after(() => h.dispose());
         h.append({ mes: 'Completed passage' });
-        h.answer(() => {throw { ...error, headers: { 'retry-after-ms': '1' } };});
+        h.answer(() => {
+            if (h.requests.length === 4 && error.status !== 504) {
+                return { completion: 'complete', toolCalls: [{ name: 'write', arguments: '{"state":[{"op":"inc","path":["hero","health"],"delta":-1}]}' }] };
+            }
+            throw { ...error, message: 'failure ' + h.requests.length, headers: { 'retry-after-ms': '1' } };
+        });
         const result = await h.updater.update({ index: 1 });
-        assert.equal(result.diagnostics[0]?.code, 'model-delivery-unknown');
-        assert.equal(h.requests.length, 1);
-        assert.equal(h.f.saved().records[1].entries.length, 0);
+        assert.equal(h.requests.length, 4);
+        assert.equal(result.ok, error.status !== 504);
+        assert.equal(h.f.saved().records[1].entries.length, result.ok ? 1 : 0);
+        if (!result.ok) {
+            assert.equal(result.diagnostics[0].api, 'main');
+            assert.equal((result.diagnostics[0].cause as { message: string }).message, 'failure 4');
+        }
     }
+});
+
+// Ignoring a long provider cooldown wastes requests and hides the actual failure.
+test('server wait beyond the assistant limit stops immediately and keeps the original diagnostic', async t => {
+    const h = await harness(); t.after(() => h.dispose());
+    h.append({ mes: 'Completed passage' });
+    const error = Object.assign(new Error('overloaded'), { status: 503, headers: { 'retry-after': '60' } });
+    h.answer(() => {throw error;});
+    const result = await h.updater.update({ index: 1 });
+    assert.equal(h.requests.length, 1);
+    assert.equal(result.diagnostics[0].retryAfterMs, 60000);
+    assert.deepEqual(result.diagnostics[0].cause, diagnostic(error));
+    assert.equal(h.f.saved().records[1].entries.length, 0);
 });
 
 // Mixed failures share one budget. A valid empty write ends it immediately;

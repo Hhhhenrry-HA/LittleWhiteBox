@@ -5,7 +5,7 @@ import { COPY, playerErrorText } from '../ui/copy.js';
 import { showDiagnostics } from '../ui/result.js';
 import type { Diagnostic } from '../types.js';
 
-// Model failures must keep the provider's reason/status and the right next step;
+// Model failures must keep the provider's reason/status without inventing a cause;
 // an HTTP status alone must never turn a save/script failure into an API error.
 test('model failure presentation keeps provider details and distinguishes configuration from local failures', () => {
     const causes: Diagnostic[] = [
@@ -15,16 +15,23 @@ test('model failure presentation keeps provider details and distinguishes config
         { code: 'constraint', status: 503, message: 'upstream unavailable' },
         { code: 'execution', message: 'Failed to fetch' },
         { code: 'constructor', status: 500, message: 'vendor-specific code' },
-        ...Object.keys(COPY.modelErrors).map(code => ({ code })),
+        { code: 'insufficient_quota', status: 429 },
+        { code: 'AGENT_NOT_CONFIGURED' },
+        { code: 'AGENT_DELEGATE_NOT_CONFIGURED' },
+        { code: 'AGENT_LOGISTICS_NOT_CONFIGURED' },
+        { code: 'AGENT_DISABLED' },
+        { code: 'AGENT_RESPONSE_REFUSED' },
     ];
     for (const cause of causes) {
         const text = playerErrorText({ code: 'model-request', cause });
-        const label = Object.entries(COPY.modelErrors).find(([code]) => code === cause.code)?.[1] || COPY.errors['model-request'];
-        assert.ok(text.startsWith(label), cause.code);
+        if (cause.code !== 'execution') {assert.ok(text.includes(cause.code));}
         if (cause.message) {assert.ok(text.includes(cause.message));}
         if (typeof cause.status === 'number') {assert.ok(text.includes(COPY.providerStatus(cause.status)));}
         assert.notEqual(text, COPY.technicalFailure);
     }
+    assert.equal(playerErrorText({ code: 'model-request', cause: { status: 429 } }), COPY.providerStatus(429));
+    const message = 'line one\n  line two';
+    assert.equal(playerErrorText({ code: 'model-delivery-unknown', cause: { message } }), message);
     assert.equal(playerErrorText({ code: 'save-unconfirmed', status: 500 }), COPY.errors['save-unconfirmed']);
     assert.equal(playerErrorText({ code: 'local-script-failure', status: 401, message: 'private script detail' }), COPY.technicalFailure);
 });

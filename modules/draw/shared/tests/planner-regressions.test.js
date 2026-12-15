@@ -77,14 +77,13 @@ for (const refused of [false, true]) {
                 return adapter;
             } },
         });
-        if (refused) await assert.rejects(invoke);
-        else {
-            const { result } = await invoke();
-            assert.equal(result.responseInfo.hasError, true);
-            assert.equal(result.responseInfo.choiceCount, 0);
-        }
+        await assert.rejects(invoke, { code: 'PROVIDER_REQUEST_FAILED' });
         const history = getDrawAgentDiagnosticHistory();
         assert.ok(history.length > 0);
+        if (!refused) {
+            assert.equal(history[0].attempts[0].responseInfo.hasError, true);
+            assert.equal(history[0].attempts[0].responseInfo.choiceCount, 0);
+        }
         assert.equal(JSON.stringify(history).includes(fakeKey), false);
         assert.match(JSON.stringify(history), refused ? /"refused":true/ : /"hasError":true/);
     });

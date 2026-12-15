@@ -307,6 +307,7 @@ const tool={name:'inspect_party',id:'lookup',arguments:'{}'};
 function offlineApi(toolMode: string, provider = 'openai-compatible', core = agentCore) {
     const settings = agentCore.normalizeAgentSettings({ currentPresetName: 'fixture', presets: { fixture: {
         provider, model: 'fixture', apiKey: 'offline', baseUrl: 'https://offline.invalid', toolMode,
+        ...(provider === 'google-vertex' ? { vertex: { authMode: 'relay' } } : {}),
     } } });
     return createPublicAgentApi({ isEnabled: () => true, loadSettings: () => settings, loadCore: async () => core }).api;
 }
@@ -422,6 +423,64 @@ test('host native tool fallback and empty replies share four sends', async () =>
     const initial = h.saved(), result = await h.updater.update({ stage: 'after', index: 0 });
     assert.equal(sends, 4); assert.equal(result.extensions.modelRequests, sends);
     assert.equal(result.ok, false); assert.deepEqual(h.saved(), initial);
+});
+
+// Transport retries must repeat only the unanswered turn. Replaying a tool or
+// publishing twice would duplicate card effects; an explicit quota error must stop.
+test('public Agent retries the pending turn after a tool and honors quota codes over HTTP 429', async t => {
+    const bodies: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo, init?: RequestInit) => {
+        bodies.push(await new Request(input, init).text());
+        if (bodies.length === 2) {return Response.json({ error: { message: 'temporary' } }, { status: 503, headers: { 'retry-after-ms': '1' } });}
+        if (bodies.length >= 4) {return Response.json({ error: { code: 'insufficient_user_quota', message: 'account exhausted' } },
+            { status: 429, headers: { 'retry-after-ms': '1' } });}
+        const call = bodies.length === 1 ? tool : write([]);
+        return Response.json({ choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: '',
+            tool_calls: [{ id: 'call' + bodies.length, type: 'function', function: { name: call.name, arguments: call.arguments } }] } }] });
+    });
+    const h = await updaterHarness('after', [], offlineApi('native'));
+    const result = accepted(await h.updater.update({ stage: 'after', index: 0 }));
+    assert.equal(bodies.length, 3);
+    assert.deepEqual(JSON.parse(bodies[1]).messages, JSON.parse(bodies[2]).messages);
+    assert.equal(result.extensions!.calls.filter((call: ExtensionTrace) => call.kind === 'tool').length, 1);
+    assert.deepEqual(h.counters, { prepare: 1, after: 1 });
+    const denied = await updaterHarness('after', [], offlineApi('native'));
+    const initial = denied.saved();
+    const failure = await denied.updater.update({ stage: 'after', index: 0 });
+    assert.equal(failure.ok, false);
+    assert.equal(bodies.length, 4);
+    assert.equal(failure.diagnostics[0].cause.code, 'insufficient_user_quota');
+    assert.deepEqual(denied.saved(), initial);
+});
+
+// Provider failures must stop before submission correction: extra requests and
+// publishing an empty settlement would both lose the player's original result.
+test('in-band quota errors and long Vertex cooldowns reach settlement intact on one send', async t => {
+    const quota = { code: 'insufficient_user_quota', message: 'quota unavailable [Q17]' };
+    const busy = { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'busy [Q18]' };
+    let sends = 0, response: Response;
+    t.mock.method(globalThis, 'fetch', async () => {sends++; return response.clone();});
+    for (const [provider, body] of [
+        ['openai-compatible', { error: quota }],
+        ['openai-responses', { status: 'failed', output: [], error: quota }],
+        ['google-vertex', { error: busy }],
+    ] as const) {
+        sends = 0;
+        response = Response.json(body, provider === 'google-vertex' ? { status: 429, headers: { 'Retry-After': '60' } } : {});
+        const h = await updaterHarness('after', [], offlineApi('native', provider));
+        const initial = h.saved();
+        const result = await h.updater.update({ stage: 'after', index: 0 });
+        assert.equal(sends, 1, provider);
+        assert.equal(result.ok, false);
+        const issue = result.diagnostics[0];
+        assert.equal(issue.code, 'model-request');
+        assert.equal(issue.cause.message, body.error.message);
+        if (provider === 'google-vertex') {
+            assert.equal(issue.cause.status, 429);
+            assert.equal(issue.retryAfterMs, 60000);
+        } else {assert.equal(issue.cause.code, quota.code);}
+        assert.deepEqual(h.saved(), initial);
+    }
 });
 
 test('Responses compatibility, rate limiting and empty submissions share four sends', async t => {

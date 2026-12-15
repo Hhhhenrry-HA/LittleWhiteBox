@@ -2,6 +2,7 @@ import OpenAI from 'openai';
 import { buildSamplingParameters } from '../sampling.js';
 import { resolveAgentAuth } from '../provider-auth.js';
 import { readResponseCompletion } from '../runtime/response-completion.js';
+import { inBandProviderError } from '../runtime/provider-error.js';
 import {
     buildEffectiveReasoningConfig,
     buildSdkRequestInspection,
@@ -183,11 +184,10 @@ function assertResponsesResponseShape(response) {
     throw error;
 }
 
-function responsesTerminationError(status, reason) {
+function responsesTerminationError(status) {
     const error = new Error(status === 'failed' ? 'Responses 生成失败。' : 'Responses 生成已取消。');
     error.name = 'OpenAIResponsesTerminationError';
     error.code = status === 'failed' ? 'OPENAI_RESPONSES_FAILED' : 'OPENAI_RESPONSES_CANCELLED';
-    error.reason = reason;
     return error;
 }
 
@@ -455,9 +455,12 @@ export class OpenAIResponsesAdapter {
         };
         const parseResponse = (response) => {
             task.onModelUsage?.(response?.usage);
+            if (response?.error && response.status !== 'cancelled') {
+                throw inBandProviderError(response.error, this.auth.apiKey);
+            }
             assertResponsesResponseShape(response);
             if (response.status === 'failed' || response.status === 'cancelled') {
-                throw responsesTerminationError(response.status, response.error?.code);
+                throw responsesTerminationError(response.status);
             }
             const output = response.output;
             const thoughts = isReasoningOutputVisible(effectiveReasoning) ? extractThoughts(output) : [];
@@ -611,29 +614,26 @@ export class OpenAIResponsesAdapter {
 
         try {
             response = await sendRequest(legacy, 'initial');
-            parsed = parseResponse(response);
         } catch (error) {
             if (legacy || !allowCompatibilityFallback || !shouldRetryWithLegacySystem(error) || !claimFallback()) {
                 throw attachRequestInspection(error);
             }
             response = await sendRequest(true, 'legacy_system_error');
-            try {
-                parsed = parseResponse(response);
-            } catch (retryError) {
-                throw attachRequestInspection(retryError);
-            }
         }
 
-        if (!legacy && allowCompatibilityFallback
-            && requestAttempts.length < 2
-            && !parsed.text
-            && !parsed.toolCalls.length && claimFallback()) {
-            response = await sendRequest(true, 'empty_response');
-            try {
+        // A failed generation is not a request-format rejection, even when
+        // the provider's message mentions "instructions".
+        try {
+            parsed = parseResponse(response);
+            if (!legacy && allowCompatibilityFallback
+                && requestAttempts.length < 2
+                && !parsed.text
+                && !parsed.toolCalls.length && claimFallback()) {
+                response = await sendRequest(true, 'empty_response');
                 parsed = parseResponse(response);
-            } catch (retryError) {
-                throw attachRequestInspection(retryError);
             }
+        } catch (error) {
+            throw attachRequestInspection(error);
         }
 
         return {

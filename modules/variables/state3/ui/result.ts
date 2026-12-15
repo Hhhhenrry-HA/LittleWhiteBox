@@ -18,19 +18,26 @@ export const element = <K extends keyof HTMLElementTagNameMap>(tag: K, text?: st
 export function resultStage(result?: Result, stage?: UpdateStage): 'opening' | UpdateStage | undefined {
     return result?.ok && result.receipt && isOpeningReceipt(result.receipt) ? 'opening' : stage;
 }
+function failureLabel(issue?: Diagnostic) {
+    if (!issue) {return COPY.steps.failed;}
+    const reason = playerErrorText(issue).replace(/\s+/g, ' ').trim();
+    return [COPY.steps.failed, reason.length > 160 ? reason.slice(0, 160) + '…' : reason].join(' · ');
+}
 export function resultLabel(result?: Result, task?: Timeline): string {
     const kind = task?.unchanged?.kind;
     const unchanged = kind && kind !== 'empty' ? COPY.unchanged[kind] : kind ? COPY.noActions : undefined;
     if (!result) {return unchanged ?? (task?.steps.at(-1)?.phase === 'success' ? COPY.phases.success : COPY.unsettled);}
-    if (!result.ok) {return task ? COPY.steps.failed : COPY.failed;}
+    if (!result.ok) {return result.diagnostics[0]?.code === 'cancelled' ? COPY.phases.cancelled : failureLabel(result.diagnostics[0]);}
     if (!result.committed) {return COPY.previewLabel;}
     if (result.saved === false) {return COPY.phases.unsaved;}
     const applied = resultStage(result) === 'opening' ? COPY.openingInitialized
         : unchanged && kind !== 'empty' ? unchanged
             : result.actions.length ? COPY.actionsApplied(result.actions.length) : result.changes.length ? COPY.phases.success : COPY.noActions;
-    const outcome = result.receipt?.beforeUpdate?.outcome;
+    const before = result.receipt?.beforeUpdate;
+    if (before?.outcome === 'failed') {return failureLabel(before.diagnostics[0]);}
+    const outcome = before?.outcome;
     const label = outcome && outcome !== 'applied' ? COPY.beforeOutcomes[outcome] : applied;
-    if (outcome === 'failed' || result.diagnostics.some(issue => issue.code === 'extension-after-failed') || result.saved === undefined) {return label;}
+    if (result.diagnostics.some(issue => issue.code === 'extension-after-failed') || result.saved === undefined) {return label;}
     return result.restoration ? restorationLabel(result) : label;
 }
 export function showDiagnostics(root: HTMLElement, diagnostics: Diagnostic[], definition?: Definition, author = false) {
@@ -65,7 +72,7 @@ export function showResult(root: HTMLElement, result: Result, definition?: Defin
         root.append(element('p', COPY.summary(task.requests ?? 0, task.corrections ?? 0, Math.round(duration * 10) / 10, task.local)));
     };
     if (!result.ok) {
-        root.append(element('p', resultLabel(result, task)));
+        root.append(element('p', task ? COPY.steps.failed : COPY.failed));
         summary();
         showDiagnostics(root, result.diagnostics || [], definition, author);
         return;
@@ -74,7 +81,8 @@ export function showResult(root: HTMLElement, result: Result, definition?: Defin
     if (!result.committed) {
         if (result.changes.length) {root.append(element('p', COPY.previewed, 'lwb-state3-status'));}
     } else if (!restorationWarning || result.saved === false) {
-        const status = element('p', result.saved === false ? COPY.unconfirmed : resultLabel(result, task), 'lwb-state3-status');
+        const status = element('p', result.saved === false ? COPY.unconfirmed
+            : result.receipt?.beforeUpdate?.outcome === 'failed' ? COPY.steps.failed : resultLabel(result, task), 'lwb-state3-status');
         status.setAttribute('role', 'status'); root.append(status);
     }
     summary();

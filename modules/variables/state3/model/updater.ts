@@ -1,5 +1,5 @@
 import { TOOL_ARGUMENTS_INVALID } from '../../../agent-core/runtime/tool-arguments.js';
-import type { PublicAgentSession, AgentChatResult } from '../../../agent-core/public-api.js';
+import type { PublicAgentSession, AgentChatResult, AgentApiRole } from '../../../agent-core/public-api.js';
 import { correctionTask } from '../../updater/correction.js';
 import { handoffReceipt } from '../../updater/handoff.js';
 import type { Diagnostic, Failure, Result, RunOptions, UpdateStage, Json, Success } from '../types.js';
@@ -140,6 +140,7 @@ export function createState3Updater({ service, adapter, available, changed, rewo
                 if (activeIndex !== undefined && !signal.aborted) {sent?.(activeIndex, requests, corrections);}
             });
             let session: PublicAgentSession | undefined;
+            let api: AgentApiRole | undefined;
             let details: ((result: Result) => Result) = result => result;
             try {
                 available(queued);
@@ -211,7 +212,8 @@ export function createState3Updater({ service, adapter, available, changed, rewo
                     return result;
                 }
                 if (!window.xiaobaixAgent?.openSession) {reject('agent-unavailable');}
-                session = await modelRequest(() => window.xiaobaixAgent!.openSession({ api: readSettings().source, signal }));
+                api = readSettings().source;
+                session = await modelRequest(() => window.xiaobaixAgent!.openSession({ api, signal }));
                 let base = prepared.task, task = base;
                 const customNames = new Set(activeTools(prepared.staged.bundle, stage).map(([name]) => name));
                 let toolCalls = 0, preconditionRetried = false;
@@ -296,7 +298,10 @@ export function createState3Updater({ service, adapter, available, changed, rewo
                 }
             } catch (error) {
                 setPhase(signal.aborted ? 'cancelled' : 'failed');
-                return details({ ok: false, diagnostics: [signal.aborted ? { code: 'cancelled' } : diagnostic(error)] });
+                const issue: Diagnostic = signal.aborted ? { code: 'cancelled' } : diagnostic(error);
+                // The player may switch APIs before inspecting this attempt.
+                if (api && (issue.code === 'model-request' || issue.code === 'model-delivery-unknown')) {issue.api = api;}
+                return details({ ok: false, diagnostics: [issue] });
             } finally { session?.dispose(); controller = undefined; activeIndex = undefined; activeStage = undefined; changed?.(); }
         },
     };

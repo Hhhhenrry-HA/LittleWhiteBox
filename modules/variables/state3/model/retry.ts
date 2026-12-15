@@ -1,4 +1,4 @@
-import { MAX_DELAY_MS, MODEL_RETRY_LIMIT, REFUSAL_RETRY_LIMIT, createModelAttempts, modelErrorKind, retryDelayMs, waitForModelRetry } from '../../../agent-core/runtime/model-retry.js';
+import { createModelRetryBudget, createModelAttempts, modelErrorKind, retryDelayMs, waitForModelRetry } from '../../../agent-core/runtime/model-retry.js';
 import { diagnostic, reject } from '../engine/diagnostics.js';
 import type { Success, Diagnostic } from '../types.js';
 
@@ -9,7 +9,8 @@ const LOCAL_RETRY_LIMIT = 3;
 /** Paid retries share one budget across tool turns, transport errors and rejected submissions. */
 export function createUpdateRetries(signal: AbortSignal, show: (phase: RetryPhase, progress: RetryProgress, issue?: Diagnostic) => void,
     sent?: (sends: number, corrections: number) => void) {
-    let paid = 0, refusals = 0, sends = 0;
+    const budget = createModelRetryBudget();
+    let sends = 0;
     let corrections = 0, correcting = false, dispatched = false;
     function dispatch() {
         dispatched = true;
@@ -18,8 +19,9 @@ export function createUpdateRetries(signal: AbortSignal, show: (phase: RetryPhas
         sent?.(sends, corrections);
     }
     const attempts = createModelAttempts(() => {
-        if (signal.aborted || paid >= MODEL_RETRY_LIMIT) {return false;}
-        show('requesting', { attempt: ++paid, limit: MODEL_RETRY_LIMIT });
+        const progress = !signal.aborted && budget.claim();
+        if (!progress) {return false;}
+        show('requesting', progress);
         return true;
     }, dispatch);
     return {
@@ -30,22 +32,18 @@ export function createUpdateRetries(signal: AbortSignal, show: (phase: RetryPhas
         },
         received() {if (!dispatched) {dispatch();}},
         async request(error: unknown) {
-            const { kind, delayMs } = attempts.info(error);
-            if (kind === 'uncertain') {reject('model-delivery-unknown', { cause: diagnostic(error) });}
-            if (!kind || paid >= MODEL_RETRY_LIMIT || delayMs > MAX_DELAY_MS) {return false;}
-            const refusal = kind === 'refusal';
-            if (refusal && refusals >= REFUSAL_RETRY_LIMIT) {return false;}
-            const limit = refusal ? Math.min(MODEL_RETRY_LIMIT, paid + REFUSAL_RETRY_LIMIT - refusals) : MODEL_RETRY_LIMIT;
-            const delay = delayMs ?? retryDelayMs(paid);
-            if (refusal) {refusals++;}
-            show('requesting', { attempt: ++paid, limit }, diagnostic(error));
-            await waitForModelRetry(delay, signal);
-            return true;
+            const info = attempts.info(error);
+            const retry = await budget.retry(info, signal, ({ attempt, limit }: RetryProgress) => {
+                show('requesting', { attempt, limit }, diagnostic(error));
+            }, (retryAfterMs: number) => reject('model-request', { cause: diagnostic(error), retryAfterMs }));
+            if (!retry && info.kind === 'uncertain') {reject('model-delivery-unknown', { cause: diagnostic(error) });}
+            return retry;
         },
         correct(issue: Diagnostic) {
-            if (paid >= MODEL_RETRY_LIMIT) {return false;}
+            const progress = budget.claim();
+            if (!progress) {return false;}
             correcting = true;
-            show('correcting', { attempt: ++paid, limit: MODEL_RETRY_LIMIT }, issue);
+            show('correcting', progress, issue);
             return true;
         },
         calculate(attempt: number, issue: Diagnostic) {

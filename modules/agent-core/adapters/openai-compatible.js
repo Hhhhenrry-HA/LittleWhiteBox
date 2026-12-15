@@ -3,6 +3,7 @@ import { GOOGLE_SYNTHETIC_HISTORY_SIGNATURE, googleSignatureFromToolId } from '.
 import { buildSamplingParameters } from '../sampling.js';
 import { resolveAgentAuth } from '../provider-auth.js';
 import { attachRequestInspection, readResponseCompletion } from '../runtime/response-completion.js';
+import { inBandProviderError } from '../runtime/provider-error.js';
 import { getToolResultImageLabel } from '../runtime/tool-result-context.js';
 import {
     getLastUserMessageIndex,
@@ -1437,6 +1438,11 @@ export class OpenAICompatibleAdapter {
         task.onModelUsage?.(response.usage);
         const choice = response.choices?.[0] || {};
         const message = choice.message || {};
+        if (response.error) {
+            const error = inBandProviderError(response.error, this.auth.apiKey);
+            error.responseInfo = describeCompletionResponse(response, choice, message);
+            throw error;
+        }
         if (simpleNative) assertSimpleNativeCallBatch(message.tool_calls);
         assertSignedToolCallsIntact(message);
         const thoughts = extractThoughtsFromMessage(message, choice);

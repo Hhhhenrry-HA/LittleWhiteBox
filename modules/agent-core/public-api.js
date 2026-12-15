@@ -8,6 +8,7 @@ import { buildWebSearchToolResult, getWebFetchToolDefinition, getWebSearchToolDe
 import { getToolResultReadDefinition, withPagedToolResult } from './runtime/tool-result-contract.js';
 import { createWebResults } from './runtime/web-results.js';
 import { takeModelAttempt } from './runtime/model-retry.js';
+import { redactProviderText } from './runtime/provider-error.js';
 
 // References are local to a module lifetime and a single owning session, not reusable IDs.
 const webReferenceScope = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -155,20 +156,11 @@ function collectSecrets(value, secrets, seen = new Set()) {
     }
 }
 
-function redact(text, secrets) {
-    let result = text;
-    const values = [...secrets].flatMap(secret => [secret, encodeURIComponent(secret), JSON.stringify(secret).slice(1, -1)]);
-    for (const secret of [...new Set(values)].sort((left, right) => right.length - left.length)) {
-        result = result.split(secret).join('[redacted]');
-    }
-    return result;
-}
-
 function publicError(error, secrets) {
     const rawCode = typeof error?.code === 'string' ? error.code : '';
-    const safeCode = redact(rawCode, secrets);
+    const safeCode = redactProviderText(rawCode, secrets);
     const code = /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(safeCode) ? safeCode : 'AGENT_REQUEST_FAILED';
-    const message = redact(typeof error?.message === 'string' ? error.message : ERRORS.AGENT_REQUEST_FAILED, secrets);
+    const message = redactProviderText(typeof error?.message === 'string' ? error.message : ERRORS.AGENT_REQUEST_FAILED, secrets);
     const result = failure(code, message);
     const status = error?.status ?? error?.httpStatus;
     if (Number.isInteger(status) && status >= 100 && status <= 599) result.status = status;

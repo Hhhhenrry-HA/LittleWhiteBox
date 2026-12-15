@@ -3,7 +3,9 @@ import test from 'node:test';
 import { APIConnectionError, APIConnectionTimeoutError, APIUserAbortError } from 'openai';
 import { APIConnectionError as AnthropicConnectionError, APIConnectionTimeoutError as AnthropicTimeoutError, APIUserAbortError as AnthropicAbortError } from '@anthropic-ai/sdk';
 import { OpenAIResponsesAdapter } from '../../agent-core/adapters/openai-responses.js';
+import { OpenAICompatibleAdapter } from '../../agent-core/adapters/openai-compatible.js';
 import { GoogleAdapter } from '../../agent-core/adapters/google.js';
+import { GoogleVertexAdapter } from '../../agent-core/adapters/google-vertex.js';
 import { readResponseCompletion } from '../../agent-core/runtime/response-completion.js';
 import { createModelRequestRetry, isRetryableModelError, isModelRefusal, waitForModelRetry } from '../app-src/runtime/model-retry.js';
 
@@ -49,13 +51,42 @@ for (const streaming of [false, true]) test(`relay format fallback shares four s
     assert.deepEqual(formats, Array(4).fill('modern'));
 });
 
-for (const streaming of [false, true]) test(`Gemini SDK honors a short cooldown and surfaces a long one without another send (stream=${streaming})`, async t => {
+// A provider failure inside HTTP 200 must neither buy a format retry nor
+// masquerade as a usable reply. Transient failures still get the regular budget.
+for (const [name, Adapter, streaming] of [
+    ['chat', OpenAICompatibleAdapter, false],
+    ['responses', OpenAIResponsesAdapter, false],
+    ['responses', OpenAIResponsesAdapter, true],
+]) test(`${name} preserves in-band failures without negotiating a different format (stream=${streaming})`, async t => {
+    let sends = 0;
+    const error = { code: 'insufficient_user_quota', message: 'quota unavailable for instructions [Q17]' };
+    t.mock.method(globalThis, 'fetch', async () => {
+        sends++;
+        const response = { id: 'resp_test', object: 'response', output: [], status: 'failed', error };
+        if (!streaming) return Response.json(name === 'chat' ? { error } : response);
+        const events = [{ type: 'response.created', response: { ...response, status: 'in_progress', error: null } },
+            { type: 'response.failed', response }];
+        return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''),
+            { headers: { 'Content-Type': 'text/event-stream' } });
+    });
+    const adapter = new Adapter({ apiKey: 'fixture', model: 'fixture', baseUrl: 'https://relay.invalid/v1' });
+    const request = { systemPrompt: 'rules', messages: [{ role: 'user', content: 'test' }], ...(streaming ? { onStreamProgress() {} } : {}) };
+    for (const [code, expected] of [['insufficient_user_quota', 1], ['server_error', 4]]) {
+        sends = 0;
+        error.code = code;
+        const retry = createModelRequestRetry({ wait: async () => {}, onRetry: event => assert.equal(event.kind, 'transient') });
+        await assert.rejects(runRound(adapter, retry, request), { code, message: error.message });
+        assert.equal(sends, expected);
+    }
+});
+
+for (const Adapter of [GoogleAdapter, GoogleVertexAdapter]) for (const streaming of [false, true]) test(`${Adapter.name} honors a short cooldown and surfaces a long one without another send (stream=${streaming})`, async t => {
     let sends = 0;
     t.mock.method(globalThis, 'fetch', async () => Response.json({ error: { message: 'busy', status: 'RESOURCE_EXHAUSTED' } },
         { status: 429, headers: { 'Retry-After': ++sends === 1 ? '2' : '60' } }));
     const waits = [];
     const retry = createModelRequestRetry({ wait: async ms => waits.push(ms) });
-    const adapter = new GoogleAdapter({ apiKey: 'fixture', model: 'gemini-fixture', baseUrl: 'https://gemini.invalid' });
+    const adapter = new Adapter({ apiKey: 'fixture', model: 'gemini-fixture', baseUrl: 'https://gemini.invalid', vertex: { authMode: 'relay' } });
     await assert.rejects(runRound(adapter, retry, { messages: [{ role: 'user', content: 'test' }],
         ...(streaming ? { onStreamProgress() {} } : {}) }), error => error.retryAfterMs === 60000 && error.cause?.status === 429);
     assert.deepEqual(waits, [2000]);
@@ -145,8 +176,7 @@ test('classification uses structured protocol fields, SDK identities and causes,
     assert.equal(isRetryableModelError({ status: 200, error: { code: 503 } }), true, 'Hosted Google in-band numeric status');
     assert.equal(isRetryableModelError({ status: 200, error: { code: 400 } }), false);
     assert.equal(isRetryableModelError({ code: 503 }), true, 'Google structured HTTP code');
-    assert.equal(isRetryableModelError({ code: 'OPENAI_RESPONSES_FAILED', reason: 'server_error' }), true);
-    assert.equal(isRetryableModelError({ code: 'OPENAI_RESPONSES_FAILED', reason: 'invalid_prompt' }), false);
+    assert.equal(isRetryableModelError({ code: 'invalid_prompt' }), false);
     for (const error of [new APIConnectionError({}), new APIConnectionTimeoutError(), new AnthropicConnectionError({}), new AnthropicTimeoutError()]) {
         assert.equal(isRetryableModelError(error), true);
         assert.equal(isRetryableModelError(new Error('wrapped', { cause: error })), true);
