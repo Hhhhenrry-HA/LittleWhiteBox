@@ -24,7 +24,7 @@ export interface Context extends CaptureContext {
 }
 interface HostSnapshot extends Snapshot {
     chat: ChatMessage[]; messages: ChatMessage[]; metadata: Record<string, unknown>; chatId: string; characterId: number;
-    message?: ChatMessage; user: boolean; sameVersion?: () => boolean; revision?: number; rules: unknown;
+    message?: ChatMessage; user: boolean; sameVersion?: () => boolean; revision?: number; rules: unknown; capturedRoots?: string[];
     destination: { ch_name: string; file_name: string; avatar_url: string };
 }
 export const state3Context = () => getContext() as unknown as Context;
@@ -161,7 +161,7 @@ export function createHostAdapter({ committed, confirmed }: { committed?: (resul
             return { index: latestReply(ctx), records: ctx.chat.map(record),
                 state: readVariables((ctx.chatMetadata.variables || {}) as Record<string, unknown>, history.roots) };
         },
-        capture(index) {
+        capture(index, additionalRoots = []) {
             reconcileReceipts();
             const ctx = state3Context();
             if (!ctx.chatId || !Array.isArray(ctx.chat)) {reject('chat-missing');}
@@ -171,8 +171,9 @@ export function createHostAdapter({ committed, confirmed }: { committed?: (resul
             index ??= latestReply(ctx);
             const history = ctx.chatMetadata[CHAT_KEY] as History | undefined, message = ctx.chat[index];
             if (history && history.format !== 3) {reject('history-format');}
+            const capturedRoots = history && [...new Set([...history.roots, ...additionalRoots])];
             return { chat: ctx.chat, messages: [...ctx.chat], metadata: ctx.chatMetadata, chatId: ctx.chatId, characterId: ctx.characterId,
-                history: clone(history), state: readVariables((ctx.chatMetadata.variables || {}) as Record<string, unknown>, history?.roots),
+                history: clone(history), state: readVariables((ctx.chatMetadata.variables || {}) as Record<string, unknown>, capturedRoots), capturedRoots,
                 records: selectedRecords(ctx.chat), index, message, user: Boolean(message?.is_user), sameVersion: message && captureReplyVersion(message),
                 opening: index === 0 && ctx.chat.length === 1 && !message?.is_user && !message?.is_system && Boolean(message && selected(message)),
                 openingIndex: index === 0 ? adapter.openingIndex() : undefined,
@@ -189,11 +190,12 @@ export function createHostAdapter({ committed, confirmed }: { committed?: (resul
                 // Opening effects survive rollback. Project the remaining entries together, just like the result view.
                 records[floor].entries = records[floor].entries.filter(entry => !isOpeningReceipt(entry));
                 const result = recordResult(state, records, floor);
-                const current = Boolean(result && (result.changes.length || result.actions.length));
+                const current = Boolean(result && (result.changes.length || result.actions.length)
+                    || records[floor].entries.some(entry => entry.openingSeeds?.removed?.length));
                 // message.extra mirrors the selected swipe. Only other swipes can replay their original deltas.
                 const alternatives = Boolean(message.swipe_info?.some(swipe => swipe !== active &&
                     (swipe?.extra?.[CHAT_KEY] as SwipeRecord | undefined)?.entries.some(entry =>
-                        !isOpeningReceipt(entry) && (entry.delta !== null || entry.actions.length))));
+                        !isOpeningReceipt(entry) && (entry.delta !== null || entry.actions.length || entry.openingSeeds?.displaced.length))));
                 if (current || alternatives) {targets.push({ index: floor, current, alternatives });}
             }
             return targets;
@@ -202,8 +204,9 @@ export function createHostAdapter({ committed, confirmed }: { committed?: (resul
             const ctx = state3Context(), history = ctx.chatMetadata[CHAT_KEY] as History | undefined;
             return ctx.chat === snapshot.chat && ctx.chatMetadata === snapshot.metadata && ctx.chatId === snapshot.chatId
                 && ctx.characterId === snapshot.characterId && equal(snapshot.rules, ctx.characters?.[ctx.characterId]?.data?.extensions?.[CARD_EXTENSION]) && !inGroup(ctx) && history?.revision === snapshot.revision
-                && equal(snapshot.state, readVariables((ctx.chatMetadata.variables || {}) as Record<string, unknown>, snapshot.history?.roots))
+                && equal(snapshot.state, readVariables((ctx.chatMetadata.variables || {}) as Record<string, unknown>, snapshot.capturedRoots))
                 && (!snapshot.opening || (ctx.chat.length === snapshot.messages.length && !ctx.chat[0]?.is_user && !ctx.chat[0]?.is_system
+                    && snapshot.openingIndex === adapter.openingIndex()
                     && ctx.chat.every((message, index) => message === snapshot.messages[index])))
                 && (!snapshot.message || (ctx.chat.includes(snapshot.message) && Boolean(snapshot.message.is_user) === snapshot.user && snapshot.sameVersion!()));
         },

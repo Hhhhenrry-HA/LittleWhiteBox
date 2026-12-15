@@ -53,6 +53,8 @@ Each fact is stored once. A value that follows from other state, such as a statu
 
 For each resource, capacity and currency, list what adds to it and what removes it. One-way flows are easy to miss: a consumable with no way to obtain more, a slot that fills but never frees, money with nothing to spend it on. Players and the story will reach for the missing direction. Either provide an action for it, or state in the relevant description that the story cannot do it, so both models know the request has no settlement.
 
+When a rule should apply to several people or items, or an action should select a particular entry, read [local rules and targets](<references/scopes.md>) and the [playable party definition](<references/examples/party/variables/definition.json>). Reuse one behavior with `locals` and `scopes`, and bind actions with `target`. Keep simple fixed paths for singletons. A schema `$ref` only shares shape. Avoid writing lookup or whole-register replacement functions for a selected field.
+
 Read [state design and openings](<references/state-design.md>) when choosing dynamic people/inventory structures, paths, numeric limits, finite choices or alternate greetings. It explains the authoring decisions as well as the format; a valid schema alone does not settle those decisions.
 
 ## When should a result become known?
@@ -77,7 +79,7 @@ Definition format is `1`. JSON Schema describes structure; explicit conversions 
 
 Paths are string-segment arrays, such as `["hero", "health"]`. Each access entry has a `direct` boolean: `true` permits direct edits to that subtree, and `false` blocks them. Direct edits require a covering permission and obey restrictions on ancestors and descendants. Actions use their own declared effects, independently of this switch.
 
-Rules have `kind: "derive"` or `kind: "correct"`, an output `path`, a `value` expression and a description. Expressions are `{literal}` constants, `{get}` for current state, `{before}` for the batch start, `{param}` for action parameters, `{op,args}` for the operators listed in the format, or `{call,args}` for a declared function. `{prepared}` is allowed only inside actions; see [tools and stage scripts](<references/extensions.md#preparation-and-calculation>). A correction must be stable after settlement; cycles and overlapping rule outputs are rejected.
+Rules have `kind: "derive"` or `kind: "correct"`, an output `path`, a `value` expression and a description. Expressions are `{literal}` constants, `{get}` for current state, `{before}` for the batch start, `{param}` for action parameters, `{during}` for the [active action or a participant](<references/scopes.md#how-does-a-shared-rule-recognize-a-participant>), `{op,args}` for the operators listed in the format, or `{call,args}` for a declared function. `{prepared}` is allowed only inside actions; see [tools and stage scripts](<references/extensions.md#preparation-and-calculation>). A correction must be stable after settlement; cycles and overlapping rule outputs are rejected.
 
 An action declares its parameter schema, parameter conversions, condition (`requires`) and changes (`effects`). Every effect reads the values from before that action. Actions run in submitted order, with associated calculations between actions. Derived outputs are protected from both actions and direct edits. The final values must pass the structure checks and constraints before they replace the chat's current values.
 

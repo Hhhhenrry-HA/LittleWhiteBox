@@ -1,47 +1,54 @@
-import type { Expression, Definition, Path, EvaluationContext, Json, Schema, Condition, ConditionValue, Comparison } from '../types.js';
+import type { Expression, Field, Path, EvaluationContext, Json, Schema, Condition, ConditionValue, Comparison } from '../types.js';
 import { fieldName } from '../definition/schema-fields.js';
-import { assertJson, equal, getAt, pathOf } from './data.js';
+import { assertJson, equal, getAt } from './data.js';
 import { diagnostic, reject } from './diagnostics.js';
 import { createFunctionRunner } from './functions.js';
-
-// All referenced state, including batch-start paths and declared function reads.
-// Dependency ordering below intentionally uses only current-state reads.
-export function references(expression: Expression, definition: Definition): Path[] {
-    const own = [expression.get, expression.before].filter((path): path is Path => Array.isArray(path));
-    const called = expression.call ? definition.functions[expression.call]?.reads || [] : [];
-    return [...own, ...called, ...(expression.args || []).flatMap(item => references(item, definition))];
-}
-
-export function readsOf(expression: Expression, definition: Definition): Path[] {
-    if (expression.get) {return [pathOf(expression.get)];}
-    if (expression.before) { pathOf(expression.before); return []; }
-    if (expression.param) { pathOf(expression.param); return []; }
-    if (expression.prepared) { pathOf(expression.prepared); return []; }
-    const nested = (expression.args || []).flatMap(item => readsOf(item, definition));
-    if (expression.call) {
-        const fn = definition.functions[expression.call];
-        if (!fn) {reject('function-missing', { rule: expression.call });}
-        return [...nested, ...fn.reads.map(pathOf)];
-    }
-    return nested;
-}
+import { resolveField } from './bindings.js';
 
 export async function evaluate(expression: Expression, context: EvaluationContext, expressionPath: Path = []): Promise<Json | undefined> {
-    try {return await evaluateNode(expression, context, expressionPath);}
+    try {
+        const value = await evaluateNode(expression, context, expressionPath);
+        if (context.evaluated && !context.evaluated.has(expression)) {context.evaluated.set(expression, { value });}
+        return value;
+    }
     catch (error) {
         const issue = diagnostic(error);
-        reject(issue.code, { ...issue, expressionPath: issue.expressionPath ?? expressionPath });
+        issue.expressionPath ??= expressionPath;
+        const cause = !issue.blame && context.trace ? context.trace.failure(issue) : {};
+        reject(issue.code, { ...issue, ...cause });
     }
+}
+// A state-selected member may not exist in a branch that was never taken.
+async function readPath(field: Field, context: EvaluationContext, at: Path, before = false, length = false, opaque = false) {
+    const path = await resolveField(field, context, at);
+    const data = before ? context.before : context.state;
+    const parent = path.slice(0, -1);
+    const property = path.at(-1) === 'length' && Array.isArray(getAt(data, parent));
+    const observed = property ? parent : path;
+    const aspect = property || length ? 'length' : undefined;
+    await context.depend?.(observed, before, aspect);
+    context.trace?.record({ path: observed, at, before, aspect, opaque });
+    return path;
 }
 async function evaluateNode(expression: Expression, context: EvaluationContext, expressionPath: Path): Promise<Json | undefined> {
     context.signal?.throwIfAborted();
     if (Object.hasOwn(expression, 'literal')) {return structuredClone(expression.literal);}
-    if (expression.get) {return getAt(context.state, expression.get);}
-    if (expression.before) {
-        if (context.before === undefined) {reject('before-unavailable');}
-        return getAt(context.before, expression.before);
+    if (expression.during) {
+        if (context.window?.id !== expression.during) {return false;}
+        if (!expression.role) {return true;}
+        const subject = expression.of === 'parent' ? context.binding?.parent : context.binding;
+        return !!subject && equal(subject.path, context.window.roles.get(expression.role));
     }
-    if (expression.param) {return getAt(context.params, expression.param);}
+    const field = expression.get ?? expression.before;
+    if (field) {
+        const before = !!expression.before;
+        if (before && context.before === undefined) {reject('before-unavailable');}
+        const path = await readPath(field, context, expressionPath, before);
+        const value = getAt(before ? context.before : context.state, path);
+        context.evaluated?.set(expression, { path, value });
+        return value;
+    }
+    if (expression.param) {context.trace?.record({ path: expression.param, at: expressionPath, parameter: true }); return getAt(context.params, expression.param);}
     if (expression.prepared) {
         if (context.prepared === undefined) {reject('prepared-missing', { path: expression.prepared });}
         return getAt(context.prepared, expression.prepared);
@@ -49,9 +56,21 @@ async function evaluateNode(expression: Expression, context: EvaluationContext, 
     const args = expression.args || [];
     const child = (index: number) => evaluate(args[index], context, [...expressionPath, 'args', String(index)]);
     // Branches are lazy: inactive rules need not read absent optional state.
-    if (expression.op === 'if') {return child(await child(0) ? 1 : 2);}
+    if (expression.op === 'if') {
+        const choice = await child(0) ? 1 : 2;
+        context.trace?.branch(expression, args[choice]);
+        return child(choice);
+    }
     if (expression.op === 'and') { for (let index = 0; index < args.length; index++) {if (!await child(index)) {return false;}} return true; }
     if (expression.op === 'or') { for (let index = 0; index < args.length; index++) {if (await child(index)) {return true;}} return false; }
+    // A direct length operand observes structure. Computed operands retain their own reads.
+    if (expression.op === 'length' && args[0].get) {
+        const path = await readPath(args[0].get, context, [...expressionPath, 'args', '0'], false, true);
+        const value = getAt(context.state, path);
+        if (Array.isArray(value) || typeof value === 'string') {return value.length;}
+        reject('expression-type', { operator: 'length', operand: 0, path, actual: value, expected: 'string-or-array',
+            actualType: value === null ? 'null' : typeof value });
+    }
     const values = [];
     for (let index = 0; index < args.length; index++) {values.push(await child(index));}
     if (expression.call) {
@@ -59,8 +78,11 @@ async function evaluateNode(expression: Expression, context: EvaluationContext, 
         assertJson(values);
         const runner = context.functions ?? createFunctionRunner();
         try {
-            return await runner.run({ id: name, source: context.bundle.functions[name], input: values,
-                reads: context.bundle.definition.functions[name].reads, state: context.state,
+            const reads: Path[] = [];
+            for (const field of context.bundle.definition.functions[name].reads) {
+                reads.push(await readPath(field, context, expressionPath, false, false, true));
+            }
+            return await runner.run({ id: name, source: context.bundle.functions[name], input: values, reads, state: context.state,
                 beforeState: context.before, signal: context.signal });
         } finally { if (!context.functions) {runner.dispose();} }
     }
@@ -95,31 +117,35 @@ async function evaluateNode(expression: Expression, context: EvaluationContext, 
 const inverse: Record<Comparison, Comparison> = { eq: 'ne', ne: 'eq', lt: 'gte', lte: 'gt', gt: 'lte', gte: 'lt' };
 
 /** Called only after requires failed. Preserve lazy branches and explain the required truth value. */
-export async function explainCondition(expression: Expression, context: EvaluationContext, parameters: Schema, expected = true): Promise<Condition> {
+export function explainCondition(expression: Expression, context: EvaluationContext & { evaluated: NonNullable<EvaluationContext['evaluated']> }, parameters: Schema, expected = true): Condition {
     const args = expression.args || [];
     if (expression.op === 'not') {return explainCondition(args[0], context, parameters, !expected);}
-    if (expression.op === 'if') {return explainCondition(args[await evaluate(args[0], context) ? 1 : 2], context, parameters, expected);}
+    if (expression.op === 'if') {return explainCondition(args[context.evaluated.get(args[0])?.value ? 1 : 2], context, parameters, expected);}
     if (expression.op === 'and' || expression.op === 'or') {
         const findOne = (expression.op === 'and') === expected;
         const conditions: Condition[] = [];
         for (const item of args) {
-            if (Boolean(await evaluate(item, context)) === expected) {continue;}
-            const condition = await explainCondition(item, context, parameters, expected);
+            if (Boolean(context.evaluated.get(item)?.value) === expected) {continue;}
+            const condition = explainCondition(item, context, parameters, expected);
             if (findOne) {return condition;}
             conditions.push(condition);
         }
         return { kind: 'any', conditions };
     }
-    async function operand(item: Expression): Promise<ConditionValue> {
-        const value = await evaluate(item, context);
-        const path = item.get || item.before || item.param;
-        return path ? { kind: item.param ? 'parameter' : 'field', path: [...path], name: fieldName(item.param ? parameters : context.bundle.definition.schema, path),
-            ...(item.before ? { before: true } : {}), value } : { kind: 'value', value };
+    function operand(item: Expression): ConditionValue {
+        const value = context.evaluated.get(item)?.value;
+        const ref = item.get ?? item.before;
+        const path = ref ? context.evaluated.get(item)?.path : item.param;
+        if (!path) {return { kind: 'value', value };}
+        const name = fieldName(item.param ? parameters : context.bundle.definition.schema, path);
+        const depth = ref ? path.length - (Array.isArray(ref) ? ref.length : ref.path.length) : 0;
+        const label = depth && name !== path.join(' → ') ? [...path.slice(0, depth), name].join(' → ') : name;
+        return { kind: item.param ? 'parameter' : 'field', path: [...path], name: label, ...(item.before ? { before: true } : {}), value };
     }
     if (expression.op && Object.hasOwn(inverse, expression.op)) {
         const operator = expression.op as Comparison;
-        return { kind: 'comparison', operator: expected ? operator : inverse[operator], left: await operand(args[0]), right: await operand(args[1]) };
+        return { kind: 'comparison', operator: expected ? operator : inverse[operator], left: operand(args[0]), right: operand(args[1]) };
     }
     if (expression.call) {return { kind: 'function', id: expression.call, description: context.bundle.definition.functions[expression.call].description, expected };}
-    return { kind: 'value', operand: await operand(expression), expected };
+    return { kind: 'value', operand: operand(expression), expected };
 }

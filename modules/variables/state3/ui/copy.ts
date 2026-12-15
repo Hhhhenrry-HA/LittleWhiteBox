@@ -11,7 +11,7 @@ const settlementFailed = '结算失败';
 export const COPY = {
     ...UPDATE_BUTTONS,
     title: '变量 3.0', author: '制作规则', play: '当前聊天', close: '关闭',
-    noRules: '还没有变量规则', fields: '记录什么', actions: '可以做什么', editSource: '编辑规则源码', sharing: '规则包分享',
+    noRules: '还没有变量规则', scopeLocations: '规则应用位置', fields: '记录什么', actions: '可以做什么', editSource: '编辑规则源码', sharing: '规则包分享',
     packageHelp: '规则包包含这张卡的变量规则、工具和脚本。导出的是已存入角色卡的版本。',
     file: '文件',
     draft: '规则草稿', saveDraft: '保存草稿', savedDraft: '草稿已保存', check: '检查规则',
@@ -148,7 +148,17 @@ export const COPY = {
         const name = phase === 'saving' ? '重存' : phase === 'calculating' ? '重算' : phase === 'correcting' ? '纠错' : '重试';
         return `${name} ${progress.attempt}/${progress.limit}`;
     },
-    reasons: { input: '直接修改', action: '动作', derive: '关联计算', correct: '规则修正', trigger: '状态触发', script: '计算脚本' },
+    diagnosticStep: (index: number) => `第 ${index + 1} 条操作`,
+    diagnosticRule: (rule: string) => `规则「${rule}」`,
+    diagnosticMember: (member: string) => `对象 ${member}`,
+    diagnosticField: (field: string) => `字段 ${field}`,
+    diagnosticDefinitionHelp: '请将这条结果交给制卡者检查规则。',
+    diagnosticInputHelp: '请检查这一项的输入后重试。',
+    diagnosticTargetHelp: '请换成当前存在且允许选择的目标后重试。',
+    diagnosticKeyHelp: '请使用未被占用的成员键后重试。',
+    diagnosticConflictHelp: '请选择不会写到同一位置的目标后重试。',
+    diagnosticConstraint: '规则检查',
+    reasons: { init: '新建时赋值', input: '直接修改', action: '动作', derive: '关联计算', correct: '规则修正', trigger: '状态触发', script: '计算脚本' },
     modelErrors: {
         AGENT_PROVIDER_ERROR: '模型服务返回错误，请检查供应商或中转服务。',
         AGENT_NOT_CONFIGURED: '小白助手当前 API 没有选模型，请先在助手设置里选好模型。',
@@ -189,6 +199,11 @@ export const COPY = {
         'nothing-to-save': '没有等待重试保存的结果。',
         'state-schema': '结算后的状态不符合定义。', 'constraint': '结算未通过规则检查。',
         'action-precondition': '动作的前提不成立。', 'action-parameters': '动作参数不符合要求。', 'action-missing': '找不到这个动作。',
+        'scope-container': '此位置的数据与规则要求的对象或列表不符。',
+        'scope-missing': '找不到引用的规则或位置。', 'scope-cycle': '局部规则循环引用。',
+        'scope-target': '请按动作指定的范围选择目标。', 'scope-structure': '请用指定的动作新增或移除成员。',
+        'target-exists': '该成员已存在。', 'target-missing-member': '找不到选中的成员。',
+        'effect-conflict': '同一步的多个效果写到了重叠的位置。',
         'derived-write': '此字段由规则计算，不能直接修改。',
         'stale-target': '聊天、回复、变量或卡上规则已变化，请重新更新。', 'cancelled': '已取消，状态未改变。',
         'context-unavailable': '请先在酒馆的 API 连接中选择聊天补全，再点重算。',
@@ -212,6 +227,27 @@ export const COPY = {
         'async-schema': '结构校验应是同步规则；领域自定义计算请使用规则函数。',
     },
 };
+export function diagnosticLocation(issue: Diagnostic, definition?: Definition) {
+    if (!issue.blame && !issue.source && !issue.member) {return '';}
+    const action = issue.actionTitle || definition?.actions.find(action => action.id === issue.action)?.title || issue.action;
+    const stage = issue.stage ? COPY.stageNames[issue.stage as keyof typeof COPY.stageNames] : undefined;
+    const source = issue.source === 'constraint' ? COPY.diagnosticConstraint : issue.source && COPY.reasons[issue.source as keyof typeof COPY.reasons];
+    const member = Array.isArray(issue.member) && issue.member.length ? issue.member.join(' → ') : undefined;
+    const field = Array.isArray(issue.path) && issue.path.every(part => typeof part === 'string') ? issue.path.join(' → ') : undefined;
+    return [stage, typeof issue.operation === 'number' ? COPY.diagnosticStep(issue.operation) : undefined,
+        action, source, issue.rule && issue.rule !== issue.action ? COPY.diagnosticRule(issue.rule) : undefined,
+        member ? COPY.diagnosticMember(member) : undefined, field && field !== member ? COPY.diagnosticField(field) : undefined].filter(Boolean).join(' · ');
+}
+export function diagnosticHelp(issue: Diagnostic) {
+    if (issue.blame === 'definition') {return COPY.diagnosticDefinitionHelp;}
+    if (issue.blame !== 'input') {return '';}
+    switch (issue.code) {
+        case 'target-missing-member': case 'scope-target': return COPY.diagnosticTargetHelp;
+        case 'target-exists': return COPY.diagnosticKeyHelp;
+        case 'effect-conflict': return COPY.diagnosticConflictHelp;
+        default: return COPY.diagnosticInputHelp;
+    }
+}
 export function playerErrorText(error: unknown, definition?: Definition): string {
     const detail = error && typeof error === 'object' && 'code' in error ? error as Diagnostic : diagnostic(error);
     if (detail.code === 'model-submission' && typeof detail.reason === 'string' && Object.hasOwn(COPY.retryReasons, detail.reason)) {
@@ -232,8 +268,10 @@ export function playerErrorText(error: unknown, definition?: Definition): string
             COPY.conditionFailed(conditionText(detail.condition, false))].filter(Boolean).join(' · ');
     }
     if (['action-precondition', 'action-parameters', 'direct-other-stage', 'action-other-stage', 'derived-write', 'direct-not-allowed'].includes(detail.code)) {return errorText(detail, definition);}
-    const path = Array.isArray(detail.path) && detail.path.every(part => typeof part === 'string') ? detail.path : undefined;
-    return [path && fieldName(definition?.schema ?? {}, path), (COPY.errors as Record<string, string>)[detail.code] || COPY.technicalFailure].filter(Boolean).join(' · ');
+    const address = detail.target ?? detail.path;
+    const path = Array.isArray(address) && address.every(part => typeof part === 'string') ? address : undefined;
+    const label = path && (detail.target || detail.scope ? path.join(' → ') : fieldName(definition?.schema ?? {}, path));
+    return [label, (COPY.errors as Record<string, string>)[detail.code] || COPY.technicalFailure].filter(Boolean).join(' · ');
 }
 function displayValue(value: unknown): string {
     if (value === undefined) {return COPY.missingValue;}
@@ -271,7 +309,7 @@ export function restorationText(issue: Diagnostic): string {
 }
 export function errorText(error: unknown, definition?: Definition): string {
     const detail = error && typeof error === 'object' && 'code' in error ? error as Diagnostic : diagnostic(error);
-    const path = Array.isArray(detail.blockedPath) ? detail.blockedPath : Array.isArray(detail.path) ? detail.path : undefined;
+    const path = Array.isArray(detail.blockedPath) && detail.blockedPath.every(part => typeof part === 'string') ? detail.blockedPath : Array.isArray(detail.path) ? detail.path : undefined;
     const name = path ? fieldName(definition?.schema ?? {}, path) : undefined;
     if (detail.code === 'direct-not-allowed') {
         return [name, COPY.errors['direct-not-allowed']].filter(Boolean).join(' · ');
@@ -290,6 +328,6 @@ export function errorText(error: unknown, definition?: Definition): string {
         return [detail.actionTitle || detail.action || detail.rule, detail.parameters.map(parameterIssueText).join('；')].filter(Boolean).join(' · ');
     }
     const label = (COPY.errors as Record<string, string>)[detail.code] || detail.message || detail.code || COPY.failed;
-    return [typeof detail.opening === 'number' ? COPY.openingName(detail.opening) : '', typeof detail.operation === 'number' ? '第 ' + (detail.operation + 1) + ' 条操作' : '', Array.isArray(detail.path) ? detail.path.join(' → ') : typeof detail.path === 'string' ? detail.path : '', detail.rule,
+    return [typeof detail.opening === 'number' ? COPY.openingName(detail.opening) : '', typeof detail.operation === 'number' ? '第 ' + (detail.operation + 1) + ' 条操作' : '', Array.isArray(detail.path) ? detail.path.map(part => typeof part === 'string' ? part : part?.scope).join(' → ') : typeof detail.path === 'string' ? detail.path : '', detail.rule,
         Array.isArray(detail.rules) ? detail.rules.join(' → ') : '', detail.functionId, label, detail.errorName, detail.message !== label ? detail.message : ''].filter(Boolean).join(' · ');
 }

@@ -3,12 +3,12 @@ import { clone, equal } from '../engine/data.js';
 import { mergeAbortSignals } from '../../../../shared/common/abort-utils.js';
 import { difference } from '../engine/difference.js';
 import { displayChanges } from '../engine/delta-view.js';
-import { settle } from '../engine/settle.js';
+import { initializeRoots, settle } from '../engine/settle.js';
 import { variableRoots } from './variables.js';
 import { reject, diagnostic } from '../engine/diagnostics.js';
 import { validateState } from '../engine/validation.js';
-import { checkpoint, digest, makeReceipt, rebase, rewind, OPENING_SOURCE, isOpeningReceipt } from './history.js';
-import { initialState } from '../definition/openings.js';
+import { checkpoint, digest, makeReceipt, rebase, recordOpeningSeedChanges, restoreOpeningSeeds, rewind, OPENING_SOURCE, isOpeningReceipt } from './history.js';
+import { openingInput, openingSeedFields } from '../definition/openings.js';
 import type { BeforeUpdate, Compiled, History, HostAdapter, Json, JsonObject, Receipt, Result, RunOptions, Snapshot, Success, SwipeRecord } from '../types.js';
 import { modelSource } from '../definition/stages.js';
 import { createExtensionRun, type ExtensionHost, type ExtensionBasis } from '../extensions/runtime.js';
@@ -30,6 +30,26 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
             const compiled = compileDefinition(adapter.bundle());
             return await validateState(compiled, { bundle: compiled.bundle, state: clone(state), params: {}, signal });
         } catch (error) { return [diagnostic(error)]; }
+    }
+    async function checkPublicRoots(compiled: Compiled, state: JsonObject, addedRoots: string[], signal?: AbortSignal) {
+        const baseline = Object.fromEntries(Object.entries(state).filter(([root]) => !addedRoots.includes(root)));
+        compiled.validate(baseline);
+        const baselineErrors = clone(compiled.validate.errors ?? []);
+        // The public state may lack fields supplied only by a greeting. Keep
+        // those existing schema failures out of this step, then validate C in full.
+        const publicSchema = ((value: Json) => {
+            compiled.validate(value);
+            publicSchema.errors = (compiled.validate.errors ?? []).filter(error =>
+                !baselineErrors.some(previous => equal(previous, error)));
+            return !publicSchema.errors.length;
+        }) as Compiled['validate'];
+        const issues = await validateState({ ...compiled, validate: publicSchema }, { bundle: compiled.bundle, state, params: {}, signal });
+        return issues.filter(issue => {
+            if (issue.code === 'state-schema') {return true;}
+            const target = issue.target as string[] | undefined;
+            const fields = issue.fields as { path: string[] }[] | undefined;
+            return target && addedRoots.includes(target[0]) || fields?.some(({ path }) => addedRoots.includes(path[0]));
+        });
     }
     async function publish(snapshot: S, history: History, records: SwipeRecord[], result: Success, notify: boolean, hostSaves = false, invalidateFrom?: number): Promise<Success> {
         assertCurrent(snapshot);
@@ -57,7 +77,9 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
         records.slice(snapshot.index).forEach(record => {record.entries = record.entries.filter(isOpeningReceipt);});
         // Persist the real rollback before any model call or new rule execution.
         // Failure/cancellation after this point leaves the rolled-back state intact.
-        const publication = publish(snapshot, { ...clone(history), checkpoints: [] }, records,
+        const updated = { ...clone(history), checkpoints: [] };
+        restoreOpeningSeeds(updated, suffix);
+        const publication = publish(snapshot, updated, records,
             { ...success(state), changes: displayChanges(difference(snapshot.state, state)), version: history.version }, true, false, queuedReply ? undefined : snapshot.index);
         const rolledBack = adapter.capture(snapshot.index);
         const result = await publication;
@@ -93,6 +115,7 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
             next[snapshot.index].entries = [...target.entries, receipt];
             const state = result.state;
             const updated: History = { ...clone(history!), version: digest(compiled.bundle), checkpoints: snapshot.index === records.length - 1 && !suffix.length ? clone(history!.checkpoints) : [] };
+            recordOpeningSeedChanges(updated, receipt, records, result.displaced);
             consumed = true;
             if (snapshot.index === records.length - 1) {checkpoint(updated, state, snapshot.index, updated.revision + 1);}
             const hostSaves = snapshot.index === records.length - 1 && beforeUpdate !== undefined
@@ -210,36 +233,64 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
             }
             await authorize({ signal }); assertCurrent(snapshot);
             const existing = snapshot.state as JsonObject;
-            const base = { ...clone(compiled.definition.initial), ...Object.fromEntries(variableRoots(compiled.definition)
-                .filter(root => Object.hasOwn(existing, root)).map(root => [root, clone(existing[root])])) };
+            const roots = variableRoots(compiled.definition);
+            const owned = Object.fromEntries(roots.filter(root => Object.hasOwn(existing, root)).map(root => [root, existing[root]]));
             const opening = Boolean(compiled.definition.openings && snapshot.opening);
-            const start = opening ? initialState(compiled.definition, snapshot.openingIndex ?? snapshot.target.swipeId, base) : base;
-            const result = await settle(compiled, start, [], { signal, initialize: true });
+            const base = { ...compiled.definition.initial, ...owned };
+            const { state, replaced } = opening ? openingInput(compiled.definition, snapshot.openingIndex ?? snapshot.target.swipeId, base) : { state: base, replaced: [] };
+            const result = await settle(compiled, state, [], { signal, initialize: true, existing: owned, replaced });
             if (!result.ok) {return result;}
             assertCurrent(snapshot); signal?.throwIfAborted();
-            const roots = variableRoots(compiled.definition);
             if (Object.keys(result.state as JsonObject).some(root => !roots.includes(root))) {reject('unowned-root');}
+            const seedFields = opening ? openingSeedFields(compiled, base, owned, roots) : [];
             const history: History = { format: 3, roots, version: digest(compiled.bundle), revision: 0, checkpoints: [],
-                openingMode: opening ? 'per-swipe' : 'common' };
+                openingMode: opening ? 'per-swipe' : 'common', ...(seedFields.length ? { openingSeedFields: seedFields } : {}) };
             const records = clone(snapshot.records);
             const receipt = opening ? makeReceipt({ before: base, result, source: OPENING_SOURCE, revision: 1 }) : undefined;
-            if (receipt) {records[0].entries.push(receipt);}
+            if (receipt) {
+                recordOpeningSeedChanges(history, receipt, records, [...replaced, ...result.displaced ?? []]);
+                records[0].entries.push(receipt);
+            }
             return publish(snapshot, history, records, { ...result, version: history.version, ...(receipt ? { receipt } : {}) }, false);
         },
         async initializeOpening({ signal }: RunOptions = {}): Promise<Result | undefined> {
-            const snapshot = adapter.capture(0), history = snapshot.history;
+            let snapshot = adapter.capture(0);
+            const history = snapshot.history;
             if (history?.openingMode !== 'per-swipe' || !snapshot.opening || snapshot.records[0]?.entries.some(isOpeningReceipt)) {return;}
             const compiled = compileDefinition(adapter.bundle());
+            const addedRoots = variableRoots(compiled.definition).filter(root => !history.roots.includes(root));
+            const roots = [...history.roots, ...addedRoots];
+            if (addedRoots.length) {snapshot = adapter.capture(0, addedRoots);}
             await authorize({ signal }); assertCurrent(snapshot);
-            const start = initialState(compiled.definition, snapshot.openingIndex ?? snapshot.target.swipeId, snapshot.state as JsonObject);
-            const result = await settle(compiled, start, [], { signal, initialize: true });
+            const publicStart = snapshot.state as JsonObject;
+            let publicState = publicStart;
+            if (addedRoots.length) {
+                const fresh = addedRoots.filter(root => !Object.hasOwn(publicStart, root));
+                if (fresh.length) {
+                    const input = { ...publicStart, ...Object.fromEntries(fresh.map(root => [root, compiled.definition.initial[root]])) };
+                    const prepared = await initializeRoots(compiled, input, fresh, signal);
+                    if (!prepared.ok) {return prepared;}
+                    publicState = prepared.state as JsonObject;
+                    for (const root of new Set([...Object.keys(publicStart), ...Object.keys(publicState)])) {
+                        if (!fresh.includes(root) && !equal(publicStart[root], publicState[root])) {
+                            reject('unowned-root', { path: [root] });
+                        }
+                    }
+                }
+                const diagnostics = await checkPublicRoots(compiled, publicState, addedRoots, signal);
+                if (diagnostics.length) {return { ok: false, diagnostics };}
+                assertCurrent(snapshot);
+            }
+            const { state, replaced } = openingInput(compiled.definition, snapshot.openingIndex ?? snapshot.target.swipeId, publicState);
+            const result = await settle(compiled, state, [], { signal, initialize: true, existing: publicState, replaced, seedFields: history.openingSeedFields });
             if (!result.ok) {return result;}
             assertCurrent(snapshot); signal?.throwIfAborted();
-            if (Object.keys(result.state as JsonObject).some(root => !history.roots.includes(root))) {reject('unowned-root');}
-            const records = clone(snapshot.records), updated = { ...clone(history), version: digest(compiled.bundle), checkpoints: [] };
-            const receipt = makeReceipt({ before: snapshot.state, result, source: OPENING_SOURCE, revision: history.revision + 1 });
+            if (Object.keys(result.state as JsonObject).some(root => !roots.includes(root))) {reject('unowned-root');}
+            const records = clone(snapshot.records), updated = { ...clone(history), roots, version: digest(compiled.bundle), checkpoints: [] };
+            const receipt = makeReceipt({ before: publicState, result, source: OPENING_SOURCE, revision: history.revision + 1 });
+            recordOpeningSeedChanges(updated, receipt, records, [...replaced, ...result.displaced ?? []]);
             records[0].entries.push(receipt);
-            return publish(snapshot, updated, records, { ...result, version: updated.version, receipt }, true);
+            return publish(snapshot, updated, records, { ...result, changes: displayChanges(difference(publicStart, result.state)), version: updated.version, receipt }, true);
         },
         async apply(input: unknown, options: ApplyOptions = {}) {
             const staged = await stage(options);
@@ -261,18 +312,22 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
             const state = rewind(history, snapshot.state, [...removed, ...later]);
             records.slice(snapshot.index + 1).forEach(record => {record.entries = [];});
             signal?.throwIfAborted();
-            return publish(snapshot, { ...clone(history), checkpoints: [] }, records,
+            const updated = { ...clone(history), checkpoints: [] };
+            restoreOpeningSeeds(updated, [...removed, ...later]);
+            return publish(snapshot, updated, records,
                 { ...success(state), changes: displayChanges(difference(snapshot.state, state)), version: history.version }, true, false, snapshot.index);
         },
         async restoreSelection(previous: Receipt[], next: Receipt[] = [], { check = false, signal }: RunOptions & { check?: boolean } = {}): Promise<Result | undefined> {
             const snapshot = adapter.capture(), history = snapshot.history;
             if (!history || (!previous.length && !next.length)) {return;}
             const entries = clone(next);
-            const state = rebase(rewind(history, snapshot.state, previous), entries);
+            const updated = { ...clone(history), checkpoints: [] };
+            restoreOpeningSeeds(updated, previous);
+            const state = rebase(rewind(history, snapshot.state, previous), entries, updated);
             const rebased = new Map(entries.map(entry => [entry.id, entry]));
             const records = snapshot.records.map(record => ({ entries: record.entries.map(entry => rebased.get(entry.id) || entry) }));
             // Publish synchronously: validation warns about the restored state; it never vetoes a native swipe.
-            const publication = publish(snapshot, { ...clone(history), checkpoints: [] }, records,
+            const publication = publish(snapshot, updated, records,
                 { ...success(state), changes: displayChanges(difference(snapshot.state, state)), version: history.version }, true);
             const validation = check ? checkRestoration(state, signal) : Promise.resolve([]);
             const [result, restoration] = await Promise.all([publication, validation]);

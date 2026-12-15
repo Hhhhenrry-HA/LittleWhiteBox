@@ -5,6 +5,7 @@ import { COPY, errorText } from './copy.js';
 import { element, resultLabel, resultStage, showDiagnostics } from './result.js';
 import { createResultDialog, type FloorResult } from './result-dialog.js';
 import { notifyInfo } from './notifications.js';
+import { makePlan } from '../definition/scopes.js';
 import { DEFINITION_FILE } from '../definition/format.js';
 import type { State3Api } from '../runtime/api.js';
 import type { RollbackTarget } from '../runtime/host.js';
@@ -142,8 +143,13 @@ export function createState3Page(api: State3Api, rollbackTargets: (index: number
         try {
             const definition = JSON.parse(working.get(rootPath + DEFINITION_FILE) || '{}') as Definition;
             summary.append(element('h3', definition.name || COPY.noRules));
-            for (const [title, items] of [[COPY.fields, definition.access?.map(item => fieldName(definition.schema, item.path))],
-                [COPY.actions, definition.actions?.map(item => item.title)]] as const) {
+            const { scopes } = makePlan(definition);
+            const locations = scopes.slice(1).map(scope => [scope.name, scope.pattern.map(part =>
+                typeof part === 'string' ? part : '…').join(' → '), scope.origin[0] === 'locals' ? scope.origin[1] : ''].filter(Boolean).join(' · '));
+            const fields = scopes.flatMap(scope => (scope.body?.access ?? []).map(item => [scope.name,
+                fieldName(definition.schema, [...scope.pattern.map(part => typeof part === 'string' ? part : '…'), ...item.path])].filter(Boolean).join(' · ')));
+            const actions = [...new Set(scopes.flatMap(scope => scope.body?.actions ?? []))].map(item => item.title);
+            for (const [title, items] of [[COPY.scopeLocations, locations], [COPY.fields, fields], [COPY.actions, actions]] as const) {
                 if (!items?.length) {continue;}
                 const list = element('ul'); for (const text of items) {list.append(element('li', text));}
                 summary.append(element('strong', title), list);

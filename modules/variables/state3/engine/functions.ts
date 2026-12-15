@@ -1,7 +1,25 @@
-import type { Json } from '../types.js';
+import type { Json, JsonObject, Path } from '../types.js';
+import { getAt } from './data.js';
 import { diagnostic } from './diagnostics.js';
 import { failure, runFunctionInVm, type FunctionOptions } from './functions-vm.js';
 export { FunctionExecutionError, runFunctionInVm } from './functions-vm.js';
+
+// The VM can only read a declared subtree or its descendants. Keep prefixes
+// addressable without cloning their siblings, including for numeric indices.
+function project(state: Json, reads: Path[]): Json {
+    const result: JsonObject = Object.create(null);
+    for (const path of reads) {
+        if (!path.length) {return state;}
+        const value = getAt(state, path);
+        if (value === undefined || getAt(result, path) !== undefined) {continue;}
+        let parent = result;
+        for (const key of path.slice(0, -1)) {
+            parent = (parent[key] ??= Object.create(null)) as JsonObject;
+        }
+        parent[path[path.length - 1]] = value;
+    }
+    return result;
+}
 
 const WATCHDOG_TICK_MS = 1000;
 const UNRESPONSIVE_TICKS = 30;
@@ -58,8 +76,13 @@ export function createFunctionRunner() {
                 const abort = () => finish(failure('function_aborted', id));
                 const send = () => {
                     ticks = 0; lastTick = performance.now();
-                    const request = { ...options }; delete request.signal;
-                    try { worker!.postMessage(request); }
+                    try {
+                        const reads = [...options.reads ?? []].sort((a, b) => a.length - b.length);
+                        const request = { ...options, state: project(options.state, reads),
+                            beforeState: options.beforeState === undefined ? undefined : project(options.beforeState, reads) };
+                        delete request.signal;
+                        worker!.postMessage(request);
+                    }
                     catch (error) { finish(failure('function_message_error', id, { cause: diagnostic(error) })); }
                 };
                 waiting = { id, send, finish };

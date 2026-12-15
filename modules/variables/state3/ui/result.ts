@@ -1,8 +1,9 @@
 import type { Result, Definition, Diagnostic, Source, Change, UpdateStage } from '../types.js';
 import type { ErrorObject } from 'ajv';
-import { COPY, errorText, playerErrorText, parameterIssueText, restorationLabel, restorationText } from './copy.js';
+import { COPY, diagnosticHelp, diagnosticLocation, errorText, playerErrorText, parameterIssueText, restorationLabel, restorationText } from './copy.js';
+import { PathIndex } from '../engine/dependencies.js';
 import { getAt, overlaps } from '../engine/data.js';
-import { parameterIssues, fieldName } from '../definition/schema-fields.js';
+import { parameterIssues, schemaField } from '../definition/schema-fields.js';
 import { changeTree, type ChangeTree } from './change-tree.js';
 import { isOpeningReceipt } from '../runtime/history.js';
 import type { Timeline } from '../runtime/reply-tasks.js';
@@ -35,7 +36,10 @@ export function resultLabel(result?: Result, task?: Timeline): string {
 export function showDiagnostics(root: HTMLElement, diagnostics: Diagnostic[], definition?: Definition, author = false) {
     for (const error of diagnostics) {
         const rule = [...(definition?.rules || []), ...(definition?.constraints || []), ...(definition?.triggers || [])].find(item => item.id === error.rule);
-        root.append(element('p', [(author ? errorText : playerErrorText)(error, definition), !error.condition && !error.parameters ? rule?.description : undefined].filter(Boolean).join(' ')));
+        const location = diagnosticLocation(error, definition), help = diagnosticHelp(error);
+        if (location) {root.append(element('p', location));}
+        root.append(element('p', [(author ? errorText : playerErrorText)(error, definition), !error.condition && !error.parameters ? rule?.description ?? error.description : undefined].filter(Boolean).join(' ')));
+        if (help) {root.append(element('p', help));}
         if (Array.isArray(error.errors) && !error.parameters) {
             const fields = parameterIssues(error.code === 'state-schema' && definition ? definition.schema : {}, error.errors as ErrorObject[]);
             for (const field of fields) {root.append(element('p', parameterIssueText(field)));}
@@ -85,6 +89,11 @@ export function showResult(root: HTMLElement, result: Result, definition?: Defin
     showDiagnostics(root, result.diagnostics, definition, author);
     if (result.receipt?.beforeUpdate?.diagnostics.length) {showDiagnostics(root, result.receipt.beforeUpdate.diagnostics, definition, author);}
     const shown = result.changes;
+    // Keep the concrete owner visible when schema metadata gives every member the same field title.
+    const changeName = (path: Change['path']) => {
+        const title = schemaField(definition?.schema ?? {}, path)?.title;
+        return (typeof title === 'string' && title ? [...path.slice(0, -1), title] : path).join(' → ');
+    };
     if (task?.noChangeReason && task.unchanged) {
         root.append(element('p', COPY.aiJudgment(task.noChangeReason), 'lwb-state3-reason'));
     }
@@ -93,7 +102,7 @@ export function showResult(root: HTMLElement, result: Result, definition?: Defin
         for (const path of task.unchanged.same) {
             const line = element('div', undefined, 'lwb-state3-change');
             const value = getAt(result.state, path);
-            line.append(element('strong', fieldName(definition?.schema ?? {}, path)),
+            line.append(element('strong', changeName(path)),
                 element('div', value === undefined ? COPY.missingValue : value !== null && typeof value === 'object' ? COPY.unchanged.same
                     : `${JSON.stringify(value)} → ${JSON.stringify(value)}`));
             root.append(line);
@@ -101,7 +110,7 @@ export function showResult(root: HTMLElement, result: Result, definition?: Defin
         for (const path of task.unchanged.paths) {
             const line = element('div', undefined, 'lwb-state3-change');
             const values = [path[0].before, ...path.map(change => change.after)];
-            line.append(element('strong', fieldName(definition?.schema ?? {}, path[0].path)),
+            line.append(element('strong', changeName(path[0].path)),
                 element('div', values.map(value => value === undefined ? COPY.missingValue : JSON.stringify(value)).join(' → ')));
             for (const { source } of path) {
                 if (source.kind === 'correct') {line.append(element('small', source.description || COPY.reasons.correct));}
@@ -117,12 +126,14 @@ export function showResult(root: HTMLElement, result: Result, definition?: Defin
         const title = source?.title || (rule && 'title' in rule ? rule.title : undefined);
         // An action's description is its instruction to the update model, not a player-facing explanation.
         return { label: title || (source ? COPY.reasons[source.kind] : COPY.restoredChanges),
-            description: source?.kind === 'action' ? undefined : source?.description || rule?.description, tag: title || [source && COPY.reasons[source.kind], source?.id].filter(Boolean).join(' · ') };
+            description: source?.kind === 'action' ? undefined : source?.description || rule?.description, tag: title || [source && COPY.reasons[source.kind], source?.description].filter(Boolean).join(' · ') };
     };
     const sourceKey = (source?: Source) => JSON.stringify([source?.kind, source?.id]);
+    const provenance = new PathIndex<typeof result.provenance[number]>();
+    for (const entry of result.provenance) {provenance.add(entry.path, entry);}
     const groups = new Map<string, { source?: Source; changes: { change: Change; sources: Source[] }[] }>();
     for (const change of shown) {
-        const sources = [...new Map(result.provenance.filter(item => overlaps(item.path, change.path))
+        const sources = [...new Map([...provenance.overlap(change.path)]
             .map(item => [sourceKey(item.source), item.source])).values()];
         const source = sources[0], key = sourceKey(source);
         if (!groups.has(key)) {groups.set(key, { source, changes: [] });}
@@ -136,7 +147,7 @@ export function showResult(root: HTMLElement, result: Result, definition?: Defin
         if (info.description) {section.append(element('p', info.description, 'lwb-state3-source-description'));}
         const renderLeaf = ({ change, sources }: typeof group.changes[number]) => {
             const line = element('div', undefined, 'lwb-state3-change');
-            line.append(element('strong', fieldName(definition?.schema ?? {}, change.path)),
+            line.append(element('strong', changeName(change.path)),
                 element('div', change.before === undefined ? `${COPY.added} ＋ ${JSON.stringify(change.after)}` : change.removed ? `${COPY.removed} － ${JSON.stringify(change.before)}` : `${JSON.stringify(change.before)} → ${JSON.stringify(change.after)}`));
             if (sources.length > 1) {line.append(element('small', sources.slice(1).map(source => sourceInfo(source).tag).join(' / ')));}
             return line;
@@ -144,7 +155,7 @@ export function showResult(root: HTMLElement, result: Result, definition?: Defin
         const renderNode = (node: ChangeTree<typeof group.changes[number]>): HTMLElement => {
             if (!node.children.length) {return renderLeaf(node.items[0]);}
             const branch = element('details', undefined, 'lwb-state3-change'), body = element('div');
-            branch.append(element('summary', COPY.sourceGroup(fieldName(definition?.schema ?? {}, node.path), node.children.length)), body);
+            branch.append(element('summary', COPY.sourceGroup(changeName(node.path), node.children.length)), body);
             // Closed structures hold no field DOM. Closing releases nested DOM
             // and its listeners; reopening derives it from the same result.
             branch.addEventListener('toggle', () => {

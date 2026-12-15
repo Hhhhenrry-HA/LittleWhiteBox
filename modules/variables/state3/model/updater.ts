@@ -55,10 +55,8 @@ async function modelRequest<T>(request: () => Promise<T>): Promise<T> {
 }
 
 function correctionErrors(result: Failure): unknown[] {
-    const project = (issue: Diagnostic) => {
-        const detail = { ...issue }; delete detail.actionTitle; delete detail.operation; return detail;
-    };
-    if (!result.items) {return result.diagnostics;}
+    const project = ({ actionTitle: _title, operation: _operation, origin: _origin, blame: _blame, ...detail }: Diagnostic) => detail;
+    if (!result.items) {return result.diagnostics.map(project);}
     const diagnostics = result.diagnostics.filter(issue => issue.operation === undefined).map(project);
     return [{ items: result.items.map(({ item, status, diagnostics }) => ({ item, status,
         ...(diagnostics ? { diagnostics: diagnostics.map(project) } : {}) })),
@@ -74,10 +72,14 @@ export function createState3Updater({ service, adapter, available, changed, rewo
     let pending: { submission: Submission; stage: UpdateStage; index: number; inputDigest: string; staged: Awaited<ReturnType<SettlementService['stage']>> } | undefined;
     const environmentFailure = (result: Result) => !result.ok && result.diagnostics.length > 0 && result.diagnostics.every(issue =>
         ['function_startup_failed', 'function_worker_error', 'function_worker_unresponsive', 'function_message_error'].includes(issue.code === 'extension-calculation' ? (issue.cause as Diagnostic).code : issue.code));
-    const correctable = (result: Result) => !result.ok && result.diagnostics.every(issue => [
-        'model-submission', 'input-shape', 'input-number', 'path', 'missing-parent', 'array-index', 'action-missing', 'action-parameters',
-        'action-precondition', 'direct-other-stage', 'action-other-stage', 'direct-not-allowed', 'derived-write', 'state-schema', 'constraint', 'increment-target', 'increment-overflow',
-    ].includes(issue.code));
+    const correctable = (result: Result) => !result.ok && result.diagnostics.length > 0 && result.diagnostics.every(issue => {
+        if (issue.blame !== undefined) {return issue.blame === 'input';}
+        return [
+            'model-submission', 'input-shape', 'input-number', 'path', 'missing-parent', 'array-index', 'action-missing', 'action-parameters',
+            'action-precondition', 'direct-other-stage', 'action-other-stage', 'direct-not-allowed', 'derived-write',
+            'increment-target', 'increment-overflow',
+        ].includes(issue.code);
+    });
     function retryIndex() {
         if (pending) {
             try { pending.staged.assertCurrent(); }

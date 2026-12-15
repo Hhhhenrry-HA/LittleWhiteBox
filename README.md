@@ -19,6 +19,8 @@
 
 执行 `npm run build` 构建整个插件，`npm run check` 完成整体验收。完整规则见 [构建与发布资源](./scripts/build/README.md)。
 
+审查变量 3.0 时，先看[设计边界与审查依据](./modules/variables/state3/README.md)，区分有意取舍、待实现能力和行为缺陷。
+
 ## 许可证
 
 详见 [许可证](./docs/LICENSE.md)。

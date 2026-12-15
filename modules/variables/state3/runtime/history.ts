@@ -1,5 +1,5 @@
-import { clone, equal } from '../engine/data.js';
-import type { History, Json, Receipt, Success, SwipeRecord } from '../types.js';
+import { clone, contains, equal } from '../engine/data.js';
+import type { History, Json, Path, Receipt, Success, SwipeRecord } from '../types.js';
 import { createIdentifier } from '../../../../shared/common/identifier.js';
 import { difference, applyDifference } from '../engine/difference.js';
 import { displayChanges } from '../engine/delta-view.js';
@@ -11,6 +11,40 @@ export { digest } from '../definition/digest.js';
 export const OPENING_SOURCE = 'opening';
 export const isOpeningReceipt = (receipt: Receipt) => receipt.source === OPENING_SOURCE;
 export const effectiveDelta = (receipt: Receipt) => Object.hasOwn(receipt, 'applied') ? receipt.applied! : receipt.delta;
+
+function applyOpeningSeedChanges(history: History, receipt: Receipt) {
+    const { openingSeeds } = receipt;
+    if (!openingSeeds || !history.openingSeedFields) {return;}
+    const removed = new Set(openingSeeds.displaced.map(path => JSON.stringify(path)));
+    const applied = history.openingSeedFields.filter(path => removed.has(JSON.stringify(path)));
+    history.openingSeedFields = history.openingSeedFields.filter(path => !removed.has(JSON.stringify(path)));
+    if (applied.length) {openingSeeds.removed = applied;} else {delete openingSeeds.removed;}
+}
+
+export function recordOpeningSeedChanges(history: History, receipt: Receipt, records: SwipeRecord[], displaced: readonly Path[] = []) {
+    if (!history.openingSeedFields || !displaced.length) {return;}
+    // A later write still claims this path when the current application of an
+    // earlier receipt already consumed it. Keep that intent for rebasing.
+    const known = new Map(history.openingSeedFields.map(path => [JSON.stringify(path), path]));
+    for (const { entries } of records) {
+        for (const entry of entries) {
+            for (const path of entry.openingSeeds?.removed ?? []) {known.set(JSON.stringify(path), path);}
+        }
+    }
+    const affected = [...known.values()].filter(seed => displaced.some(path => contains(path, seed)));
+    if (!affected.length) {return;}
+    receipt.openingSeeds = { displaced: affected };
+    applyOpeningSeedChanges(history, receipt);
+}
+
+export function restoreOpeningSeeds(history: History, entries: Receipt[]) {
+    if (!history.openingSeedFields) {return;}
+    const restored = new Map(history.openingSeedFields.map(path => [JSON.stringify(path), path]));
+    for (const entry of entries) {
+        for (const path of entry.openingSeeds?.removed ?? []) {restored.set(JSON.stringify(path), path);}
+    }
+    history.openingSeedFields = [...restored.values()];
+}
 
 export function makeReceipt({ before, result, revision, source = 'api', retainParams = false }: { before: Json; result: Success; revision: number; source?: string; retainParams?: boolean }): Receipt {
     return { id: createIdentifier(), revision, source, delta: difference(before, result.state),
@@ -39,6 +73,7 @@ export function recordResult(state: Json, records: SwipeRecord[], index: number)
     const owner = entries.find(entry => entry.beforeUpdate) ?? entries.at(-1)!;
     const receipt = { ...clone(owner), revision: entries.at(-1)!.revision, delta: difference(before, after), actions: entries.flatMap(entry => clone(entry.actions)) };
     delete receipt.applied;
+    delete receipt.openingSeeds;
     return receiptResult(after, receipt);
 }
 
@@ -61,13 +96,14 @@ export function checkpoint(history: History, state: Json, floor: number, revisio
  * Keep confirmed later effects without rerunning rules. Only a changed starting
  * point needs a different reversible delta. Both deltas use the library format.
  */
-export function rebase(state: Json, entries: Receipt[]): Json {
+export function rebase(state: Json, entries: Receipt[], history?: History): Json {
     let result = clone(state);
     for (const entry of entries) {
         const before = result;
         result = retainEffects(before, entry.delta);
         const applied = difference(before, result);
         if (equal(applied, entry.delta)) {delete entry.applied;} else {entry.applied = applied;}
+        if (history) {applyOpeningSeedChanges(history, entry);}
     }
     return result;
 }

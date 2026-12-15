@@ -3,6 +3,7 @@ import { assertJson, clone, getAt, pathOf, setAt } from './data.js';
 import { diagnostic, reject } from './diagnostics.js';
 import { checkAction, checkDirectWrite } from './permissions.js';
 import { parameterIssues } from '../definition/schema-fields.js';
+import { contributors, responsibility, type ValueOrigins } from './value-origins.js';
 
 interface DirectInput {
     description: string;
@@ -43,13 +44,17 @@ export function applyDirectInput(state: Json, operation: JsonObject) {
     directInput(operation.op).apply(state, pathOf(operation.path), operation);
 }
 
-export function validateActionParameters(action: CompiledAction, params: JsonObject) {
-    if (!action.validate(params)) {reject('action-parameters', { action: action.id, actionTitle: action.title,
-        errors: clone(action.validate.errors), parameters: parameterIssues(action.parameters, action.validate.errors || []) });}
+export function validateActionParameters(action: CompiledAction, params: JsonObject, origins?: ValueOrigins) {
+    if (action.validate(params)) {return;}
+    const errors = clone(action.validate.errors), parameters = parameterIssues(action.parameters, errors ?? []);
+    const sources = origins && parameters.map(issue => contributors(origins.read(issue.path), false));
+    const detail = sources ? responsibility(sources.every(paths => paths.length) ? sources.flat() : []) : { blame: 'input' };
+    reject('action-parameters', { action: action.id, actionTitle: action.title, origin: [...action.origin, 'parameters'], errors, parameters, ...detail });
 }
 
 export function inspectInput(input: unknown, compiled: Compiled, stage?: UpdateStage, checkItem?: (item: JsonObject) => void): { ok: true; input: JsonObject[] } | Failure {
-    if (!Array.isArray(input)) {return { ok: false, diagnostics: [{ code: 'input-shape' }] };}
+    const inputDetail = { blame: 'input', source: 'input', ...(stage ? { stage } : {}) };
+    if (!Array.isArray(input)) {return { ok: false, diagnostics: [{ code: 'input-shape', ...inputDetail }] };}
     const items: SubmissionItem[] = [];
     for (const [index, operation] of input.entries()) {
         try {
@@ -64,7 +69,7 @@ export function inspectInput(input: unknown, compiled: Compiled, stage?: UpdateS
                 if (!action.conversions.length) {validateActionParameters(action, operation.params);}
             } else {
                 const path = pathOf(operation.path);
-                if (stage) {checkDirectWrite(compiled.definition, path, stage);}
+                if (stage) {checkDirectWrite(compiled, path, stage, operation.op === 'set' ? operation.value : undefined);}
                 if (typeof operation.op !== 'string' || !Object.hasOwn(DIRECT_INPUTS, operation.op)) {
                     reject('input-shape', { actual: operation.op, allowed: Object.keys(DIRECT_INPUTS) });
                 }
@@ -79,7 +84,7 @@ export function inspectInput(input: unknown, compiled: Compiled, stage?: UpdateS
             items.push({ item: operation, status: 'static-passed' });
         } catch (error) {
             const detail = diagnostic(error);
-            items.push({ item: operation, status: 'rejected', diagnostics: [{ ...detail, operation: index, path: detail.path ?? operation?.path }] });
+            items.push({ item: operation, status: 'rejected', diagnostics: [{ ...inputDetail, ...detail, operation: index, path: detail.path ?? operation?.path }] });
         }
     }
     const diagnostics = items.flatMap(item => item.diagnostics || []);

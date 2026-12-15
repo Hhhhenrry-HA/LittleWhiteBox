@@ -1272,6 +1272,31 @@ test('opening state uses floor0 swipe identity, overlays native common values, a
     assert.equal(Object.hasOwn(h.ctx.chatMetadata[CHAT_KEY]!, 'state'), false);
 });
 
+test('an updated card can adopt a new optional opening root without overwriting native progress', async () => {
+    const h = harness(), bundle = greetingBundle();
+    const extensions = h.ctx.characters[0].data!.extensions!;
+    extensions[CARD_EXTENSION] = JSON.stringify(bundle);
+    selectGreeting(h, 0);
+    const adapter = h.exports.createHostAdapter(), service = createSettlementService(adapter);
+    accepted(await service.enable());
+    const variables = h.ctx.chatMetadata.variables as Record<string, unknown>;
+    variables.coins = 88;
+    bundle.definition.initial.coins = 30;
+    (bundle.definition.schema as { properties: Record<string, unknown> }).properties.coins = { type: 'integer' };
+    extensions[CARD_EXTENSION] = JSON.stringify(bundle);
+    selectGreeting(h, 1);
+    let change = adapter.selectionChange('swipe', 0);
+    await service.restoreSelection(change.previous, change.next);
+    const next = accepted((await service.initializeOpening())!);
+    assert.equal((next.state as { coins: number }).coins, 88);
+    assert.equal(variables.neighbor, 'keep');
+    selectGreeting(h, 0);
+    change = adapter.selectionChange('swipe', 0);
+    await service.restoreSelection(change.previous, change.next);
+    assert.equal(await service.initializeOpening(), undefined);
+    assert.equal((accepted(await service.inspect()).state as { coins: number }).coins, 88);
+});
+
 test('deleting earlier greetings keeps the original opening for visited and unvisited candidates across reload', async t => {
     const h = runtimeHarness(greetingBundle()); t.after(() => h.cleanup()); await h.drain();
     selectGreeting(h, 0);

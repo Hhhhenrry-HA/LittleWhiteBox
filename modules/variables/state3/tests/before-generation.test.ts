@@ -25,7 +25,7 @@ import { checkOperands, needsModel } from '../model/tools.js';
 import { TOOL_ARGUMENTS_INVALID } from '../../../agent-core/runtime/tool-arguments.js';
 import { createUpdateRetries } from '../model/retry.js';
 import type { ChatMessage } from '../runtime/host.js';
-import type { Result } from '../types.js';
+import type { Bundle, Result } from '../types.js';
 import type { AgentChatInput } from '../../../agent-core/public-api.js';
 
 const source = (file: string) => ts.transpileModule(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), {
@@ -38,10 +38,13 @@ function mounted(task: AgentChatInput, name: string) {
     return JSON.parse(description.slice(description.lastIndexOf('\n\n') + 2));
 }
 
-async function harness() {
-    const f = fixture(), bundle = equipmentExample(); bundle.definition.updates = ['before', 'after'];
-    bundle.definition.actions.forEach(action => {action.stages = ['before'];});
-    bundle.definition.access.filter(entry => entry.direct).forEach(entry => {entry.stages = ['after'];});
+async function harness(bundle?: Bundle) {
+    const f = fixture();
+    if (!bundle) {
+        bundle = equipmentExample(); bundle.definition.updates = ['before', 'after'];
+        bundle.definition.actions.forEach(action => {action.stages = ['before'];});
+        bundle.definition.access.filter(entry => entry.direct).forEach(entry => {entry.stages = ['after'];});
+    }
     accepted(await f.service.enable(bundle));
     let chat: ChatMessage[] = [{ mes: 'opening', name: 'Hero' }], generating = false, prompt = '', selected = true, composer = '';
     let interceptor: (...args: unknown[]) => Promise<void>;
@@ -339,6 +342,40 @@ test('F7: before and after carry precise correction results and bound repeated i
         assert.equal(h.requests.length, 4);
         assert.deepEqual(h.f.saved(), saved); assert.deepEqual(h.f.counts(), counts);
         h.dispose();
+    }
+});
+
+// A wrong target or duplicate join rejects the full batch; only a corrected replacement can save.
+test('model retries unknown members and duplicate joins using the exact scoped diagnostic', async t => {
+    for (const [invalid, code, path] of [
+        [{ action: 'equip', params: { who: { scope: 'team', key: 'missing' } } }, 'target-missing-member', ['party', 'missing']],
+        [{ action: 'join', params: { id: '甲', member: { amulet: true } } }, 'target-exists', ['party', '甲']],
+    ] as const) {
+        const definition = JSON.parse(readFileSync(new URL('../skill/references/examples/party/variables/definition.json', import.meta.url), 'utf8'));
+        const h = await harness({ definition, functions: {} }); t.after(() => h.dispose());
+        h.append({ mes: 'A new member joins.', name: 'Hero' });
+        const saved = h.f.saved(), counts = h.f.counts();
+        const valid = { action: 'join', params: { id: 'new', member: { amulet: true } } };
+        const batch = [valid, invalid];
+        h.answer(() => {
+            if (h.requests.length === 2) {
+                assert.deepEqual(h.f.saved(), saved); assert.deepEqual(h.f.counts(), counts);
+                const content = String(h.requests[1].messages.at(-1)!.content);
+                const report = JSON.parse(content.split('\n\n').at(-1)!);
+                const items = report.errors[0].items;
+                assert.deepEqual(items.map((entry: { item: unknown }) => entry.item), batch);
+                assert.deepEqual(items.map((entry: { status: string }) => entry.status), ['passed', 'rejected']);
+                assert.equal(items[1].diagnostics[0].code, code);
+                assert.deepEqual(items[1].diagnostics[0].path, path);
+            }
+            return { completion: 'complete', toolCalls: [{ name: 'write',
+                arguments: JSON.stringify({ state: h.requests.length === 1 ? batch : [valid] }) }] };
+        });
+        const result = accepted(await h.updater.update({ index: 1, stage: 'after' }));
+        assert.deepEqual(result.actions.map(({ id }) => id), ['join']);
+        assert.equal(h.requests.length, 2);
+        assert.equal(h.f.counts().saves, counts.saves + 1);
+        assert.equal(h.f.saved().records[1].entries.length, 1);
     }
 });
 

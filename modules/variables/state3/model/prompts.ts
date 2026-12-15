@@ -33,6 +33,10 @@ export function buildUpdateTask(compiled: Compiled, state: Json, context: unknow
             '- state: current values.',
             '- schema: valid values, required fields and allowed object keys.',
             '- fields: what each field means. write lists how it can change in this update: "direct" or action ids. update, when present, says when and how to change it.',
+            ...(compiled.plan.scopes.length > 1 ? [
+                '- scopes: a path segment {"scope":"team"} stands for one literal member key; index:true means a zero-based list index. Direct edits always use string segments. Preserve dots inside keys.',
+                '- targets: select existing members at that step, including earlier joins in this batch. For a managed collection use its declared actions to add or remove members. Never supply computed fields.',
+            ] : []),
             '- actions: behaviours available in this stage. The write tool describes the inputs for each action.',
             '- writable: paths open to direct edits, with their descendants. An excluded path keeps itself and its descendants protected, and its ancestors cannot be replaced as a whole.',
             '- rules, triggers, constraints: what the system derives, corrects, fires or checks after your submission.',

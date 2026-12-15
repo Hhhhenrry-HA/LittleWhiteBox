@@ -45,6 +45,7 @@ A field is stored only when a later rule or choice needs it and it cannot be com
 
 Two things are deliberately **not** stored:
 
+- **`roster`** binds a membership key, including a name with dots. `admit` uses `create` and seeds room/status once; `assign`, `attitude` and `leave` address the selected member directly. `application` only packages the flat interview parameters. It cannot read or replace the register.
 - **`rooms` and `phase` are derived.** Who is in a room is already on each member; whether it can meet and how each pair relates follows from their tags through `room_report`. Storing them would create a second source that could disagree with the register.
 - **Pair relations are not a table.** Complementary, mirrored, conflicting and neutral are computed from `wants`, `is` and `hates`, so admitting a new member immediately gives every relation without anyone writing it.
 
