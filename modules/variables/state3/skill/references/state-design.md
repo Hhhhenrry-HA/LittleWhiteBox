@@ -1,8 +1,10 @@
 # Choosing state structures and starting situations
 
-This reference complements the definition format. Use the card's actual names and mechanics rather than adopting an example's categories.
+This reference follows [designing state](<../SKILL.md#designing-state>). Use the card's actual names and mechanics rather than an example's categories. A value only the panel needs can often be computed by the panel from what it already reads.
 
-Choose what belongs in state using [How to design gameplay state](<../SKILL.md#how-to-design-gameplay-state>) before choosing its structure. For each field, name the later rule, choice or portrayal that uses its current value, and check whether it can be computed from other fields. Write that purpose into the field's `access[].description` in terms the models can act on. When the reason is "the panel shows it", check whether the panel can derive it instead. The [解铃会 card](<examples/jieling.md#why-each-variable-exists>) lists the reason for each of its fields and the values it deliberately derives.
+## When does a past result belong in state?
+
+Ask whether a later decision or scene needs the exact result after the source values change. Today's roster follows from current assignments. The [weekly example](<examples/jieling.md#why-each-variable-exists>) also records each room's roster at settlement, even for rooms that could not meet. After a graduation or transfer, current assignments can no longer tell the narrator who was in that room last week.
 
 ## Stable addresses, people and inventory
 
@@ -12,7 +14,11 @@ Choose an object keyed by a stable name or id when the model needs to find a per
 
 In JSON Schema, a dictionary's `additionalProperties` can be the schema for each member. Its containing object can start as `{}`. Fixed objects use `properties`, `required` and, when appropriate, `additionalProperties:false`; declaring `properties` alone does not require those fields. The [camp definition](<examples/camp/definition.json>) includes a dynamic `camp.people` dictionary and an ordered `camp.inventory` array.
 
-Create a missing person's complete object before editing its children. `set` does not create missing parents; it replaces the value at its path, rather than merging omitted siblings. All required fields must exist by final validation. Ordinary initial data supplies its required fields and empty collections explicitly; schema defaults fill nothing. Derived/corrected values are produced by their declared rules before final validation.
+Decide how a person enters the collection. The schema checks the final object, including required fields, after initialization and calculations. It supplies no defaults.
+
+- **Ordinary collection:** the camp updater can `set` a complete person, then edit individual fields. `set` replaces the value at its path, including any omitted children, and needs an existing parent.
+- **Admission with costs or other consequences:** let one action handle them together. In the [integrated card](<../../../../card-workspace/skill/frontend/examples/jieling.md>), admission takes the applicant's details from the form, sets the next fee date from the current day, removes the application and collects the fees.
+- **Members with their own behavior:** an `each` or `items` scope with `use` gives each member that behavior. The action uses `create` for a new entry, supplies its individual facts and can leave [shared starting values](<scopes.md#what-does-a-new-object-start-with>) to `init`. A scope used only to select existing entries needs no `use`.
 
 The following batch works with the camp definition:
 
@@ -48,8 +54,6 @@ Use `enum` for genuinely finite choices such as a fixed quest stage or participa
 
 For gradual narrative values, explain the evidence and typical change size in `update`. If the gameplay needs an enforced limit, an action's parameter schema can bound one submitted amount, or a constraint/correction can compare a field with `before`. `before` means the start of this entire batch, not the value before each operation; multiple actions in one batch are not multiple turns. A correction must reach a stable result. `inc` adds no implicit step limit, and a direct assignment is not an increment. Test the chosen rule with both assignments and increments instead of assuming the same limit applies to both.
 
-Sources: `definition/compile.ts`, `engine/data.ts`, `engine/input.ts`, `engine/settle.ts`, `engine/validation.ts` and `definition/example.ts`, relative to `modules/variables/state3/`.
-
 <a id="alternate-openings"></a>
 ## Alternate greetings and initial state
 
@@ -83,4 +87,4 @@ Opening values are initialized by 3.0; a panel reads the current state on mount.
 
 Acceptance: start each greeting directly in an isolated fresh chat, switch A → B → A before the first player turn, confirm the intended starting values and no duplicated reward, then play a turn and save/reopen. Check the panel and both models' actual request data, not just the greeting prose.
 
-Sources: `definition/openings.ts`, `definition/compile.ts`, `runtime/service.ts`, `runtime/api.ts`, `runtime/host.ts` and `index.ts`, relative to `modules/variables/state3/`.
+Sources: `definition/compile.ts`, `definition/openings.ts`, `definition/example.ts`, `engine/data.ts`, `engine/input.ts`, `engine/settle.ts`, `engine/validation.ts`, `runtime/service.ts`, `runtime/api.ts`, `runtime/host.ts` and `index.ts`, relative to `modules/variables/state3/`.

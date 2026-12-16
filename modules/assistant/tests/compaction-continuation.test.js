@@ -114,11 +114,12 @@ test('a reroll after archiving only current-turn work keeps the earlier summary 
 // Contract: changing the main reply budget must not buy extra summaries on an independent API (cost).
 test('independent compaction uses the selected reply budget for all summary chunks', async () => {
     const batches = [];
+    const memory = '保留交接细节。'.repeat(3800) + 'END-OF-HANDOFF';
     for (const mainMax of [8192, 128000]) {
         const main = { provider: 'openai-compatible', model: 'main', maxTokens: mainMax };
-        const cheap = { ...main, model: 'cheap', maxTokens: 8192, currentPresetName: 'Economy' };
+        const cheap = { ...main, model: 'cheap', maxTokens: 64000, currentPresetName: 'Economy' };
         const latest = { role: 'user', content: 'latest' };
-        const state = { messages: [{ role: 'user', content: 'history '.repeat(57000) }, latest], compactions: [] };
+        const state = { messages: [{ role: 'user', content: 'history '.repeat(97000) + 'END-OF-ARCHIVE' }, latest], compactions: [] };
         const requests = [];
         const runtime = createAssistantRuntime({ state, TOOL_NAMES, TOOL_DEFINITIONS: [],
             SYSTEM_PROMPT: 'Fixture', HISTORY_SUMMARY_PREFIX: 'Memory', MAX_CONTEXT_TOKENS: 256000, SUMMARY_TRIGGER_TOKENS: 200000,
@@ -126,11 +127,16 @@ test('independent compaction uses the selected reply budget for all summary chun
             getActiveProviderConfig: () => main, getCompactionProviderConfig: () => cheap,
             createAdapter: () => ({ async chat(request) {
                 requests.push({ source: summarySource(request), maxTokens: request.maxTokens });
-                return summaryResult('short memory');
+                return summaryResult(memory);
             } }),
         });
         await runtime.compactConversation({ controller: new AbortController() });
-        assert.ok(requests.length > 1, 'Exercise chunking, not just one small summary');
+        assert.ok(!requests[0].source.includes('END-OF-ARCHIVE'));
+        assert.equal(requests.slice(1).filter(request => request.source.includes('END-OF-ARCHIVE')).length, 1);
+        assert.ok(requests.every(request => request.maxTokens === cheap.maxTokens));
+        assert.ok(requests.slice(1).every(request => request.source.includes(memory)));
+        assert.equal(currentHistorySummary(state), memory);
+        assert.ok(runtime.toProviderMessages().some(message => message.content.includes(memory)));
         assert.deepEqual(state.messages, [latest]);
         batches.push(requests);
     }
@@ -159,7 +165,7 @@ test('manual compaction opens only the selected connection, even when the main c
         await run(); // Only the latest turn remains: no second connection or request.
         const expected = [independent ? 'cheap' : 'main'];
         assert.deepEqual(opened, expected);
-        assert.deepEqual(requests, expected);
+        assert.deepEqual(requests, [expected[0], expected[0]], 'Rollback and live handoff use the same selected connection');
         assert.equal(state.compactions[0].summary, 'short memory');
         assert.deepEqual(state.messages, [latest]);
     }

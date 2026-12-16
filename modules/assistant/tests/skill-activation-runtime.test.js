@@ -539,7 +539,53 @@ test('image policy is re-evaluated during retry without replenishing the three-r
     assert.deepEqual(h.state.messages[0].attachments, [image]);
 });
 
-test('main session retry retains the final-answer reminder without repeating tools', async t => {
+// Recovery must keep tools usable and must never repeat an already committed write.
+for (const session of [false, true]) test(`empty and truncated answers can resume work once (session=${session})`, async t => {
+    const reminders = [];
+    for (const truncated of [false, true]) {
+        const empty = { text: '', thoughts: [{ text: 'working' }], toolCalls: [], truncated,
+            finishReason: truncated ? 'MAX_TOKENS' : 'STOP', completion: truncated ? 'incomplete' : 'complete' };
+        const write = filePath => step(call(TOOL_NAMES.WRITE, { filePath, content: 'saved' }));
+        const h = harness(t, { session, steps: [write('local/a.txt'), empty, write('local/b.txt'), done] });
+        await h.start();
+        const [, , resume, after] = h.requests;
+        assert.ok(names(resume).has(TOOL_NAMES.WRITE));
+        const reminder = resume.finalAnswerReminderText ?? resume.messages.at(-1).content;
+        assert.ok(reminder);
+        reminders.push(reminder);
+        assert.equal(after.finalAnswerReminderText, undefined);
+        assert.ok(!after.messages?.some(message => message.content === reminder));
+        assert.deepEqual(h.dispatched.map(item => item.arguments.filePath), ['local/a.txt', 'local/b.txt']);
+        assert.equal(h.state.messages.filter(m => m.role === 'user').length, 1);
+        assert.equal(h.state.messages.at(-1).content, done.text);
+    }
+    assert.notEqual(reminders[0], reminders[1]);
+});
+
+test('partial output survives recovery and a second cut ends with a visible interruption', async t => {
+    const cut = text => ({ text, toolCalls: [], truncated: true, completion: 'incomplete' });
+    const h = harness(t, { steps: [cut('first'), cut('second')] });
+    await h.start();
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.requests[1].messages.at(-2).content, 'first');
+    assert.deepEqual(h.state.messages.filter(m => m.role === 'assistant' && m.error).map(m => m.content), ['first', 'second']);
+    assert.equal(h.state.messages.at(-1).role, 'notice');
+});
+
+test('successful repeats advise without suppressing calls and reset at a new range or a failure', async t => {
+    const read = (n, offset = 1) => call(TOOL_NAMES.READ, n % 2 ? { filePath: 'local/a', offset } : { offset, filePath: 'local/a' });
+    let count = 0;
+    const h = harness(t, { session: true, results: { [TOOL_NAMES.READ]: ({ filePath, offset }) => ++count === 11
+        ? { ok: false, error: 'fixture' } : { path: filePath, startLine: offset, content: `${offset}: line` } },
+        steps: [step(read(1), read(2)), ...Array.from({ length: 6 }, (_, i) => step(read(i))),
+            step(read(1, 2), read(2, 2), read(3, 2)), step(read(4, 2), read(5, 2), read(6, 2)), done] });
+    await h.start();
+    const replies = h.requests.slice(1).flatMap(r => r.toolResponses.map(item => item.response));
+    assert.equal(h.dispatched.length, 14);
+    assert.deepEqual(replies.flatMap((r, i) => r.reminder ? [i + 1] : []), [3, 5, 8, 14]);
+});
+
+test('main session retry retains the continuation reminder without repeating tools', async t => {
     const h = harness(t, { session: true, steps: [step(call(TOOL_NAMES.READ, { filePath: 'local/once.txt' })),
         { text: '', toolCalls: [] }, Object.assign(new Error('fixture transient'), { status: 500 }), done] });
     await h.start();

@@ -35,6 +35,7 @@ export const ACTIVITY_COPY = {
     runInterrupted: '本轮已中断',
     noFinalAnswer: '工具执行已结束，模型没有给出最终答复。',
     noAnswer: '模型没有给出答复。',
+    outputLimit: '模型达到了单次输出上限，回复未完成。已执行的操作仍保留。',
     context: '上下文',
     closeContext: '关闭上下文用量',
     contextUsage: label => `约 ${label} tokens`,

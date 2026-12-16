@@ -12,7 +12,7 @@ import { analyzeJavaScriptApiRequest } from '../runtime-src/jsapi-runtime.js';
 import { withAssistantJsApiManifest } from '../shared/extension-jsapi-manifest.ts';
 import { createDelegateRunner } from '../../agent-core/runtime/delegate-runner.js';
 import { parseToolCallArguments } from '../../agent-core/runtime/tool-arguments.js';
-import { createToolBatchFeedback } from './runtime/tool-batch-feedback.js';
+import { continuationPrompt, createSuccessReminder, createToolBatchFeedback } from './runtime/tool-batch-feedback.js';
 import { agentErrorGuidance } from '../../agent-core/runtime/error-guidance.js';
 import { chatWithUsage, recordModelUsage } from '../../agent-core/runtime/prompt-cache-usage.js';
 import { assistantWebParameters, runAssistantWebTool } from '../web/tools.js';
@@ -773,12 +773,12 @@ export function createAssistantRuntime(deps) {
         const pinnedMessages = delivery?.createPrelude ? recordDeliveryPrelude(delivery, run.controller.signal) : [];
         let rounds = 0;
         let pendingToolResponses = null;
-        let pendingFinalAnswerReminderText = '';
+        const withSuccessReminder = createSuccessReminder();
+        let pendingContinuation = '';
         let sawToolExecution = false;
-        let finalAnswerReminderSent = false;
+        let continuationSent = false;
         let previousRequestSignature = '';
         let lastRequestCompactions;
-        const providerMessageOptions = { finalAnswerReminderText: '' };
 
         await maybeAutoReadSlashSkill(run, webResults);
 
@@ -811,8 +811,8 @@ export function createAssistantRuntime(deps) {
             };
 
             const options = mainRequestContext(delivery, {
-                ...providerMessageOptions, pinnedMessages,
-                finalAnswerReminderText: [pendingFinalAnswerReminderText || providerMessageOptions.finalAnswerReminderText, batchFeedback.pending].filter(Boolean).join('\n'),
+                pinnedMessages,
+                finalAnswerReminderText: batchFeedback.pending || pendingContinuation,
             });
             run.requestContext = options;
             const { requestTools } = options;
@@ -863,8 +863,8 @@ export function createAssistantRuntime(deps) {
                     && !(imageInput && needsImageReplay(budgetMessages, pendingToolResponses));
                 if (Array.isArray(pendingToolResponses) && pendingToolResponses.length && continueSession) {
                     requestTask.toolResponses = pendingToolResponses;
-                } else if (pendingFinalAnswerReminderText && continueSession) {
-                    requestTask.finalAnswerReminderText = pendingFinalAnswerReminderText;
+                } else if (pendingContinuation && continueSession) {
+                    requestTask.finalAnswerReminderText = pendingContinuation;
                 } else {
                     requestTask.messages = budgetMessages;
                 }
@@ -950,6 +950,7 @@ export function createAssistantRuntime(deps) {
                 throw error;
             }
 
+            pendingContinuation = '';
             try {
                 resolvedToolCalls = batchFeedback.resolve(result, providerConfig);
             } finally {
@@ -967,8 +968,6 @@ export function createAssistantRuntime(deps) {
                 pendingToolResponses = null;
                 continue;
             }
-            pendingFinalAnswerReminderText = '';
-
             if (resolvedToolCalls.length) {
                 pendingToolResponses = null;
                 sawToolExecution = true;
@@ -1006,13 +1005,14 @@ export function createAssistantRuntime(deps) {
                         : await executeAssistantToolCall(toolCall, parsedArguments, run, {
                             webResults, allowedToolNames, providerConfig, delivery, toolCallsAreNative: result.toolCallsAreNative === true,
                         }));
+                    toolResult = withSuccessReminder(toolCall.name, parsedArguments, toolResult);
                     const receipt = result => buildToolResultMessage({ toolCallId: toolCall.id, toolName: toolCall.name, toolResult: result });
                     if (toolCall.name === PLAN_WRITE && toolResult.ok === true) {
                         // Publish only after the conversation and its successful receipt commit together.
                         const item = prepareMessage(receipt(toolResult));
                         const saved = await persistSession(item);
                         if (saved?.ok === false) {
-                            toolResult = { ok: false, error: 'plan_save_failed', message: saved.error };
+                            toolResult = withSuccessReminder(toolCall.name, parsedArguments, { ok: false, error: 'plan_save_failed', message: saved.error });
                             pushMessage(receipt(toolResult));
                         } else {
                             state.messages.push(item);
@@ -1047,28 +1047,24 @@ export function createAssistantRuntime(deps) {
             }
 
             pendingToolResponses = null;
-            if (!hasVisibleText(result.text)) {
+            if (result.truncated || !hasVisibleText(result.text)) {
                 const thoughts = result.thoughts?.length ? result.thoughts : streamingAssistantMessage?.thoughts;
-                if (thoughts?.length) {
-                    if (streamingAssistantMessage) finalizeStreamingAssistantMessage(streamingAssistantMessage, { content: '', thoughts });
-                    else pushMessage({ role: 'assistant', content: '', thoughts });
+                if (thoughts?.length || hasVisibleText(result.text)) {
+                    const progress = { content: result.text || '', thoughts };
+                    if (streamingAssistantMessage) finalizeStreamingAssistantMessage(streamingAssistantMessage, progress);
+                    else pushMessage({ role: 'assistant', ...progress });
                 } else {
                     dropStreamingAssistantMessage(streamingAssistantMessage);
                 }
-                if (sawToolExecution && !finalAnswerReminderSent) {
-                    finalAnswerReminderSent = true;
-                    const finalAnswerReminderText = delivery ? DELIVERY_FINAL_STEP
-                        : '你已经拿到了本轮全部工具结果。现在不要再调用任何工具，直接用自然语言给出最终答复。';
-                    if (adapter?.supportsSessionToolLoop) {
-                        pendingFinalAnswerReminderText = finalAnswerReminderText;
-                        providerMessageOptions.finalAnswerReminderText = '';
-                    } else {
-                        providerMessageOptions.finalAnswerReminderText = finalAnswerReminderText;
-                    }
+                // One extra request per run. A cut-off answer can precede the first tool call.
+                if (!continuationSent && (result.truncated || sawToolExecution)) {
+                    continuationSent = true;
+                    pendingContinuation = continuationPrompt(result.truncated, delivery && DELIVERY_FINAL_STEP);
                     continue;
                 }
-                settleAssistantRunFailure({ messages: state.messages,
-                    notice: sawToolExecution ? ACTIVITY_COPY.noFinalAnswer : ACTIVITY_COPY.noAnswer, pushMessage, persistSession });
+                const notice = result.truncated ? ACTIVITY_COPY.outputLimit
+                    : sawToolExecution ? ACTIVITY_COPY.noFinalAnswer : ACTIVITY_COPY.noAnswer;
+                settleAssistantRunFailure({ messages: state.messages, notice, pushMessage, persistSession });
             } else if (streamingAssistantMessage) {
                 finalizeStreamingAssistantMessage(streamingAssistantMessage, {
                     content: result.text,

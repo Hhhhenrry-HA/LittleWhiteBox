@@ -172,6 +172,23 @@ test('even a latest batch larger than one request is summarized in pieces withou
     assert.equal(h.saved.length, 1);
 });
 
+// Even if the latest batch alone would fit below the trigger, it must not consume the next turn's headroom.
+test('a parallel batch above the raw cap is archived whole even below the trigger', async () => {
+    const latest = cycle('latest', 0);
+    latest[1].content = '甲'.repeat(2000);
+    latest[2].content = '乙'.repeat(2000);
+    const h = harness({ messages: [...cycle('older'), ...latest], threshold: 5000, inputLimit: 7000 });
+    const next = await h.run();
+    assert.ok(h.state.compactions.at(-1).after < 5000);
+    assert.deepEqual(next.map(m => m.role), ['system', 'user']);
+    const sources = h.requests.map(summarySource).join('');
+    for (const result of latest.slice(1)) assert.equal(sources.split(result.content[0]).length - 1, result.content.length);
+    const count = h.requests.length;
+    h.state.messages.push(...cycle('small', 100));
+    await h.run();
+    assert.equal(h.requests.length, count);
+});
+
 test('a failed checkpoint write restores tool evidence and the previous summary before reporting the failure', async () => {
     const h = harness({ summary: 'prior summary', saveResult: { ok: false, error: 'quota' } });
     const original = structuredClone(h.state.messages);

@@ -84,7 +84,8 @@ test('documented authoring examples execute the production checker and leave cha
         tryDefinition: (candidate: Bundle, input: unknown, options: { state: Json }) => settle(compileDefinition(candidate), options.state, input),
         preview: host.service.preview,
     });
-    const markdown = await readFile(new URL('../../variables/state3/skill/SKILL.md', import.meta.url), 'utf8');
+    const markdown = (await Promise.all(['SKILL.md', 'references/api.md'].map(file =>
+        readFile(new URL('../../variables/state3/skill/' + file, import.meta.url), 'utf8')))).join('\n');
     for (const [, language, code] of markdown.matchAll(/\x60\x60\x60(js|javascript)\n([\s\S]*?)\x60\x60\x60/g)) {
         if (language === 'javascript') {
             const state = accepted(await host.service.inspect()).state, input = [7];

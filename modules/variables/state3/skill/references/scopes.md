@@ -7,7 +7,30 @@ Start from the [working definition](<examples/party/variables/definition.json>) 
 - Keep the usual root definition. Optional `scopes` names a fixed object (`at`), a dictionary's entries (`each`), or a list's entries (`items`). Its path is relative to the containing object and begins inside a managed initial root. A name alone enables selection; it grants no authority. Use a stable dictionary key for identity across sorting or renaming.
 - `use` takes a local object or the name of a reusable behavior in root `locals`. Each behavior may have `init`, `access`, `rules`, `constraints`, `actions`, `triggers` and nested `scopes`. Use unique rule/action IDs across the card. No cycles. Use JSON Schema to describe the final data shape. Share structure separately with `$ref`.
 - Inside a behavior `{"get":["hp"]}` reads this entry. `{"get":{"of":"parent","path":["discount"]}}` reads its enclosing scope (not necessarily the immediate JSON parent); `"of":"root"` reads global state. `before` uses the **same address at batch start**, even after list movement. A correction may read its own exact field. Two regular calculations cannot own overlapping outputs. Direct grants are independent of actions; denials win.
-- Declare one-time values with `"init":[{"path":["hp"],"value":{"get":["limit"]}}]`. The engine orders missing seeds with derivations and corrections. Explicit values, including zero, false, empty string and allowed null, win. Only newly initialized objects and explicit creations qualify. Loading, ordinary replacement, trial continuation and updating rules never reseed existing objects. No implicit type conversion. A cycle that needs a missing seed rejects the batch.
+
+## What does a new object start with?
+
+`initial` and the selected opening supply starting objects. During play an action can [create a member](<#add-and-remove>). Inside its `use` behavior, `init` fills a missing path once, relative to that object. A fixed `at` scope applies to an object that already exists. Existing progress, an ordinary replacement, a trial continued from `state` and a rule edit do not start that object over.
+
+Choose the path by what the creator can supply. These are alternative local behaviors for an ordinary `profile` field:
+
+**One complete profile.** If `profile` is absent, give the member this whole object. A supplied `profile`, even `{"hp":0}`, is already a value. It stays as supplied and must satisfy the final schema.
+
+```json
+{"init":[{"path":["profile"],"value":{"literal":{"hp":70,"luck":12}}}]}
+```
+
+**Independent starting values.** When the creator can specify either stat, supply the parent object (`"profile":{}` for neither) and initialize the leaves. With `"profile":{"hp":0}` the resulting profile is `{"hp":0,"luck":12}`. Writing a leaf requires its parent. The whole-object and leaf declarations overlap, so choose one layout.
+
+If `create` takes the member directly from an action parameter, require `profile` in that member's parameter schema and leave `hp` and `luck` optional there. Parameters are checked before creation. The state schema can require both stats because it checks the initialized result.
+
+```json
+{"init":[{"path":["profile","hp"],"value":{"literal":70}},{"path":["profile","luck"],"value":{"literal":12}}]}
+```
+
+An explicit `0`, `false`, empty string or allowed `null` takes precedence over `init`. The value expression can also read other fields or call a pure function returning an object. The engine orders the calculations by their dependencies; a cycle needed to supply a missing value rejects the batch.
+
+In the party example, `maxHealth` follows the amulet through `derive`. `init` reads that limit for a new member whose `health` is missing. A `correct` rule on the same `health` path caps both supplied and initialized values. Raising the limit later leaves current health alone. This pairing of `init` and `correct` on the same path is the exception to the rule against overlapping calculation outputs.
 
 ## Who does this action affect?
 
