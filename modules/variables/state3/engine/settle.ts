@@ -1,14 +1,14 @@
 import type { ActionWindow, Compiled, Diagnostic, Expression, Json, JsonObject, Path, Result, RunOptions, EvaluationContext, Success, SubmissionItem } from '../types.js';
-import { changes, clone, assertJson, pathOf, setAt, overlaps } from './data.js';
+import { clone, assertJson, equal, pathOf, setAt } from './data.js';
 import { evaluate, explainCondition } from './expressions.js';
 import { reject, diagnostic } from './diagnostics.js';
 import { difference } from './difference.js';
 import { displayChanges } from './delta-view.js';
 import { digest } from '../definition/digest.js';
-import { EvaluationReads } from './evaluation-reads.js';
+import { EvaluationReads, observeState, type StateRead } from './evaluation-reads.js';
 import { inputFields, inspectInput, validateActionParameters } from './input.js';
 import { ValueOrigins } from './value-origins.js';
-import { validateState } from './validation.js';
+import { assertOwnedRoots, validationFailures } from './validation.js';
 import { advanceRoles, bindAction, instances } from './bindings.js';
 import { createStabilizer } from './stabilization.js';
 import { createWriter } from './effects.js';
@@ -37,7 +37,7 @@ export async function settle(compiled: Compiled, start: Json, input: unknown, { 
     let items: SubmissionItem[] | undefined;
     let extensions: Success['extensions'];
     let calculating = false;
-    let calculatedPaths: Path[] = [];
+    let changedByScript: ((read: StateRead) => boolean) | undefined;
     const scriptIssue = (cause: ReturnType<typeof diagnostic>) => ({ code: 'extension-calculation', path: extensionPath('calculate'), cause });
     const functions = createFunctionRunner();
     try {
@@ -160,31 +160,33 @@ export async function settle(compiled: Compiled, start: Json, input: unknown, { 
             calculating = true;
             ruleId = 'calculate';
             const scriptInput: Json = { submission: operations, prepared: prepared ?? null };
+            const previous = clone(state);
             extensions = { calls: [{ kind: 'calculate', name: 'calculate', path: extensionPath('calculate'), input: scriptInput,
-                context: { state: clone(state), beforeState: clone(before), ...(stage ? { stage } : {}) } }] };
+                context: { state: previous, beforeState: clone(before), ...(stage ? { stage } : {}) } }] };
             const edits = await functions.run({ id: 'calculate', source: compiled.bundle.scripts!.calculate!, input: scriptInput,
                 reads: Object.keys(compiled.definition.initial).map(key => [key]), state, beforeState: before, signal });
             extensions.calls[0].output = edits;
             if (!Array.isArray(edits) || edits.some(item => item && typeof item === 'object' && 'action' in item)) {reject('extension-result', { path: extensionPath('calculate') });}
             const checkedEdits = inspectInput(edits, compiled);
             if (!checkedEdits.ok) {const { code, ...detail } = checkedEdits.diagnostics[0]; reject(code, detail);}
-            const previous = clone(state);
             for (const edit of checkedEdits.input) {
                 if (!Object.hasOwn(compiled.definition.initial, pathOf(edit.path)[0])) {reject('unowned-root');}
             }
             const applied = writer.direct(checkedEdits.input, { kind: 'script', id: 'calculate', ...compiled.definition.extensions!.scripts!.calculate! });
             await stabilize('script', applied.changed);
-            calculatedPaths = changes(previous, state).map(change => change.path);
+            // Batch triggers may still write. Compare only failed reads across
+            // the script boundary, excluding history and later trigger effects.
+            const calculated = compiled.plan.triggers.some(({ item }) => item.timing !== 'action') ? clone(state) : state;
+            changedByScript = read => !read.before && !equal(observeState(previous, read), observeState(calculated, read));
             calculating = false;
             ruleId = undefined;
         }
         await trigger('batch');
-        const errors = await validateState(compiled, context);
+        const errors = await validationFailures(compiled, context);
         if (errors.length) {
-            const diagnostics = errors.map(error => {
+            const diagnostics = errors.map(({ issue: error, reads }) => {
                 const issue: Diagnostic = { ...(stage ? { stage } : {}), ...error };
-                const fields = issue.fields as { path: Path }[] | undefined;
-                if (!fields?.some(field => calculatedPaths.some(path => overlaps(path, field.path)))) {return issue;}
+                if (!changedByScript || !reads.some(changedByScript)) {return issue;}
                 extensions!.calls[0].error = issue.code;
                 return scriptIssue(issue);
             });
@@ -224,8 +226,27 @@ export async function initializeRoots(compiled: Compiled, start: JsonObject, fre
     } finally { functions.dispose(); }
 }
 
+// A draft models a new chat. A supplied continuation state can omit an owned
+// root, so the starting values of the definition determine the allowed roots.
+async function settleDraft(compiled: Compiled, state: Json, input: unknown, options: RunOptions): Promise<Result> {
+    const result = await settle(compiled, state, input, options);
+    if (!result.ok) {return result;}
+    try {assertOwnedRoots(result.state, Object.keys(compiled.definition.initial));}
+    catch (error) {return { ok: false, diagnostics: [diagnostic(error)] };}
+    return result;
+}
+
 export const initialize = (compiled: Compiled, options: RunOptions & { opening?: number } = {}) =>
-    settle(compiled, initialState(compiled.definition, options.opening), [], { ...options, initialize: true });
+    settleDraft(compiled, initialState(compiled.definition, options.opening), [], { ...options, initialize: true });
+
+export async function trySettlement(compiled: Compiled, input: unknown, { state, opening, signal, stage, prepared }: RunOptions & { state?: Json; opening?: number } = {}): Promise<Result> {
+    if (state === undefined) {
+        const initial = await initialize(compiled, { signal, opening });
+        if (!initial.ok) {return initial;}
+        state = initial.state;
+    }
+    return settleDraft(compiled, state, input, { signal, stage, prepared });
+}
 
 /** Check every configured start without publishing state or running host scripts. */
 export async function checkOpenings(compiled: Compiled, options: RunOptions = {}): Promise<Result> {
@@ -236,7 +257,7 @@ export async function checkOpenings(compiled: Compiled, options: RunOptions = {}
         first ??= result;
     }
     if (compiled.definition.openings?.length) {
-        const baseline = await settle(compiled, compiled.definition.initial, [], { ...options, initialize: true });
+        const baseline = await settleDraft(compiled, compiled.definition.initial, [], { ...options, initialize: true });
         if (!baseline.ok) {return { ...baseline, diagnostics: baseline.diagnostics.map(issue => ({ ...issue, path: ['initial'] })) };}
     }
     return first!;

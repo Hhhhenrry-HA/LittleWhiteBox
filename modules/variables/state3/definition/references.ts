@@ -36,6 +36,11 @@ export function requiredReads(expr: Expression, definition: Definition): Field[]
     return [...fieldsOf({ ...expr, args: [] }, definition), ...(args ?? []).flatMap(arg => requiredReads(arg, definition))];
 }
 
+// Function declarations use root paths even when called from a local rule.
+export function functionRead(field: Field): Field {
+    return Array.isArray(field) ? { of: 'root', path: field } : field;
+}
+
 export function fieldsOf(expr: Expression, definition: Definition, includeBefore = false): Field[] {
     const fields: Field[] = [];
     if (expr.get) {fields.push(expr.get);}
@@ -51,7 +56,7 @@ export function fieldsOf(expr: Expression, definition: Definition, includeBefore
             if (!Array.isArray(read) && typeof read.of === 'object') {
                 fields.push(...fieldsOf(read.of.key, definition, includeBefore));
             }
-            fields.push(Array.isArray(read) ? { of: 'root', path: read } : read);
+            fields.push(functionRead(read));
         }
     }
     for (const child of expr.args || []) {fields.push(...fieldsOf(child, definition, includeBefore));}

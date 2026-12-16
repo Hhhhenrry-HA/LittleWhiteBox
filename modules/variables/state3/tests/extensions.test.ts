@@ -10,7 +10,7 @@ import { fixture, accepted } from './fixture.js';
 import { extensionExample as diceExample, marketToolExample } from '../extensions/example.js';
 import { createSettlementService } from '../runtime/service.js';
 import { compileDefinition } from '../definition/compile.js';
-import { initialize, settle } from '../engine/settle.js';
+import { initialize, settle, trySettlement } from '../engine/settle.js';
 import { createExtensionRun } from '../extensions/runtime.js';
 import { activeTools, extensionPath, TOOL_CALL_LIMIT } from '../extensions/definition.js';
 import { inspectInput } from '../engine/input.js';
@@ -202,7 +202,7 @@ test('single-entry retries preserve phase, text, prepared data, tools and both c
     const run=createExtensionRun(bundle,{state,target,tools,assertCurrent(){}},host,{roll:6});
     const actual=await run.tool('inspect_party',{},'after');
     const source=ts.transpileModule(readFileSync(new URL('../extensions/testing.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText.replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
-    const testExtension=runInNewContext(source+'\ntestDraftExtension',{compileDefinition,draftBundle:()=>bundle,initialize,settle,inspectInput,createFunctionRunner,clone,diagnostic,reject,createExtensionRun,extensionPath});
+    const testExtension=runInNewContext(source+'\ntestDraftExtension',{compileDefinition,draftBundle:()=>bundle,initialize,trySettlement,inspectInput,createFunctionRunner,clone,diagnostic,reject,createExtensionRun,extensionPath});
     const retested=await testExtension({},replayExtension(run.calls[0]),{},host,()=>{});
     assert.equal(retested.ok,true); assert.deepEqual(retested.output,actual);
     bundle.scripts!.calculate='(input,{get,before}) => [{op:"inc",path:["party","stamina"],delta:before(["party","stamina"])-get(["party","stamina"])}]';

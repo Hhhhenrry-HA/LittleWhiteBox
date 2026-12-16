@@ -70,6 +70,22 @@ test('V08 checks each actual write before a later write can restore the old valu
         { code: 'direct-not-allowed' });
 });
 
+test('fixed local actions create literal and parameter items under the same implicit self', async () => {
+    const create = { in: 'items', under: 'self' };
+    const apple = { name: 'apple' };
+    const card = bundle({ initial: { player: { bag: [] } }, scopes: { player: { at: ['player'], use: {
+        scopes: { items: { items: ['bag'], use: {} } },
+        actions: [
+            action('giveApple', [{ create, value: lit(apple) }]),
+            action('giveItem', [{ create, value: { param: ['item'] } }], { item: { type: 'object' } }),
+        ],
+    } } } });
+    const result = await settle(compileDefinition(card), card.definition.initial, [
+        { action: 'giveApple', params: {} }, { action: 'giveItem', params: { item: apple } },
+    ]);
+    assert.deepEqual(accepted(result).state, { player: { bag: [apple, apple] } });
+});
+
 for (const kind of ['each', 'items'] as const) {
     test(`V06 disallows implicit ${kind} children and accepts explicit nested creation and removal`, async () => {
         const children = kind === 'each' ? { child: {} } : [{}];

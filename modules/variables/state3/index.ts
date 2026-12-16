@@ -8,7 +8,7 @@ import { createReplyTasks } from './runtime/reply-tasks.js';
 import { createSettlementService } from './runtime/service.js';
 import { createHostAdapter, state3Context as getContext, inGroup, latestUserIndex, type ChatMessage } from './runtime/host.js';
 import { compileDefinition } from './definition/compile.js';
-import { initialize, settle } from './engine/settle.js';
+import { trySettlement } from './engine/settle.js';
 import { diagnostic, reject } from './engine/diagnostics.js';
 import { recordResult, isOpeningReceipt } from './runtime/history.js';
 import { openDraft, saveDraft, checkDraft, saveCardDraft, exportRules, prepareRuleImport, importRules } from './definition/authoring.js';
@@ -142,12 +142,9 @@ export function initState3() {
                 return result;
             })());
         },
-        async tryDefinition(bundle, input = [], { state, signal, stage, prepared, opening } = {}) {
+        async tryDefinition(bundle, input = [], options = {}) {
             try {
-                const compiled = compileDefinition(bundle);
-                if (state !== undefined) {return settle(compiled, state, input, { signal, stage, prepared });}
-                const initial = await initialize(compiled, { signal, opening });
-                return initial.ok ? settle(compiled, initial.state, input, { signal, stage, prepared }) : initial;
+                return await trySettlement(compileDefinition(bundle), input, options);
             } catch (error) { return { ok: false, diagnostics: [diagnostic(error)] }; }
         },
         openDraft, saveDraft, checkDraft, exportRules, prepareRuleImport,

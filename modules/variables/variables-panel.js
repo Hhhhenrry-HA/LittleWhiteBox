@@ -149,8 +149,12 @@ const getRulesTable = () => {
   }
 };
 
-const pathKey = (arr)=> extension_settings?.[EXT_ID]?.variablesMode === '2.0' ? formatPath(arr || []) : (arr || []).map(String).join('.');
-const getRuleNodeByPath = (arr)=> (pathKey(arr) ? (getRulesTable()||{})[pathKey(arr)] : undefined);
+const getRuleNodeByPath = path => {
+  const mode = extension_settings?.[EXT_ID]?.variablesMode;
+  if (mode === '3.0') return;
+  const key = mode === '2.0' ? formatPath(path) : path.join('.');
+  return getRulesTable()[key];
+};
 const hasAnyRule = (n) => {
   if (!n) return false;
   if (n.ro) return true;
@@ -319,7 +323,7 @@ class VariablesPanel {
       const set=changed[t]; if(!set?.size) return;
       setTimeout(()=>{
         const list=$(`#${t}-variables-list .vm-item[data-key]`);
-        set.forEach(k=> list.filter((_,el)=>$(el).data('key')===k).addClass('expanded'));
+        set.forEach(k=> list.filter((_,el)=>$(el).attr('data-key')===k).addClass('expanded'));
       },10);
     });
   }
@@ -370,14 +374,14 @@ class VariablesPanel {
     const parsed=typed && l>0 ? v : this.parseValue(v), hasChildren=typeof parsed==='object' && parsed!==null;
     const disp = l===0? this.formatTopLevelValue(v) : this.formatValue(v);
     const ruleNode=getRuleNodeByPath(fullPath);
-    return $(`<div class="vm-item ${l>0?'vm-tree-level-var':''}" data-key="${this.escape(k)}" data-type="${t||''}" ${l>0?`data-level="${l}"`:''} data-path="${this.escape(pathKey(fullPath))}">
+    return $(`<div class="vm-item ${l>0?'vm-tree-level-var':''}" data-type="${t||''}" ${l>0?`data-level="${l}"`:''}>
       <div class="vm-item-header">
         <div class="vm-item-name vm-item-name-visible">${this.escape(k)}${badgesHtml(ruleNode)}<span class="vm-item-separator">:</span></div>
         <div class="vm-tree-value">${disp}</div>
         <div class="vm-item-controls">${this.createButtons()}</div>
       </div>
       ${hasChildren?`<div class="vm-item-content">${this.renderChildren(parsed,l+1,fullPath,typed)}</div>`:''}
-    </div>`);
+    </div>`).attr({ 'data-key': k, 'data-path': JSON.stringify(fullPath) });
   }
 
   createButtons(){
@@ -403,7 +407,11 @@ class VariablesPanel {
     this.state.currentInlineForm?.remove();
     target.after(inf); this.state.currentInlineForm=inf; this.state.formState={...fs,formId:fid,targetItem:target};
     const ta=inf.find('.inline-value'); ta.on('input',()=>this.autoResizeTextarea(ta));
-    setTimeout(()=>{ inf.addClass('active'); inf.find('.inline-name').focus(); },10);
+    setTimeout(()=>{
+      inf.addClass('active');
+      const name=inf.find('.inline-name');
+      (name.prop('readOnly') ? ta : name).focus();
+    },10);
     return inf;
   }
 
@@ -435,7 +443,7 @@ class VariablesPanel {
 
   handleCopy(e,longPress){
     const item=$(e.target).closest('.vm-item'), path=this.getItemPath(item), t=this.getVariableType(item), level=parseInt(item.attr('data-level'))||0;
-    const formatted=this.formatPath(t,path); let cmd='';
+    const formatted=this.formatPath(path); let cmd='';
     if(longPress){
       if(t==='character'){
         cmd = level===0 && !ownsVariable(chat_metadata,path[0]) ? `{{getvar::${path[0]}}}` : `{{xbgetvar::${formatted}}}`;
@@ -450,12 +458,12 @@ class VariablesPanel {
   editAction(item,action,type,path){
     const inf=this.createInlineForm(type,item,{action,path,type});
     if(action==='edit'){
+      const key=path.at(-1);
+      inf.find('.inline-name').val(key).prop('readOnly',typeof key==='number');
       const v=this.getValueByPath(type,path);
-      setTimeout(()=>{
-        inf.find('.inline-name').val(path[path.length-1]);
-        const ta=inf.find('.inline-value');
-        ta.val(this.valueToEditorText(v,type==='character' && ownsVariable(chat_metadata,path[0]))); this.autoResizeTextarea(ta);
-      },50);
+      const ta=inf.find('.inline-value');
+      ta.val(this.valueToEditorText(v,type==='character' && ownsVariable(chat_metadata,path[0])));
+      setTimeout(()=>this.autoResizeTextarea(ta),50);
     }else if(action==='addChild'){
       inf.find('.inline-name').attr('placeholder',`为 "${path.join('.')}" 添加子变量名称`);
       inf.find('.inline-value').attr('placeholder','子变量值 (支持JSON格式)');
@@ -502,17 +510,10 @@ class VariablesPanel {
         if(action==='addChild') {
           this.setValueByPath(type,[...path,name],val);
         } else if(action==='edit'){
-          const old=path[path.length-1];
-          if(name!==old){
-            this.deleteByPathSilently(type,path);
-            if(path.length===1) {
-              this.vt(type).setter(name,val);
-            } else {
-              this.setValueByPath(type,[...path.slice(0,-1),name],val);
-            }
-          } else {
-            this.setValueByPath(type,path,val);
-          }
+          const key=path.at(-1);
+          const rename=typeof key==='string' && name!==key;
+          if(rename) this.deleteByPathSilently(type,path);
+          this.setValueByPath(type,rename ? [...path.slice(0,-1),name] : path,val);
         } else {
           this.vt(type).setter(name,val);
         }
@@ -567,33 +568,24 @@ class VariablesPanel {
 
   deleteByPathSilently(t,p){
     if(p.length===1){ delete this.store(t)[p[0]]; return; }
-    let root=this.rootValue(t,p[0]); if(typeof root!=='object'||root===null) return;
-    let cur=root; p.slice(1,-1).forEach(k=>{ if(typeof cur[k]!=='object'||cur[k]===null) cur[k]={}; cur=cur[k]; });
-    delete cur[p[p.length-1]]; this.vt(t).setter(p[0], root);
+    const root=this.rootValue(t,p[0]);
+    const parent=p.slice(1,-1).reduce((value,key)=>value?.[key],root);
+    const key=p.at(-1);
+    if(!parent || typeof parent!=='object' || !Object.hasOwn(parent,key)) return;
+    if(Array.isArray(parent)) parent.splice(Number(key),1);
+    else delete parent[key];
+    this.vt(t).setter(p[0], root);
   }
 
-  formatPath(t,path){
-    if(!Array.isArray(path)||!path.length) return '';
-    if(extension_settings?.[EXT_ID]?.variablesMode === '2.0'){
-      let current=this.rootValue(t,path[0]);
-      const parts=[String(path[0])];
-      for(let i=1;i<path.length;i++){
-        const key=Array.isArray(current) && /^(0|[1-9]\d*)$/.test(String(path[i])) ? Number(path[i]) : String(path[i]);
-        parts.push(key); current=current?.[key];
-      }
-      return formatPath(parts);
-    }
-    let out=String(path[0]), cur=this.rootValue(t,path[0]);
-    for(let i=1;i<path.length;i++){
-      const k=String(path[i]), isNum=/^\d+$/.test(k);
-      if(Array.isArray(cur) && isNum){ out+=`[${Number(k)}]`; cur=cur?.[Number(k)]; }
-      else { out+=`.`+k; cur=cur?.[k]; }
-    }
-    return out;
+  formatPath(path){
+    const mode=extension_settings?.[EXT_ID]?.variablesMode;
+    if(mode==='2.0' || mode==='3.0') return formatPath(path);
+    return path.reduce((text,key)=>typeof key==='number' ? `${text}[${key}]` : `${text}.${key}`);
   }
 
   getVariableType(it){ return it.data('type') || (it.closest('.vm-section').attr('id').includes('character')?'character':'global'); }
-  getItemPath(i){ const p=[]; let c=i; while(c.length&&c.hasClass('vm-item')){ const k=c.data('key'); if(k!==undefined) p.unshift(String(k)); if(!c.attr('data-level')) break; c=c.parent().closest('.vm-item'); } return p; }
+  // The renderer knows which segments are array indices and which are literal object keys.
+  getItemPath(item){ return JSON.parse(item.attr('data-path')); }
 
   parseValue(v){ try{ return typeof v==='string'? JSON.parse(v) : v; }catch{ return v; } }
   valueToEditorText(v,typed=false){ return typed || (v&&typeof v==='object') ? JSON.stringify(v,null,2) : String(v??''); }
@@ -637,9 +629,9 @@ class VariablesPanel {
     toastr.success('变量已导出');
   }
 
-  saveExpandedStates(t){ const s=new Set(); $(`#${t}-variables-list .vm-item.expanded`).each(function(){ const k=$(this).data('key'); if(k!==undefined) s.add(String(k)); }); return s; }
+  saveExpandedStates(t){ const s=new Set(); $(`#${t}-variables-list .vm-item.expanded`).each(function(){ s.add($(this).attr('data-path')); }); return s; }
   saveAllExpandedStates(){ return { character:this.saveExpandedStates('character'), global:this.saveExpandedStates('global') }; }
-  restoreExpandedStates(t,s){ if(!s?.size) return; setTimeout(()=>{ $(`#${t}-variables-list .vm-item`).each(function(){ const k=$(this).data('key'); if(k!==undefined && s.has(String(k))) $(this).addClass('expanded'); }); },50); }
+  restoreExpandedStates(t,s){ if(!s?.size) return; setTimeout(()=>{ $(`#${t}-variables-list .vm-item`).each(function(){ if(s.has($(this).attr('data-path'))) $(this).addClass('expanded'); }); },50); }
   restoreAllExpandedStates(st){ Object.entries(st).forEach(([t,s])=> this.restoreExpandedStates(t,s)); }
 
   createPerMessageBtn(messageId){

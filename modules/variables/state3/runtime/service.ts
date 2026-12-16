@@ -6,7 +6,7 @@ import { displayChanges } from '../engine/delta-view.js';
 import { initializeRoots, settle } from '../engine/settle.js';
 import { variableRoots } from './variables.js';
 import { reject, diagnostic } from '../engine/diagnostics.js';
-import { validateState } from '../engine/validation.js';
+import { assertOwnedRoots, validateState, validationFailures } from '../engine/validation.js';
 import { checkpoint, digest, makeReceipt, rebase, recordOpeningSeedChanges, restoreOpeningSeeds, rewind, OPENING_SOURCE, isOpeningReceipt } from './history.js';
 import { openingInput, openingSeedFields } from '../definition/openings.js';
 import type { BeforeUpdate, Compiled, History, HostAdapter, Json, JsonObject, Receipt, Result, RunOptions, Snapshot, Success, SwipeRecord } from '../types.js';
@@ -43,13 +43,12 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
                 !baselineErrors.some(previous => equal(previous, error)));
             return !publicSchema.errors.length;
         }) as Compiled['validate'];
-        const issues = await validateState({ ...compiled, validate: publicSchema }, { bundle: compiled.bundle, state, params: {}, signal });
-        return issues.filter(issue => {
+        const failures = await validationFailures({ ...compiled, validate: publicSchema }, { bundle: compiled.bundle, state, params: {}, signal });
+        return failures.filter(({ issue, reads }) => {
             if (issue.code === 'state-schema') {return true;}
             const target = issue.target as string[] | undefined;
-            const fields = issue.fields as { path: string[] }[] | undefined;
-            return target && addedRoots.includes(target[0]) || fields?.some(({ path }) => addedRoots.includes(path[0]));
-        });
+            return target && addedRoots.includes(target[0]) || reads.some(({ path }) => addedRoots.includes(path[0]));
+        }).map(failure => failure.issue);
     }
     async function publish(snapshot: S, history: History, records: SwipeRecord[], result: Success, notify: boolean, hostSaves = false, invalidateFrom?: number): Promise<Success> {
         assertCurrent(snapshot);
@@ -173,7 +172,7 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
                     ? clone(candidate.result) : await settle(compiled, start, input, { signal: activeSignal, stage: updateStage, prepared });
                 const liveDetails = { calls: [...extensions.calls, ...(result.extensions?.calls || [])] };
                 if (!result.ok) {return { ...result, ...(liveDetails.calls.length ? { extensions: liveDetails } : {}) };}
-                if (Object.keys(result.state as JsonObject).some(root => !history.roots.includes(root))) {reject('unowned-root');}
+                assertOwnedRoots(result.state, history.roots);
                 assertCurrent(snapshot); activeSignal?.throwIfAborted();
                 candidate = { input: clone(input), stage: updateStage, prepared: clone(prepared), result: clone(result) };
                 if (preview) {return { ...result, ...(liveDetails.calls.length ? { extensions: liveDetails } : {}), version: digest(compiled.bundle), committed: false };}
@@ -241,7 +240,7 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
             const result = await settle(compiled, state, [], { signal, initialize: true, existing: owned, replaced });
             if (!result.ok) {return result;}
             assertCurrent(snapshot); signal?.throwIfAborted();
-            if (Object.keys(result.state as JsonObject).some(root => !roots.includes(root))) {reject('unowned-root');}
+            assertOwnedRoots(result.state, roots);
             const seedFields = opening ? openingSeedFields(compiled, base, owned, roots) : [];
             const history: History = { format: 3, roots, version: digest(compiled.bundle), revision: 0, checkpoints: [],
                 openingMode: opening ? 'per-swipe' : 'common', ...(seedFields.length ? { openingSeedFields: seedFields } : {}) };
@@ -285,7 +284,7 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
             const result = await settle(compiled, state, [], { signal, initialize: true, existing: publicState, replaced, seedFields: history.openingSeedFields });
             if (!result.ok) {return result;}
             assertCurrent(snapshot); signal?.throwIfAborted();
-            if (Object.keys(result.state as JsonObject).some(root => !roots.includes(root))) {reject('unowned-root');}
+            assertOwnedRoots(result.state, roots);
             const records = clone(snapshot.records), updated = { ...clone(history), roots, version: digest(compiled.bundle), checkpoints: [] };
             const receipt = makeReceipt({ before: publicState, result, source: OPENING_SOURCE, revision: history.revision + 1 });
             recordOpeningSeedChanges(updated, receipt, records, [...replaced, ...result.displaced ?? []]);

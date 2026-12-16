@@ -6,7 +6,7 @@ import { diagnostic, reject } from '../engine/diagnostics.js';
 import { checkDependencies } from '../engine/dependencies.js';
 import { compileTargets, makePlan } from './scopes.js';
 import { covers, fieldsOf, patterns, requiredReads, writesOf, type Environment } from './references.js';
-import { checkCreationPayloads } from './creation-payloads.js';
+import { checkCreationPayload } from './creation-payloads.js';
 import { compileInputs } from './action-input.js';
 import { checkStages } from './stages.js';
 import { activeScript, checkExtensions, checkPreparedScope, usesPrepared, extensionPath } from '../extensions/definition.js';
@@ -161,7 +161,9 @@ export function compileDefinition(input: unknown): Compiled {
                     const at = [...origin, 'effects', String(i)];
                     if (effect.value) {inspectWindow(effect.value, location, [...at, 'value']);}
                     if ('create' in effect && effect.create.key) {inspectWindow(effect.create.key, location, [...at, 'create', 'key']);}
-                    writes.push(...writesOf(location, effect));
+                    const paths = writesOf(location, effect);
+                    writes.push(...paths);
+                    checkCreationPayload(plan, effect, paths, action.id, at);
                     if ('path' in effect) {accessed.push(...writeKey(location, effect.path));}
                     if ('create' in effect && effect.create.key) {inspect(location, effect.create.key);}
                     if (effect.value) {inspect(location, effect.value);}
@@ -178,7 +180,6 @@ export function compileDefinition(input: unknown): Compiled {
             reject(action ? 'scope-target' : 'action-missing', { action: expression.during, role: expression.role, path: origin, blame: 'definition' });
         }
     }
-    for (const action of actions.values()) {checkCreationPayloads(plan, action);}
     checkStages({ ...plan, actions: [...actions.values()] });
     for (const { item, writes } of plan.triggers) {
         for (const path of writes) {

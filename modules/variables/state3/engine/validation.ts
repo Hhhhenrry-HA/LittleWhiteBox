@@ -1,35 +1,62 @@
-import type { Binding, Scope, Compiled, Diagnostic, Path, EvaluationContext } from '../types.js';
+import type { Binding, Scope, Compiled, Diagnostic, Path, EvaluationContext, Json, JsonObject } from '../types.js';
 import type { ErrorObject } from 'ajv';
-import { clone, getAt } from './data.js';
-import { EvaluationReads } from './evaluation-reads.js';
+import { clone } from './data.js';
+import { EvaluationReads, observeState, type StateRead } from './evaluation-reads.js';
 import { InputDomains } from './input-domain.js';
 import { contributors, responsibility } from './value-origins.js';
 import { evaluate } from './expressions.js';
 import { instances } from './bindings.js';
-import { diagnostic } from './diagnostics.js';
+import { diagnostic, reject } from './diagnostics.js';
 import { createFunctionRunner } from './functions.js';
+
+export function assertOwnedRoots(state: Json, roots: string[]) {
+    for (const root of Object.keys(state as JsonObject)) {
+        if (!roots.includes(root)) {reject('unowned-root', { path: [root] });}
+    }
+}
 
 export function schemaErrorPath(error: ErrorObject) {
     return [...error.instancePath.split('/').slice(1).map(part => part.replaceAll('~1', '/').replaceAll('~0', '~')),
         ...('missingProperty' in error.params ? [String(error.params.missingProperty)] : 'additionalProperty' in error.params ? [String(error.params.additionalProperty)] : [])];
 }
 
-/** Read-only final-state checks shared by settlement and historical selection warnings. */
+interface ValidationFailure { issue: Diagnostic; reads: StateRead[] }
+
+// Structural dependencies stay internal. The diagnostic contains only the values
+// used to explain the failure, including the count instead of the entire list.
+function diagnosticFields(reads: StateRead[], context: EvaluationContext) {
+    const fields = new Map<string, { path: Path; before?: true; value?: Json }>();
+    for (const read of reads) {
+        if (read.aspect === 'exists') {continue;}
+        const { path, value } = observeState(read.before ? context.before : context.state, read);
+        const key = JSON.stringify([Boolean(read.before), path]);
+        if (!fields.has(key)) {fields.set(key, { path, ...(read.before ? { before: true } : {}), value: clone(value) });}
+    }
+    return [...fields.values()];
+}
+
 export async function validateState(compiled: Compiled, context: EvaluationContext): Promise<Diagnostic[]> {
+    return (await validationFailures(compiled, context)).map(failure => failure.issue);
+}
+
+/** Keep the original observations available until settlement decides who can repair a failure. */
+export async function validationFailures(compiled: Compiled, context: EvaluationContext): Promise<ValidationFailure[]> {
     const functions = context.functions ?? createFunctionRunner();
-    try { return await checkState(compiled, { ...context, functions }); }
+    try {
+        const failures = await checkState(compiled, { ...context, functions });
+        for (const { issue, reads } of failures) {issue.fields = diagnosticFields(reads, context);}
+        return failures;
+    }
     finally { if (!context.functions) {functions.dispose();} }
 }
 
-async function checkState(compiled: Compiled, context: EvaluationContext): Promise<Diagnostic[]> {
+async function checkState(compiled: Compiled, context: EvaluationContext): Promise<ValidationFailure[]> {
     context.signal?.throwIfAborted();
     const domains = new InputDomains();
     if (!compiled.validate(context.state)) {
         const errors = clone(compiled.validate.errors);
         const paths = (errors ?? []).map(schemaErrorPath);
-        const fields = [...new Map(paths.map(path => [JSON.stringify(path), path])).values()]
-            .map(path => ({ path, value: clone(getAt(context.state, path)) }));
-        const issue: Diagnostic = { code: 'state-schema', errors, fields };
+        const issue: Diagnostic = { code: 'state-schema', errors };
         if (context.origins) {
             const causes = paths.map((path, i) => {
                 const owner = context.origins!.read(path);
@@ -44,9 +71,9 @@ async function checkState(compiled: Compiled, context: EvaluationContext): Promi
             if (owner?.origin) {issue.origin = owner.origin;}
         }
         domains.resolve();
-        return [issue];
+        return [{ issue, reads: paths.map(path => ({ path })) }];
     }
-    const errors: Diagnostic[] = [];
+    const errors: ValidationFailure[] = [];
     const bindings = new Map<Scope, Binding[]>();
     for (const scope of compiled.plan.scopes) {instances(context.state, scope, bindings);}
     for (const { item: constraint, scope, origin } of compiled.plan.constraints) {
@@ -62,19 +89,14 @@ async function checkState(compiled: Compiled, context: EvaluationContext): Promi
             // Restoration has no batch-start state. Leave transition checks to a real
             // settlement, including before() reads inside authored functions.
             if (context.before === undefined && issue && ['before-unavailable', 'function_before_unavailable'].includes(issue.code)) {continue;}
-            const reads = new Map<string, { path: Path; before?: true }>();
-            for (const { path, before, parameter } of trace.reads) {
-                if (!parameter) {reads.set(JSON.stringify([Boolean(before), path]), { path, ...(before ? { before: true } : {}) });}
-            }
             const field = trace.reads.length === 1 ? trace.reads[0] : undefined;
             const direct = field && !field.before && !field.aspect && !field.opaque && !field.parameter
                 ? context.origins?.read(field.path).input : undefined;
             if (issue) {
                 if (!issue.blame && context.origins) {Object.assign(issue, responsibility(contributors(trace.value(constraint.test))));}
                 Object.assign(issue, { rule: constraint.id, description: constraint.description, source: 'constraint', origin: issue.origin ?? origin,
-                    ...(binding.path.length ? { target: binding.path, member: issue.member ?? binding.path } : {}),
-                    fields: [...reads.values()].map(read => ({ ...read, value: clone(getAt(read.before ? context.before : context.state, read.path)) })) });
-                errors.push(issue);
+                    ...(binding.path.length ? { target: binding.path, member: issue.member ?? binding.path } : {}) });
+                errors.push({ issue, reads: trace.reads.filter(read => !read.parameter) });
             }
             if (!issue || issue.code === 'constraint') {domains.observe(constraint.test, direct, issue);}
         }

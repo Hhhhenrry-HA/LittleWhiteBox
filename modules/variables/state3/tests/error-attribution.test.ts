@@ -394,6 +394,67 @@ test('all blocking constraints decide together, including admissible values from
     }
 });
 
+test('a missing member stops at the script that removed it, while a wrong input can be corrected', async () => {
+    const bundle = card(false), d = bundle.definition;
+    Object.assign(d.initial, { current: 'A', group: { A: { score: 1 }, B: { score: 2 } } });
+    d.actions[0].parameters = { type: 'object', properties: { who: { type: 'string' } }, required: ['who'] };
+    d.actions[0].effects = [{ path: ['current'], value: { param: ['who'] } }];
+    const score = { get: { of: { in: 'members', key: { get: ['current'] } }, path: ['score'] } };
+    d.constraints = [{ id: 'chosen', description: 'Check selected score', test: { op: 'gt', args: [score, { literal: 0 }] } }];
+    d.extensions = { scripts: { calculate: { title: 'Roster', description: 'Update roster', enabled: true } } };
+    bundle.scripts = { calculate: `() => [{op:'set', path:['group'], value:{}}]` };
+    const removed = await update(bundle, [{ who: 'B' }, { who: 'A' }]);
+    assert.equal(removed.requests.length, 1);
+    assert.equal(removed.result.diagnostics[0]?.code, 'extension-calculation');
+    assert.deepEqual(removed.saved, removed.original);
+
+    bundle.scripts.calculate = `() => [{op:'set', path:['group', 'B', 'score'], value:3}]`;
+    const wrong = await update(bundle, [{ who: 'missing' }, { who: 'A' }]);
+    assert.equal(wrong.requests.length, 2);
+    assert.deepEqual(accepted(wrong.result).state, { current: 'A', group: { A: { score: 1 }, B: { score: 3 } } });
+});
+
+test('equivalent current and starting counts send only the observed lengths for correction', async () => {
+    const bundle = card(false), d = bundle.definition;
+    d.initial = { cart: Array.from({ length: 100 }, (_, id) => ({ id })), capacity: 100 };
+    d.scopes = {};
+    d.actions[0].parameters = { type: 'object', properties: { capacity: { type: 'number' } }, required: ['capacity'] };
+    d.actions[0].effects = [{ path: ['capacity'], value: { param: ['capacity'] } }];
+    for (const source of ['get', 'before'] as const) {
+        for (const count of [{ [source]: ['cart', 'length'] }, { op: 'length', args: [{ [source]: ['cart'] }] }]) {
+            d.constraints = [{ id: 'capacity', description: 'Capacity', test: { op: 'lte', args: [count, { get: ['capacity'] }] } }];
+            const run = await update(bundle, [{ capacity: 1 }, { capacity: 100 }]);
+            assert.equal(run.requests.length, 2);
+            const report = JSON.parse(String(run.requests[1].messages.at(-1)?.content).split('\n\n').at(-1)!);
+            assert.deepEqual(report.errors[0].diagnostics[0].fields, [
+                { path: ['cart', 'length'], ...(source === 'before' ? { before: true } : {}), value: 100 },
+                { path: ['capacity'], value: 1 },
+            ]);
+            accepted(run.result);
+        }
+    }
+});
+
+test('correction feedback reports the purchase count used to select a price, without copying the purchase history', async () => {
+    const bundle = card(false), d = bundle.definition, action = d.actions[0];
+    const purchases = Array.from({ length: 100 }, (_, id) => ({ id, name: 'apple' }));
+    Object.assign(d.initial, { purchases, prices: Array(101).fill(10), coins: 20 });
+    d.scopes = { tiers: { items: ['prices'] } };
+    action.parameters = { type: 'object', properties: { coins: { type: 'number' } }, required: ['coins'] };
+    action.effects = [{ path: ['coins'], value: { param: ['coins'] } }];
+    const price = { get: { of: { in: 'tiers', key: { get: ['purchases', 'length'] } }, path: [] } };
+    d.constraints = [{ id: 'funds', description: 'Keep enough for one apple', test: { op: 'gte', args: [{ get: ['coins'] }, price] } }];
+    const run = await update(bundle, [{ coins: 5 }, { coins: 10 }]);
+    assert.equal(run.requests.length, 2);
+    const report = JSON.parse(String(run.requests[1].messages.at(-1)?.content).split('\n\n').at(-1)!);
+    assert.deepEqual(report.errors[0].diagnostics[0].fields, [
+        { path: ['coins'], value: 5 },
+        { path: ['purchases', 'length'], value: 100 },
+        { path: ['prices', '100'], value: 10 },
+    ]);
+    assert.deepEqual(accepted(run.result).state, { ...d.initial, coins: 10 });
+});
+
 // Wrong observation/operand means either paying for an impossible edit or losing a valid turn.
 test('a writable slot cannot buy length, and only the failing divisor can repair a rule', async () => {
     for (const route of ['slot', 'list', 'numerator', 'denominator']) {

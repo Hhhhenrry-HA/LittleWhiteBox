@@ -1,14 +1,27 @@
-import type { Diagnostic, EvaluationContext, Expression, Path } from '../types.js';
-import { contains } from './data.js';
+import type { Diagnostic, EvaluationContext, Expression, Json, Path } from '../types.js';
+import { contains, getAt } from './data.js';
 import { contributors, responsibility, type Evidence, type ValueOrigins } from './value-origins.js';
 
-interface Observation {
+export interface StateRead {
     path: Path;
-    at: Path;
-    parameter?: boolean;
     before?: boolean;
     aspect?: 'length' | 'exists';
+}
+
+interface Observation extends StateRead {
+    at: Path;
+    parameter?: boolean;
     opaque?: boolean;
+}
+
+/** A valid length is a count. An invalid operand is the field itself. */
+export function observeState(state: Json | undefined, { path, aspect }: StateRead) {
+    const value = getAt(state, path);
+    if (aspect === 'exists') {return { path, value: value !== undefined };}
+    if (aspect === 'length' && (Array.isArray(value) || typeof value === 'string')) {
+        return { path: [...path, 'length'], value: value.length };
+    }
+    return { path, value };
 }
 
 /** One evaluated expression. Re-resolve only its sources on an equal-value handoff. */

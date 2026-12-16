@@ -103,8 +103,26 @@ export function namedBinding(context: EvaluationContext, name: string): Binding 
     return binding;
 }
 
+// A JS declaration grants a path to both get() and before(). The VM chooses
+// the snapshot on the actual call, including when restoration has no baseline.
+type ReadSource = 'current' | 'before' | 'function';
+
+export async function readPath(field: Field, context: EvaluationContext, at: Path, source: ReadSource = 'current', aspect?: 'length'): Promise<Path> {
+    const before = source === 'before';
+    if (before && context.before === undefined) {reject('before-unavailable');}
+    const path = await resolveField(field, context, at, source);
+    const data = before ? context.before : context.state;
+    const parent = path.at(-1) === 'length' ? path.slice(0, -1) : undefined;
+    const array = parent && Array.isArray(getAt(data, parent)) ? parent : undefined;
+    const observed = array ?? path;
+    const observedAspect = array ? 'length' : aspect;
+    await context.depend?.(observed, before, observedAspect);
+    context.trace?.record({ path: observed, at, before, aspect: observedAspect, opaque: source === 'function' });
+    return path;
+}
+
 /** Resolve both read and write addresses once, after the selector's upstream work. */
-export async function resolveField(field: Field, context: EvaluationContext, at: Path): Promise<Path> {
+export async function resolveField(field: Field, context: EvaluationContext, at: Path, source: ReadSource = 'current'): Promise<Path> {
     if (Array.isArray(field)) {return context.binding?.path.length ? [...context.binding.path, ...field] : field;}
     const { of, path } = field;
     if (typeof of === 'string') {return [...namedBinding(context, of).path, ...path];}
@@ -112,9 +130,8 @@ export async function resolveField(field: Field, context: EvaluationContext, at:
     const { key } = of;
     let value: Json | undefined;
     if (key.get) {
-        const selected = await resolveField(key.get, context, at);
-        await context.depend?.(selected);
-        context.trace?.record({ path: selected, at });
+        // The key's get selects the current address, even for a before read.
+        const selected = await readPath(key.get, context, at);
         value = getAt(context.state, selected);
     } else if (key.param) {
         context.trace?.record({ path: key.param, at, parameter: true });
@@ -122,8 +139,12 @@ export async function resolveField(field: Field, context: EvaluationContext, at:
     } else if (Object.hasOwn(key, 'literal')) {value = key.literal;}
     else {reject('scope-target');}
     const address = memberPath(scope, scope.relative, value);
-    await context.depend?.(address, false, 'exists');
-    context.trace?.record({ path: address, at, aspect: 'exists' });
-    if (getAt(context.state, address) === undefined) {reject('target-missing-member', { path: address, scope: of.in });}
+    // Current reads and writes require a live member. A historical address
+    // needs a live member only if it was absent at the start of the batch.
+    if (source === 'current' || (context.before !== undefined && getAt(context.before, address) === undefined)) {
+        await context.depend?.(address, false, 'exists');
+        context.trace?.record({ path: address, at, aspect: 'exists' });
+        if (getAt(context.state, address) === undefined) {reject('target-missing-member', { path: address, scope: of.in });}
+    }
     return [...address, ...path];
 }

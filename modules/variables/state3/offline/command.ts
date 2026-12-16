@@ -1,10 +1,10 @@
 import { parseArgs } from 'node:util';
 import { compileDefinition } from '../definition/compile.js';
-import { checkOpenings, initialize, settle } from '../engine/settle.js';
+import { checkOpenings, trySettlement } from '../engine/settle.js';
 import { equipmentExample } from '../definition/example.js';
 import { diagnostic } from '../engine/diagnostics.js';
 import { CARD_EXTENSION, FORMAT, definitionSchema } from '../definition/format.js';
-import type { Json, RunOptions } from '../types.js';
+import type { Json } from '../types.js';
 import { packCard, readBundle, readJson, writeDirectory } from './files.js';
 import { OFFLINE_COPY as C } from './copy.js';
 
@@ -32,9 +32,9 @@ export async function runCommand(args: string[]) {
             if (values.stage !== undefined && values.stage !== 'before' && values.stage !== 'after') {throw new Error(C.stage);}
             const opening = values.opening === undefined ? undefined : Number(values.opening);
             if (opening !== undefined && (!Number.isSafeInteger(opening) || opening < 0 || values.opening?.trim() === '')) {throw new Error(C.opening);}
-            const options: RunOptions = { stage: values.stage, prepared: values.prepared ? await readJson(values.prepared) as Json : undefined };
-            const initial = values.state ? { ok: true as const, state: await readJson(values.state) as Json } : await initialize(compiled, { opening });
-            return initial.ok ? await settle(compiled, initial.state, await readJson(argument), options) : initial;
+            const prepared = values.prepared ? await readJson(values.prepared) as Json : undefined;
+            const state = values.state ? await readJson(values.state) as Json : undefined;
+            return await trySettlement(compiled, await readJson(argument), { state, opening, stage: values.stage, prepared });
         }
         if (command === 'unpack') {
             await writeDirectory(argument, compiled.bundle);

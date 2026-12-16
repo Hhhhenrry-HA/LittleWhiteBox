@@ -44,6 +44,26 @@ test('K5: undo removes the last target transaction and every subsequent floor wi
 const receipt = (before: Json, state: Json) => makeReceipt({ before, revision: 1,
     result: { ok: true, state, changes: [], provenance: [], actions: [], diagnostics: [] } });
 
+test('undo after reload restores edits to their original slots across several insertions and removals', async () => {
+    const key = { id: 'key', count: 1 }, potion = { id: 'potion', count: 3 }, gem = { id: 'gem', count: 9 };
+    const loot = ['map', 'ring', 'coin', 'seal'].map(id => ({ id, count: 1 }));
+    const before = { bag: [key, potion, gem] };
+    const after = { bag: [...loot, key, { ...potion, count: 2 }, gem] };
+    const host = fixture();
+    accepted(await host.service.enable(bundle(before)));
+    accepted(await host.service.apply([{ op: 'set', path: ['bag'], value: after.bag }]));
+    host.load(JSON.parse(JSON.stringify(host.saved())));
+    assert.deepEqual(accepted(await host.service.undo({ all: true })).state, before);
+    assert.deepEqual(host.saved().state, before);
+
+    // Reversing a nested edit also needs to skip the original deleted slots.
+    const original = { bags: [{ items: [...loot, key, potion, gem] }] };
+    const edited = { bags: [{ items: [key, { ...potion, count: 2 }, gem] }] };
+    const stored = JSON.parse(JSON.stringify(difference(original, edited)));
+    assert.deepEqual(applyDifference(original, stored), edited);
+    assert.deepEqual(applyDifference(edited, stored, true), original);
+});
+
 test('K18/K5: persisted library deltas round-trip arbitrary JSON types, keys, duplicates and nested array edits', () => {
     const values: Json[] = [null, false, 0, '123', 'true', 'null', '[1,2]', '{"_t":"a"}', '中文\n😀',
         {}, { '0': [1], _t: 'a', '~_t': 'text', 'a/b~c': { '': true } },

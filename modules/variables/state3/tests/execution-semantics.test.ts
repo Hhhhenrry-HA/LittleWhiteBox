@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { compileDefinition } from '../definition/compile.js';
 import { settle } from '../engine/settle.js';
 import { accepted, fixture } from './fixture.js';
-import type { Action, Bundle, Definition, Expression, Json, JsonObject, Rule, Trigger } from '../types.js';
+import type { Action, Bundle, Definition, Diagnostic, Expression, Json, JsonObject, Rule, Trigger } from '../types.js';
 
 const get = (...path: string[]) => ({ get: path });
 const lit = (literal: Json) => ({ literal });
@@ -82,6 +82,50 @@ test('V01/V02/V04: a length observer waits only for structural writers, preservi
         rule('write', lit(7), ['a', 'length'])] }), [], { a: { length: 7 }, n: 7, s: 'text', count: 4 });
 });
 
+test('a selector keyed by array length reprices the next purchase in the same batch', async () => {
+    const prices = [10, 20, 30];
+    const shop = card({ coins: 100, purchases: [], prices, price: 0 }, {
+        scopes: { tiers: { items: ['prices'] } },
+        rules: [rule('price', { get: { of: { in: 'tiers', key: get('purchases', 'length') }, path: [] } })],
+        actions: ['0', '1'].map(index => action('buy' + index, {}, [
+            { path: ['coins'], value: op('subtract', get('coins'), get('price')) },
+            { path: ['purchases', index], value: lit('apple') },
+        ])),
+    });
+    const first = { action: 'buy0', params: {} };
+    await compare(shop, [first], { coins: 90, purchases: ['apple'], prices, price: 20 });
+    await compare(shop, [first, { action: 'buy1', params: {} }], { coins: 70, purchases: ['apple', 'apple'], prices, price: 30 });
+});
+
+test('a length constraint distinguishes a script append from an item replacement', async () => {
+    const shop = card({ cart: ['apple'], coins: 2 }, {
+        access: [{ path: ['coins'], direct: true, description: 'coins' }],
+        extensions: { scripts: { calculate: { enabled: true, title: 'cart', description: 'cart' } } },
+        constraints: [{ id: 'funds', description: 'funds', test: op('gte', get('coins'), op('length', get('cart'))) }],
+    });
+    shop.scripts = { calculate: `() => [{op: 'set', path: ['cart', '0'], value: 'pear'}]` };
+    const replacement = await compare(shop, [{ op: 'set', path: ['coins'], value: 0 }], 'constraint');
+    assert.equal(replacement.diagnostics[0].blame, 'input');
+    shop.scripts.calculate = `() => [{op: 'set', path: ['cart', '1'], value: 'pear'}]`;
+    await compare(shop, [{ op: 'set', path: ['coins'], value: 1 }], 'extension-calculation');
+    shop.scripts.calculate = `() => [{op: 'set', path: ['cart'], value: 1}]`;
+    const invalid = await compare(shop, [], 'extension-calculation');
+    const cause = invalid.diagnostics[0].cause as Diagnostic;
+    assert.equal(cause.code, 'expression-type');
+    assert.deepEqual(cause.fields, [{ path: ['coins'], value: 2 }, { path: ['cart'], value: 1 }]);
+});
+
+test('local function reads combine root array paths and explicit member fields', async () => {
+    const party = card({ difficulty: 3, team: { A: { hp: 7 } } }, {
+        functions: { power: { description: 'power', reads: [['difficulty'], { of: 'self', path: ['hp'] }] } },
+        scopes: { members: { each: ['team'], use: { rules: [rule('power', { call: 'power', args: [] })] } } },
+        actions: [action('raise', {}, [{ path: ['difficulty'], value: lit(4) }])],
+    });
+    party.functions.power = "(_, {get}) => get(['difficulty']) * get(['team', 'A', 'hp'])";
+    await compare(party, [], { difficulty: 3, team: { A: { hp: 7, power: 21 } } });
+    await compare(party, [{ action: 'raise', params: {} }], { difficulty: 4, team: { A: { hp: 7, power: 28 } } });
+});
+
 test('V04/V13: when a correction changes its own branch the next action follows the stable branch', async () => {
     const cap = rule('x', op('if', op('gt', get('x'), lit(50)), lit(20), op('min', get('x'), get('limit'))), ['x'], 'correct');
     const lower = action('lower', {}, [{ path: ['limit'], value: lit(10) }]);
@@ -146,6 +190,58 @@ test('V05/V07/V10/V13: roles distinguish equal objects, aliases and parents, and
     }
     b.definition.actions[0].conversions = [{ path: ['flag'], value: recipient }];
     assert.throws(() => compileDefinition(b), { code: 'scope-target' });
+});
+
+test('before distinguishes a new member from a missing target and a returning member', async () => {
+    const member = { of: { in: 'members', key: { param: ['id'] } }, path: [] };
+    const team = { A: { score: 7 } };
+    const party = card({ team, reward: 0 }, {
+        scopes: { members: { each: ['team'], use: {} } },
+        actions: [
+            action('join', {}, [{ create: { in: 'members', key: lit('B') }, value: lit({ score: 3 }) }]),
+            action('welcome', { id: { type: 'string' } }, [
+                { path: ['reward'], value: op('if', { before: member }, lit(0), lit(5)) },
+            ]),
+        ],
+    });
+    const welcome = (id: string) => ({ action: 'welcome', params: { id } });
+    await compare(party, [welcome('A')], { team, reward: 0 });
+    await compare(party, [welcome('B')], 'target-missing-member');
+    await compare(party, [{ action: 'join', params: {} }, welcome('B')], { team: { ...team, B: { score: 3 } }, reward: 5 });
+});
+
+test('a selected member removed earlier in the batch is available only through before', async () => {
+    const contribution = { of: { in: 'members', key: { param: ['id'] } }, path: ['contribution'] };
+    const party = card({ team: { A: { contribution: 42 } }, reward: 0 }, {
+        scopes: { members: { each: ['team'], use: {} } },
+        actions: [
+            action('leave', { who: { target: ['members'] } }, [{ remove: { of: 'who' } }]),
+            action('reward', { id: { type: 'string' } }, [{ path: ['reward'], value: { before: contribution } }]),
+            action('current', { id: { type: 'string' } }, [{ path: ['reward'], value: { get: contribution } }]),
+        ],
+    });
+    const leave = { action: 'leave', params: { who: 'A' } };
+    await compare(party, [leave, { action: 'reward', params: { id: 'A' } }], { team: {}, reward: 42 });
+    await compare(party, [leave, { action: 'current', params: { id: 'A' } }], 'target-missing-member');
+});
+
+test('a function selector grants access to the same address in both snapshots after removal', async () => {
+    const contribution = { of: { in: 'members', key: { param: ['id'] } }, path: ['contribution'] };
+    const party = card({ team: { A: { contribution: 42 } }, reward: 0 }, {
+        scopes: { members: { each: ['team'], use: {} } },
+        functions: { payout: { description: 'payout', reads: [contribution] } },
+        actions: [
+            action('leave', { who: { target: ['members'] } }, [{ remove: { of: 'who' } }]),
+            action('reward', { id: { type: 'string' } }, [{ path: ['reward'], value: { call: 'payout', args: [{ param: ['id'] }] } }]),
+        ],
+    });
+    party.functions.payout = `([id], {get, before}) => {
+        const path = ['team', id, 'contribution'];
+        return get(path) === undefined ? before(path) : 0;
+    }`;
+    const reward = (id: string) => ({ action: 'reward', params: { id } });
+    await compare(party, [{ action: 'leave', params: { who: 'A' } }, reward('A')], { team: {}, reward: 42 });
+    await compare(party, [reward('missing')], 'target-missing-member');
 });
 
 test('V06: a removed participant exits and a survivor moves, before still reads the old address', async () => {

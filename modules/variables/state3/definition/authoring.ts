@@ -10,7 +10,7 @@ import { CARD_EXTENSION, DEFINITION_FILE } from './format.js';
 import { variableBundleFromFiles, decodeBundle, type CardFile } from './card-files.js';
 import { digest } from './digest.js';
 import { compileDefinition } from './compile.js';
-import { checkOpenings, initialize, settle } from '../engine/settle.js';
+import { checkOpenings, trySettlement } from '../engine/settle.js';
 import { diagnostic, reject } from '../engine/diagnostics.js';
 
 export async function openDraft(): Promise<Draft> {
@@ -63,13 +63,9 @@ export async function checkDraft(draft: Draft, input: unknown = [], options: Che
         if (unknown !== undefined) {
             reject('unknown-check-option', { field: unknown.length > 120 ? unknown.slice(0, 120) + '…' : unknown, allowed: Object.keys(CHECK_OPTIONS) });
         }
-        const { signal, state, stage, prepared, opening, checkOnly } = options;
         const compiled = compileDefinition(draftBundle(draft));
-        if (checkOnly) {return checkOpenings(compiled, { signal });}
-        if (state !== undefined) {return settle(compiled, state, input, { signal, stage, prepared });}
-        const initial = await initialize(compiled, { signal, opening });
-        if (!initial.ok) {return initial;}
-        return settle(compiled, initial.state, input, { signal, stage, prepared });
+        if (options.checkOnly) {return checkOpenings(compiled, { signal: options.signal });}
+        return await trySettlement(compiled, input, options);
     } catch (error) {return { ok: false, diagnostics: [diagnostic(error)] };}
 }
 export async function saveCardDraft(draft: Draft) {
