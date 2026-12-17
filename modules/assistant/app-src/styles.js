@@ -695,7 +695,7 @@ export function injectAssistantStyles(rootId) {
             z-index: 10;
             top: calc(100% + 12px);
             left: 0;
-            width: 272px;
+            width: 320px;
             max-width: calc(100vw - 32px);
             max-height: calc(100dvh - 90px);
             overflow: auto;
@@ -707,17 +707,26 @@ export function injectAssistantStyles(rootId) {
             box-shadow: 0 10px 32px var(--xb-assistant-shadow);
             font-size: 13px;
         }
-        .xb-assistant-context-popover header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-        .xb-assistant-context-popover p { margin: 12px 0 0; font-size: 12px; line-height: 1.6; color: var(--xb-assistant-text-soft); }
-        .xb-assistant-context-popover .xb-assistant-context-total { font-size: 18px; font-variant-numeric: tabular-nums; color: var(--xb-assistant-text); }
-        .xb-assistant-model-usage { white-space: pre-line; font-variant-numeric: tabular-nums; }
-        .xb-assistant-turn-usage {
-            display: block;
-            margin-top: 8px;
+        .xb-assistant-context-popover header { display: flex; align-items: center; gap: 8px; }
+        .xb-assistant-context-popover header strong { flex: none; }
+        #xb-assistant-context-total { margin-left: auto; text-align: right; font-size: 15px; font-variant-numeric: tabular-nums; }
+        #xb-assistant-context-policy { margin: 2px 0 0; font-size: 12px; line-height: 1.6; color: var(--xb-assistant-text-soft); }
+        .xb-assistant-model-usage {
+            width: 100%;
+            margin-top: 12px;
+            border-top: 1px solid var(--xb-assistant-border);
+            padding-top: 8px;
+            border-spacing: 0;
+            text-align: right;
             font-size: 12px;
-            color: var(--xb-assistant-text-soft);
             font-variant-numeric: tabular-nums;
+            overflow-wrap: anywhere;
         }
+        .xb-assistant-model-usage :is(th, td) { padding: 3px 0; }
+        .xb-assistant-model-usage th { color: var(--xb-assistant-text-soft); font-weight: normal; text-align: inherit; white-space: nowrap; }
+        .xb-assistant-model-usage th:first-child { text-align: left; }
+        .xb-assistant-model-usage thead th:first-child { font-size: 13px; font-weight: bold; color: var(--xb-assistant-text); }
+        .xb-assistant-model-usage tr > :nth-child(2) { padding-inline: 8px; }
         .xb-assistant-mobile-actions { display: flex; flex-shrink: 0; gap: 4px; }
         .xb-assistant-toolbar .xb-assistant-mobile-settings { display: none; }
         .xb-assistant-chat-wrap {

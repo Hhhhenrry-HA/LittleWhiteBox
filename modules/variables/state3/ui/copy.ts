@@ -79,12 +79,14 @@ export const COPY = {
     },
     sources: AGENT_API_LABELS,
     undoReply: '撤销结算',
+    manualEdit: '玩家手动修改', undoManual: '撤销上一次手改', manualUndoConfirm: '撤销这次手动修改？',
+    floorTotal: '本楼合计', changeLog: '修改明细', cardOperation: '卡片操作', modelOperation: 'AI 结算', scriptOperation: '脚本操作',
     recomputeConfirm: (targets: RollbackTarget[]): string => {
         const floors = targets.map(({ index, current, alternatives }) => {
             const floor = COPY.floorResult(index);
             return alternatives ? floor + (current ? '（含其他回复）' : '的其他回复') : floor;
         });
-        return `将撤销${floors.join('、')}的结算。继续吗？`;
+        return `将撤销${floors.join('、')}的变量变化，包括手动修改。继续吗？`;
     },
     undoConfirm: '将撤销本条及之后的全部变量变化。继续吗？',
     added: '新增', removed: '删除', annotation: '提交说明',
@@ -161,7 +163,7 @@ export const COPY = {
     errors: {
         'model-delivery-unknown': '请求中断，未收到确认。',
         'opening-start-required': '这张卡按开场设置初值，请在只有开场白的新聊天中启用规则。',
-        'source-reserved': '此来源名称由开场初始化使用，请为卡内提交选择其他名称。',
+        'source-reserved': '此来源名称由系统使用，请为卡内提交选择其他名称。',
         'opening-index': '开场序号需要是从 0 开始的整数。',
         ...EXTENSION_COPY.errors,
         'stage-missing': '前后都更新的卡，需要给每个动作和可直接修改的字段指定阶段。',

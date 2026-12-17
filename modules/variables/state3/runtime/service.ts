@@ -7,7 +7,8 @@ import { initializeRoots, settle } from '../engine/settle.js';
 import { variableRoots } from './variables.js';
 import { reject, diagnostic } from '../engine/diagnostics.js';
 import { assertOwnedRoots, validateState, validationFailures } from '../engine/validation.js';
-import { checkpoint, digest, makeReceipt, rebase, recordOpeningSeedChanges, restoreOpeningSeeds, rewind, OPENING_SOURCE, isOpeningReceipt } from './history.js';
+import { checkpoint, digest, makeReceipt, rebase, recordOpeningSeedChanges, restoreOpeningSeeds, rewind, OPENING_SOURCE, PANEL_SOURCE, FOLLOW_UP_SOURCE, isOpeningReceipt, isPanelReceipt, updateScope, type UpdateScope } from './history.js';
+import { editCandidate, type PanelEdit } from './panel-edit.js';
 import { openingInput, openingSeedFields } from '../definition/openings.js';
 import type { BeforeUpdate, Compiled, History, HostAdapter, Json, JsonObject, Receipt, Result, RunOptions, Snapshot, Success, SwipeRecord } from '../types.js';
 import { modelSource } from '../definition/stages.js';
@@ -50,12 +51,12 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
             return target && addedRoots.includes(target[0]) || reads.some(({ path }) => addedRoots.includes(path[0]));
         }).map(failure => failure.issue);
     }
-    async function publish(snapshot: S, history: History, records: SwipeRecord[], result: Success, notify: boolean, hostSaves = false, invalidateFrom?: number): Promise<Success> {
+    async function publish(snapshot: S, history: History, records: SwipeRecord[], result: Success, notify: boolean, hostSaves = false, invalidateFrom?: number, native?: Record<string, Json | undefined>): Promise<Success> {
         assertCurrent(snapshot);
         // Validation and publication are synchronous. Only persistence may wait;
         // another selection must be able to restore this state while it waits.
         history.revision++;
-        const save = adapter.publish(snapshot, { state: result.state, history, records, ...(invalidateFrom === undefined ? {} : { invalidateFrom }) });
+        const save = adapter.publish(snapshot, { state: result.state, history, records, native, ...(invalidateFrom === undefined ? {} : { invalidateFrom }) });
         let persistence: Success['persistence'];
         try { if (!hostSaves) {await save();} }
         catch (error) { const cause = diagnostic(error); persistence = cause.code === 'save-unconfirmed' ? cause : { code: 'save-unconfirmed', cause }; }
@@ -66,30 +67,62 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
         }
         return published;
     }
-    async function rollback({ index, signal }: RunOptions & { index?: number } = {}, queuedReply = false): Promise<Success> {
+    function append(snapshot: S, result: Success, source: string, version: string, beforeUpdate?: BeforeUpdate, native?: Record<string, Json | undefined>) {
+        const { history, index } = snapshot;
+        if (!history) {reject('not-enabled');}
+        if (snapshot.records.slice(index + 1).some(record => record.entries.length)) {reject('stale-target');}
+        const records = clone(snapshot.records);
+        // A failed before attempt is a status marker, not a state change. Replace
+        // that marker atomically with the new outcome, keeping any intervening edits.
+        if (beforeUpdate) {
+            records[index].entries = records[index].entries.filter(entry => entry.beforeUpdate?.outcome !== 'failed');
+        }
+        const entries = records[index].entries;
+        const receipt = makeReceipt({ before: snapshot.state, result, source, revision: history.revision + 1,
+            retainParams: entries.some(entry => entry.beforeUpdate) });
+        if (isPanelReceipt(receipt)) {result.changes = displayChanges(receipt.delta);}
+        if (beforeUpdate) {receipt.beforeUpdate = clone(beforeUpdate);}
+        const latest = index === records.length - 1;
+        const updated = { ...clone(history), version };
+        if (!latest) {updated.checkpoints = [];}
+        recordOpeningSeedChanges(updated, receipt, records, result.displaced);
+        entries.push(receipt);
+        if (latest) {checkpoint(updated, result.state, index, receipt.revision);}
+        const hostSaves = latest && beforeUpdate !== undefined && ['applied', 'rejected', 'skipped'].includes(beforeUpdate.outcome);
+        return publish(snapshot, updated, records, { ...result, version, receipt }, true, hostSaves, undefined, native);
+    }
+    async function rollback({ index, signal }: RunOptions & { index?: number } = {},
+        { queuedReply = false, scope = 'suffix' }: { queuedReply?: boolean; scope?: Exclude<UpdateScope, 'append'> } = {}): Promise<Success> {
         const snapshot = adapter.capture(index), history = snapshot.history;
         adapter.assertMutable(snapshot, queuedReply); assertCurrent(snapshot); signal?.throwIfAborted();
         if (!history) {reject('not-enabled');}
-        const records = clone(snapshot.records), suffix = records.slice(snapshot.index).flatMap(record => record.entries.filter(entry => !isOpeningReceipt(entry)));
-        if (queuedReply ? !suffix.length : snapshot.lastReceiptIndex < snapshot.index) {return { ...success(clone(snapshot.state)), saved: true };}
+        const local = scope === 'swipe';
+        if (local && snapshot.records.slice(snapshot.index + 1).some(record => record.entries.length)) {reject('stale-target');}
+        const records = clone(snapshot.records), affected = local ? [records[snapshot.index]] : records.slice(snapshot.index);
+        const suffix = affected.flatMap(record => record.entries.filter(entry => !isOpeningReceipt(entry)));
+        if (local ? !suffix.length : snapshot.lastReceiptIndex < snapshot.index) {return { ...success(clone(snapshot.state)), saved: true };}
         const state = rewind(history, snapshot.state, suffix);
-        records.slice(snapshot.index).forEach(record => {record.entries = record.entries.filter(isOpeningReceipt);});
+        affected.forEach(record => {record.entries = record.entries.filter(isOpeningReceipt);});
         // Persist the real rollback before any model call or new rule execution.
         // Failure/cancellation after this point leaves the rolled-back state intact.
         const updated = { ...clone(history), checkpoints: [] };
         restoreOpeningSeeds(updated, suffix);
         const publication = publish(snapshot, updated, records,
-            { ...success(state), changes: displayChanges(difference(snapshot.state, state)), version: history.version }, true, false, queuedReply ? undefined : snapshot.index);
+            { ...success(state), changes: displayChanges(difference(snapshot.state, state)), version: history.version }, true, false, local ? undefined : snapshot.index);
         const rolledBack = adapter.capture(snapshot.index);
         const result = await publication;
         assertCurrent(rolledBack); adapter.assertMutable(rolledBack, queuedReply);
         return result;
     }
-    async function stage({ index, replace, signal, stage: preparedStage }: StageOptions = {}, runCommitted = true, queuedReply = false, onScript?: ExtensionBasis['onScript']) {
+    async function stage({ index, replace, signal, stage: preparedStage }: StageOptions = {},
+        { runCommitted = true, queuedReply = false, onScript, forModel = false }: {
+            runCommitted?: boolean; queuedReply?: boolean; onScript?: ExtensionBasis['onScript']; forModel?: boolean;
+        } = {}) {
         const snapshot = adapter.capture(index), history = snapshot.history;
+        if (forModel) {replace = updateScope(snapshot.records, snapshot.index) === 'suffix';}
         const compiled = compileDefinition(adapter.bundle());
         if (!history) {reject('not-enabled');}
-        const records = clone(snapshot.records), target = records[snapshot.index];
+        const records = snapshot.records, target = records[snapshot.index];
         if (!target) {reject('target-missing');}
         adapter.assertMutable(snapshot, queuedReply);
         // Replacement always means the whole floor and its suffix, not one source
@@ -106,20 +139,8 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
         async function commit(result: Success, source: string, beforeUpdate?: BeforeUpdate): Promise<Success> {
             if (consumed) {reject('stage-consumed');}
             assertCurrent(snapshot); adapter.assertMutable(snapshot, queuedReply); signal?.throwIfAborted();
-            if (records.slice(snapshot.index + 1).some(record => record.entries.length)) {reject('stale-target');}
-            const receipt = makeReceipt({ before: start, result, source, revision: history!.revision + 1,
-                retainParams: target.entries.some(entry => entry.beforeUpdate) });
-            if (beforeUpdate) {receipt.beforeUpdate = clone(beforeUpdate);}
-            const next = clone(records);
-            next[snapshot.index].entries = [...target.entries, receipt];
-            const state = result.state;
-            const updated: History = { ...clone(history!), version: digest(compiled.bundle), checkpoints: snapshot.index === records.length - 1 && !suffix.length ? clone(history!.checkpoints) : [] };
-            recordOpeningSeedChanges(updated, receipt, records, result.displaced);
             consumed = true;
-            if (snapshot.index === records.length - 1) {checkpoint(updated, state, snapshot.index, updated.revision + 1);}
-            const hostSaves = snapshot.index === records.length - 1 && beforeUpdate !== undefined
-                && ['applied', 'rejected', 'skipped'].includes(beforeUpdate.outcome);
-            const publication = publish(snapshot, updated, next, { ...result, state, version: updated.version, receipt }, true, hostSaves);
+            const publication = append(snapshot, result, source, digest(compiled.bundle), beforeUpdate);
             executionSnapshot = adapter.capture(snapshot.index);
             return publication;
         }
@@ -148,7 +169,7 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
             },
             async run(input: unknown, { preview = true, source = 'api', signal: runSignal, stage: updateStage = preparedStage, beforeUpdate, prepared }: ApplyOptions = {}): Promise<Result> {
                 if (consumed) {reject('stage-consumed');}
-                if (source === OPENING_SOURCE) {reject('source-reserved', { source });}
+                if (source === OPENING_SOURCE || source === PANEL_SOURCE) {reject('source-reserved', { source });}
                 assertCurrent(snapshot); adapter.assertMutable(snapshot, queuedReply);
                 const activeSignal = mergeAbortSignals(signal, runSignal) ?? undefined;
                 if (!preview && prepared !== undefined) {reject('prepared-preview-only');}
@@ -158,7 +179,7 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
                     const rolledBack = await rollback({ index: snapshot.index, signal: activeSignal });
                     if (rolledBack.saved === false) {return rolledBack;}
                     activeSignal?.throwIfAborted();
-                    return (await stage({ index: snapshot.index, signal: activeSignal }, runCommitted)).run(input,
+                    return (await stage({ index: snapshot.index, signal: activeSignal }, { runCommitted })).run(input,
                         { preview: false, source, stage: updateStage, signal: activeSignal, beforeUpdate });
                 }
                 if (!preview) {
@@ -180,8 +201,8 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
                 const published = await commit(result, source, beforeUpdate);
                 try { if (runCommitted) {await extensions.committed(published, updateStage, activeSignal, async input => {
                     assertExecutionCurrent(); activeSignal?.throwIfAborted();
-                    const next = await stage({ index: snapshot.index, signal: activeSignal }, false, queuedReply);
-                    const result = await next.run(input, { preview: false, source: 'script:committed', stage: updateStage, signal: activeSignal });
+                    const next = await stage({ index: snapshot.index, signal: activeSignal }, { runCommitted: false, queuedReply });
+                    const result = await next.run(input, { preview: false, source: FOLLOW_UP_SOURCE, stage: updateStage, signal: activeSignal });
                     assertExecutionCurrent = next.assertCurrent;
                     assertExecutionCurrent();
                     if (result.ok && result.committed) {
@@ -206,12 +227,20 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
         return staged;
     }
     return {
-        stage: (options?: StageOptions) => stage(options), rollback, authorize,
-        modelStage: (index: number | undefined, signal: AbortSignal | undefined, queued: boolean, onScript: ExtensionBasis['onScript']) =>
-            stage({ index, signal, replace: !queued }, true, queued, onScript),
+        stage: (options?: StageOptions) => stage(options), rollback, authorize, updateScope,
+        async editPanel(index: number, edits: PanelEdit[]) {
+            const snapshot = adapter.capture(index);
+            if (!snapshot.history) {reject('not-enabled');}
+            adapter.assertMutable(snapshot); assertCurrent(snapshot);
+            const { state, displaced, native } = editCandidate(snapshot, edits);
+            const result = { ...success(state), displaced };
+            return append(snapshot, result, PANEL_SOURCE, snapshot.history.version, undefined, native);
+        },
+        modelStage: (index: number | undefined, signal: AbortSignal | undefined, queued: boolean, onScript: ExtensionBasis['onScript'], preview: boolean) =>
+            stage({ index, signal }, { queuedReply: queued, onScript, forModel: preview }),
         compiled: (staged: object) => definitions.get(staged)!,
         async recordBefore(index: number, outcome: BeforeUpdate, options: RunOptions = {}) {
-            const staged = await stage({ index, replace: true, ...options });
+            const staged = await stage({ index, replace: outcome.outcome === 'undone', ...options }, { forModel: outcome.outcome === 'skipped' });
             return staged.recordBefore(outcome);
         },
         async inspect() {
@@ -308,13 +337,15 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
             if (all) {return rollback({ index: snapshot.index, signal });}
             const later = records.slice(snapshot.index + 1).flatMap(record => record.entries);
             const removed = target.entries.splice(removable, 1);
+            // A tail edit belongs only to the selected swipe. Alternatives did not use it.
+            const localEdit = isPanelReceipt(removed[0]) && snapshot.lastReceiptIndex === snapshot.index;
             const state = rewind(history, snapshot.state, [...removed, ...later]);
             records.slice(snapshot.index + 1).forEach(record => {record.entries = [];});
             signal?.throwIfAborted();
             const updated = { ...clone(history), checkpoints: [] };
             restoreOpeningSeeds(updated, [...removed, ...later]);
             return publish(snapshot, updated, records,
-                { ...success(state), changes: displayChanges(difference(snapshot.state, state)), version: history.version }, true, false, snapshot.index);
+                { ...success(state), changes: displayChanges(difference(snapshot.state, state)), version: history.version }, true, false, localEdit ? undefined : snapshot.index);
         },
         async restoreSelection(previous: Receipt[], next: Receipt[] = [], { check = false, signal }: RunOptions & { check?: boolean } = {}): Promise<Result | undefined> {
             const snapshot = adapter.capture(), history = snapshot.history;

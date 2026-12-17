@@ -350,14 +350,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/variables-v3.md",
       "relativePath": "docs/user/variables-v3.md",
       "extension": ".md",
-      "sizeBytes": 37403
+      "sizeBytes": 39132
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/variables.md",
       "relativePath": "docs/user/variables.md",
       "extension": ".md",
-      "sizeBytes": 16601
+      "sizeBytes": 16760
     },
     {
       "source": "littlewhitebox",
@@ -1624,7 +1624,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/ui/model-usage.js",
       "relativePath": "modules/agent-core/ui/model-usage.js",
       "extension": ".js",
-      "sizeBytes": 1397
+      "sizeBytes": 1540
     },
     {
       "source": "littlewhitebox",
@@ -1848,7 +1848,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/main.js",
       "relativePath": "modules/assistant/app-src/main.js",
       "extension": ".js",
-      "sizeBytes": 85900
+      "sizeBytes": 86171
     },
     {
       "source": "littlewhitebox",
@@ -1876,7 +1876,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime.js",
       "relativePath": "modules/assistant/app-src/runtime.js",
       "extension": ".js",
-      "sizeBytes": 54694
+      "sizeBytes": 54646
     },
     {
       "source": "littlewhitebox",
@@ -1911,7 +1911,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime/context-stats.js",
       "relativePath": "modules/assistant/app-src/runtime/context-stats.js",
       "extension": ".js",
-      "sizeBytes": 5537
+      "sizeBytes": 6213
     },
     {
       "source": "littlewhitebox",
@@ -1925,7 +1925,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime/history-compaction.js",
       "relativePath": "modules/assistant/app-src/runtime/history-compaction.js",
       "extension": ".js",
-      "sizeBytes": 19361
+      "sizeBytes": 19662
     },
     {
       "source": "littlewhitebox",
@@ -2065,7 +2065,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/styles.js",
       "relativePath": "modules/assistant/app-src/styles.js",
       "extension": ".js",
-      "sizeBytes": 95461
+      "sizeBytes": 95995
     },
     {
       "source": "littlewhitebox",
@@ -2079,7 +2079,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/activity-copy.js",
       "relativePath": "modules/assistant/app-src/ui/activity-copy.js",
       "extension": ".js",
-      "sizeBytes": 4539
+      "sizeBytes": 4693
     },
     {
       "source": "littlewhitebox",
@@ -2107,7 +2107,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/chat-ui.js",
       "relativePath": "modules/assistant/app-src/ui/chat-ui.js",
       "extension": ".js",
-      "sizeBytes": 36401
+      "sizeBytes": 36006
     },
     {
       "source": "littlewhitebox",
@@ -2128,7 +2128,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/compaction-row.js",
       "relativePath": "modules/assistant/app-src/ui/compaction-row.js",
       "extension": ".js",
-      "sizeBytes": 1266
+      "sizeBytes": 1270
     },
     {
       "source": "littlewhitebox",
@@ -2156,7 +2156,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/context-meter.js",
       "relativePath": "modules/assistant/app-src/ui/context-meter.js",
       "extension": ".js",
-      "sizeBytes": 3542
+      "sizeBytes": 3748
     },
     {
       "source": "littlewhitebox",
@@ -2765,7 +2765,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/compaction-integrity.test.js",
       "relativePath": "modules/assistant/tests/compaction-integrity.test.js",
       "extension": ".js",
-      "sizeBytes": 17715
+      "sizeBytes": 18516
     },
     {
       "source": "littlewhitebox",
@@ -2779,7 +2779,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/context-stats.test.js",
       "relativePath": "modules/assistant/tests/context-stats.test.js",
       "extension": ".js",
-      "sizeBytes": 1142
+      "sizeBytes": 2426
     },
     {
       "source": "littlewhitebox",
@@ -13496,7 +13496,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/README.md",
       "relativePath": "modules/variables/state3/README.md",
       "extension": ".md",
-      "sizeBytes": 5829
+      "sizeBytes": 6895
     },
     {
       "source": "littlewhitebox",
@@ -13657,7 +13657,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/engine/effects.ts",
       "relativePath": "modules/variables/state3/engine/effects.ts",
       "extension": ".ts",
-      "sizeBytes": 11642
+      "sizeBytes": 11693
     },
     {
       "source": "littlewhitebox",
@@ -13804,7 +13804,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/index.ts",
       "relativePath": "modules/variables/state3/index.ts",
       "extension": ".ts",
-      "sizeBytes": 25808
+      "sizeBytes": 28968
     },
     {
       "source": "littlewhitebox",
@@ -13846,7 +13846,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/model/updater.ts",
       "relativePath": "modules/variables/state3/model/updater.ts",
       "extension": ".ts",
-      "sizeBytes": 22136
+      "sizeBytes": 22392
     },
     {
       "source": "littlewhitebox",
@@ -13909,7 +13909,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/runtime/before-result.ts",
       "relativePath": "modules/variables/state3/runtime/before-result.ts",
       "extension": ".ts",
-      "sizeBytes": 1063
+      "sizeBytes": 1576
     },
     {
       "source": "littlewhitebox",
@@ -13923,14 +13923,28 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/runtime/history.ts",
       "relativePath": "modules/variables/state3/runtime/history.ts",
       "extension": ".ts",
-      "sizeBytes": 6321
+      "sizeBytes": 7613
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/runtime/host.ts",
       "relativePath": "modules/variables/state3/runtime/host.ts",
       "extension": ".ts",
-      "sizeBytes": 21237
+      "sizeBytes": 21370
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/runtime/panel-edit.ts",
+      "relativePath": "modules/variables/state3/runtime/panel-edit.ts",
+      "extension": ".ts",
+      "sizeBytes": 1573
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/runtime/panel.ts",
+      "relativePath": "modules/variables/state3/runtime/panel.ts",
+      "extension": ".ts",
+      "sizeBytes": 877
     },
     {
       "source": "littlewhitebox",
@@ -13951,14 +13965,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/runtime/reply-tasks.ts",
       "relativePath": "modules/variables/state3/runtime/reply-tasks.ts",
       "extension": ".ts",
-      "sizeBytes": 16909
+      "sizeBytes": 17143
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/runtime/service.ts",
       "relativePath": "modules/variables/state3/runtime/service.ts",
       "extension": ".ts",
-      "sizeBytes": 25601
+      "sizeBytes": 27788
     },
     {
       "source": "littlewhitebox",
@@ -13972,7 +13986,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/runtime/variables.ts",
       "relativePath": "modules/variables/state3/runtime/variables.ts",
       "extension": ".ts",
-      "sizeBytes": 1937
+      "sizeBytes": 1705
     },
     {
       "source": "littlewhitebox",
@@ -14490,7 +14504,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/tests/before-generation.test.ts",
       "relativePath": "modules/variables/state3/tests/before-generation.test.ts",
       "extension": ".ts",
-      "sizeBytes": 50236
+      "sizeBytes": 51811
     },
     {
       "source": "littlewhitebox",
@@ -14623,7 +14637,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/tests/host.test.ts",
       "relativePath": "modules/variables/state3/tests/host.test.ts",
       "extension": ".ts",
-      "sizeBytes": 114830
+      "sizeBytes": 128359
     },
     {
       "source": "littlewhitebox",
@@ -14665,7 +14679,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/tests/native-results.test.ts",
       "relativePath": "modules/variables/state3/tests/native-results.test.ts",
       "extension": ".ts",
-      "sizeBytes": 7589
+      "sizeBytes": 8642
     },
     {
       "source": "littlewhitebox",
@@ -14707,7 +14721,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/tests/recovery-controls.test.ts",
       "relativePath": "modules/variables/state3/tests/recovery-controls.test.ts",
       "extension": ".ts",
-      "sizeBytes": 17687
+      "sizeBytes": 17759
     },
     {
       "source": "littlewhitebox",
@@ -14735,7 +14749,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/tests/result-dialog.test.ts",
       "relativePath": "modules/variables/state3/tests/result-dialog.test.ts",
       "extension": ".ts",
-      "sizeBytes": 12096
+      "sizeBytes": 14319
     },
     {
       "source": "littlewhitebox",
@@ -14819,7 +14833,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/types.ts",
       "relativePath": "modules/variables/state3/types.ts",
       "extension": ".ts",
-      "sizeBytes": 10032
+      "sizeBytes": 10263
     },
     {
       "source": "littlewhitebox",
@@ -14840,7 +14854,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/copy.ts",
       "relativePath": "modules/variables/state3/ui/copy.ts",
       "extension": ".ts",
-      "sizeBytes": 28214
+      "sizeBytes": 28509
     },
     {
       "source": "littlewhitebox",
@@ -14868,21 +14882,21 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/result-dialog.ts",
       "relativePath": "modules/variables/state3/ui/result-dialog.ts",
       "extension": ".ts",
-      "sizeBytes": 11524
+      "sizeBytes": 12175
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/result.ts",
       "relativePath": "modules/variables/state3/ui/result.ts",
       "extension": ".ts",
-      "sizeBytes": 13625
+      "sizeBytes": 15289
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/settings.ts",
       "relativePath": "modules/variables/state3/ui/settings.ts",
       "extension": ".ts",
-      "sizeBytes": 23427
+      "sizeBytes": 23527
     },
     {
       "source": "littlewhitebox",
@@ -15246,7 +15260,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/variables-panel-copy.js",
       "relativePath": "modules/variables/variables-panel-copy.js",
       "extension": ".js",
-      "sizeBytes": 388
+      "sizeBytes": 693
     },
     {
       "source": "littlewhitebox",
@@ -15267,7 +15281,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/variables-panel.js",
       "relativePath": "modules/variables/variables-panel.js",
       "extension": ".js",
-      "sizeBytes": 40400
+      "sizeBytes": 44577
     },
     {
       "source": "littlewhitebox",

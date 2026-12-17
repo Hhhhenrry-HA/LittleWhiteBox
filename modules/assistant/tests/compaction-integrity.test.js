@@ -30,7 +30,6 @@ function harness({ messages, summary = '', threshold = 2500, inputLimit = 5000, 
     const controller = createHistoryCompactionController({ createRequestRetry: () => createModelRequestRetry({ wait: async () => {} }), state, render() {}, persistSession() { saved.push(structuredClone(state)); return saveResult; }, showToast() {},
         getActiveProviderConfig: () => providerConfig, formatToolResultDisplay: format, buildTextWithAttachmentSummary: text => text,
         compactionThreshold: () => threshold, requestInputLimit: () => inputLimit,
-        buildContextMeterLabel: () => '',
         toProviderMessages: (messages, { historySummary = currentHistorySummary(state) } = {}) => [...(historySummary ? [{ role: 'system', content: historySummary }] : []), ...buildProviderMessagesFromHistory(messages)],
         updateContextStats(messages) { state.contextStats = { usedTokens: estimateConversationTokens({ messages, providerConfig }), budgetTokens: 256000 }; },
     });
@@ -187,6 +186,20 @@ test('a parallel batch above the raw cap is archived whole even below the trigge
     h.state.messages.push(...cycle('small', 100));
     await h.run();
     assert.equal(h.requests.length, count);
+});
+
+// Lost usage: invalidate the old input only on commit, never discard paid summary usage.
+test('a checkpoint only replaces the prior context measurement when it commits', async () => {
+    for (const ok of [true, false]) {
+        const h = harness({ saveResult: { ok, error: 'quota' },
+            respond: () => ({ ...summaryResult('memory'), usage: { input_tokens: 300 } }) });
+        h.state.modelUsage = { last: { inputTokens: 9000 }, total: { inputTokens: 9000 } };
+        if (ok) await h.run();
+        else await assert.rejects(h.run(), error => error.compactionReported === true);
+        assert.equal(h.saved.at(-1).modelUsage.last, undefined);
+        assert.equal(h.state.modelUsage.last?.inputTokens, ok ? undefined : 9000);
+        assert.equal(h.state.modelUsage.total.inputTokens, 9000 + h.requests.length * 300);
+    }
 });
 
 test('a failed checkpoint write restores tool evidence and the previous summary before reporting the failure', async () => {

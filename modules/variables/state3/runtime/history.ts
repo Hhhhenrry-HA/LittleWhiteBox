@@ -9,7 +9,22 @@ export { difference, applyDifference } from '../engine/difference.js';
 export { digest } from '../definition/digest.js';
 
 export const OPENING_SOURCE = 'opening';
+export const PANEL_SOURCE = 'player:panel';
+export const FOLLOW_UP_SOURCE = 'script:committed';
 export const isOpeningReceipt = (receipt: Receipt) => receipt.source === OPENING_SOURCE;
+export const isPanelReceipt = (receipt: Receipt) => receipt.source === PANEL_SOURCE;
+export type UpdateScope = 'append' | 'swipe' | 'suffix';
+/**
+ * Only a completed settlement or dependent later progress makes this a recomputation.
+ * Unselected siblings and the way the request was scheduled never decide the scope.
+ */
+export function updateScope(records: SwipeRecord[], index: number, intent: 'settle' | 'continue' = 'settle'): UpdateScope {
+    if (intent === 'continue') {return 'swipe';}
+    const settled = records[index]?.entries.some(entry => entry.beforeUpdate
+        ? entry.beforeUpdate.outcome !== 'failed'
+        : entry.source === modelSource('after') || entry.source === modelSource('before'));
+    return settled || records.slice(index + 1).some(record => record.entries.length) ? 'suffix' : 'append';
+}
 export const effectiveDelta = (receipt: Receipt) => Object.hasOwn(receipt, 'applied') ? receipt.applied! : receipt.delta;
 
 function applyOpeningSeedChanges(history: History, receipt: Receipt) {
@@ -63,25 +78,30 @@ export function receiptResult(state: Json, receipt: Receipt): Success {
 }
 
 /** Project a whole floor from its existing receipts. The combined receipt is never saved. */
-export function recordResult(state: Json, records: SwipeRecord[], index: number): Success | undefined {
-    const entries = records[index]?.entries;
+export function recordResult(state: Json, records: SwipeRecord[], index: number, range?: { start: number; end: number }): Success | undefined {
+    const floor = records[index]?.entries;
+    const entries = range ? floor?.slice(range.start, range.end) : floor;
     if (!entries?.length) {return;}
-    const observed = restore(state, records.slice(index + 1).flatMap(record => record.entries), true);
+    const later = records.slice(index + 1).flatMap(record => record.entries);
+    const observed = restore(state, range ? [...floor.slice(range.end), ...later] : later, true);
     const before = restore(observed, entries, true);
-    // Native manual edits are not settlement facts. Reapply only recorded effects.
+    // External writes are not settlement facts. Reapply only recorded effects.
     const after = restore(before, entries);
-    const owner = entries.find(entry => entry.beforeUpdate) ?? entries.at(-1)!;
+    const owner = entries.find(entry => entry.beforeUpdate)
+        ?? [...entries].reverse().find(entry => !isPanelReceipt(entry) && !isOpeningReceipt(entry)) ?? entries.at(-1)!;
     const receipt = { ...clone(owner), revision: entries.at(-1)!.revision, delta: difference(before, after), actions: entries.flatMap(entry => clone(entry.actions)) };
     delete receipt.applied;
     delete receipt.openingSeeds;
-    return receiptResult(after, receipt);
+    const result = receiptResult(after, receipt);
+    if (entries.some(isPanelReceipt)) {result.breakdown = entries;}
+    return result;
 }
 
 /** Checkpoints accelerate a verified uninterrupted suffix only. */
 export function rewind(history: History, state: Json, entries: Receipt[]): Json {
     const point = history.checkpoints.find(candidate => entries.length === history.revision - candidate.revision
         && entries.every((entry, index) => entry.revision === candidate.revision + index + 1));
-    // Native panel/scripts can edit variables without making a 3.0 receipt.
+    // External scripts can edit variables without making a 3.0 receipt.
     return point && equal(restore(point.state, entries), state) ? clone(point.state) : restore(state, entries, true);
 }
 

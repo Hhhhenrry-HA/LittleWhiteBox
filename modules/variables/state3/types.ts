@@ -99,8 +99,12 @@ export interface SubmissionItem {
     status: 'static-passed' | 'passed' | 'rejected' | 'unchecked';
     diagnostics?: Diagnostic[];
 }
-export interface Failure { ok: false; diagnostics: Diagnostic[]; items?: SubmissionItem[]; extensions?: ExtensionDetails }
-export interface Success {
+interface FloorHistory {
+    /** Live projection of the selected swipe, independent of the last attempt. */
+    breakdown?: readonly Receipt[];
+}
+export interface Failure extends FloorHistory { ok: false; diagnostics: Diagnostic[]; items?: SubmissionItem[]; extensions?: ExtensionDetails }
+export interface Success extends FloorHistory {
     ok: true; state: Json; changes: Change[]; provenance: (Change & { source: Source })[];
     actions: { id: string; params?: JsonObject }[]; diagnostics: Diagnostic[];
     displaced?: Path[];
@@ -152,6 +156,6 @@ export interface HostAdapter<S extends Snapshot = Snapshot> {
     capture(index?: number, additionalRoots?: string[]): S;
     isCurrent(snapshot: S): boolean;
     assertMutable(snapshot: S, queuedReply?: boolean): void;
-    publish(snapshot: S, update: { state: Json; history: History; records: SwipeRecord[]; invalidateFrom?: number }): () => Promise<void>;
+    publish(snapshot: S, update: { state: Json; history: History; records: SwipeRecord[]; invalidateFrom?: number; native?: Record<string, Json | undefined> }): () => Promise<void>;
     committed?(result: Success): void;
 }

@@ -1,4 +1,5 @@
 import { createModelRequestRetry } from './model-retry.js';
+import { invalidateContextUsage } from './context-stats.js';
 import { chatWithUsage, recordModelUsage } from '../../../agent-core/runtime/prompt-cache-usage.js';
 import { resetMessageWindow } from '../../../agent-core/ui/message-windowing.js';
 import { checkpointText, currentCheckpoint, turnStartCheckpoint } from '../state/compaction-history.js';
@@ -305,7 +306,12 @@ export function createHistoryCompactionController(deps) {
                 state.archivedSkillIds = loadedSkillIds(range.archived, previous.archivedSkillIds);
             }
             state.compactions = [...(previous.compactions || []), record];
-            if (!record.skipped) updateContextStats(next, tools);
+            if (!record.skipped) {
+                // Roll back the last input on save failure, keeping any summary usage already incurred.
+                previous.modelUsage = state.modelUsage;
+                invalidateContextUsage(state);
+                updateContextStats(next, tools);
+            }
             state.compactionPending = false;
             const saved = await persistSession();
             if (saved?.ok === false) throw new Error(ACTIVITY_COPY.compactionSaveFailed(saved.error));

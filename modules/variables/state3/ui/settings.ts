@@ -267,11 +267,11 @@ export function createState3Page(api: State3Api, rollbackTargets: (index: number
                     const isBefore = task ? task.stage === 'before' : floor === beforeIndex;
                     const latest = floor === (isBefore ? beforeIndex : index);
                     const busy = task ? !task.finished : status.busy && floor === busyIndex;
-                    const unsettled = !last || last.ok && !last.receipt;
+                    const unsettled = !last || last.ok && !last.receipt && last.saved !== false;
                     const stage = resultStage(busy ? undefined : last, isBefore ? 'before' : 'after')!;
                     const label = step && (busy || step.phase === 'cancelled' || !latest && !last && step.phase !== 'success') ? COPY.phaseLabel(step)
                         : busy ? COPY.phaseLabel(status) : item?.edited || task?.edited ? COPY.messageEdited
-                        : unsettled && !task?.finished ? COPY.unsettled : resultLabel(last, task);
+                        : unsettled && (last || !task?.finished) ? COPY.unsettled : resultLabel(last, task);
                     if (!latest && task?.finished && !task.unsaved) {
                         const sibling = floorTarget.nextElementSibling as HTMLElement | null;
                         const history = sibling && stale.has(sibling) && sibling.dataset.history && sibling.dataset.floor === String(floor)
@@ -297,14 +297,14 @@ export function createState3Page(api: State3Api, rollbackTargets: (index: number
                     const skip = () => control('skipBefore', () => api.skipBefore(floor), confirmReplacement);
                     if (busy) {group.append(control('cancel', () => task && cancelTask ? cancelTask(floor) : api.cancel()));}
                     else if (!pending && (latest || task?.unsaved) && last?.ok && last.saved === false) {group.append(control('retrySave', () => api.retrySave()));}
-                    else if (!latest || pending) { /* No concurrent writes; previous results remain readable. */ }
+                    else if (!latest || pending || !updates.includes(isBefore ? 'before' : 'after')) { /* Results only. */ }
                     else if (status.retryIndex === floor) {
                         group.append(calculate('retryCalculation'));
                         if (isBefore) {group.append(skip());}
                     }
                     else if (last && (!last.ok || last.receipt?.beforeUpdate?.outcome === 'failed')) {
                         group.append(calculate('retryCalculation')); if (isBefore) {group.append(skip());}
-                    } else if (unsettled) {
+                    } else if (unsettled || item?.firstUpdate && resultStage(last) !== 'opening') {
                         group.append(calculate('settle')); if (isBefore) {group.append(skip());}
                     } else if (resultStage(last) !== 'opening' || updates.includes('after')) {group.append(calculate(resultStage(last) === 'opening' ? 'settle' : 'recompute'));}
                     if (last || task) {group.append(control('result', () => resultDialog.open(floor)));}

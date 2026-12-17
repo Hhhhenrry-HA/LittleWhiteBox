@@ -664,6 +664,29 @@ test('B10: actions without net changes and empty submissions with rule changes b
     }
 });
 
+// Prose and the after updater must both receive the real cost, even when manual edits cancel the whole floor.
+test('panel edits outside a before action are not attributed to it after reload', async t => {
+    const h = await harness(); t.after(() => h.dispose());
+    const bundle = h.f.saved().card;
+    bundle.definition.access.filter(entry => entry.direct).forEach(entry => {entry.stages = ['before', 'after'];});
+    h.f.setCard(bundle);
+    h.append({ is_user: true, mes: 'Take one damage.', name: 'Player' });
+    const path = ['hero', 'health'];
+    await h.f.service.editPanel(1, [{ path, value: 35 }]);
+    h.answer(() => ({ completion: 'complete', toolCalls: [{ name: 'write',
+        arguments: JSON.stringify({ state: [{ op: 'inc', path, delta: -1 }] }) }] }));
+    accepted(await h.updater.update({ index: 1, stage: 'before' }));
+    await h.f.service.editPanel(1, [{ path, value: 80 }]);
+    h.reopen(); await h.generate('regenerate');
+    const outcome = JSON.parse(h.prose.at(-1)!.prompt.split('\n').slice(1).join('\n'));
+    assert.deepEqual(outcome.changes, [{ path, before: 35, after: 34, removed: false }]);
+    h.append({ mes: 'One hit landed.', name: 'Hero' });
+    h.answer(() => ({ completion: 'complete', toolCalls: [{ name: 'write', arguments: '{"state":[],"noChangeReason":"No new changes."}' }] }));
+    accepted(await h.updater.update({ stage: 'after', index: 2 }));
+    assert.deepEqual(mounted(h.requests[1], 'read_manuscript').beforeUpdate, outcome);
+    assert.equal(mounted(h.requests[1], 'read_writing_guide').state.hero.health, 80);
+});
+
 // B11: accepted before actions retain their executed parameters in prose and
 // after requests, including after reload and without net changes (lost facts / wrong story).
 test('B11: no-change before actions keep converted parameters across reload and after handoff', async t => {

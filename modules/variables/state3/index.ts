@@ -10,12 +10,14 @@ import { createHostAdapter, state3Context as getContext, inGroup, latestUserInde
 import { compileDefinition } from './definition/compile.js';
 import { trySettlement } from './engine/settle.js';
 import { diagnostic, reject } from './engine/diagnostics.js';
-import { recordResult, isOpeningReceipt } from './runtime/history.js';
+import { recordResult, isOpeningReceipt, isPanelReceipt } from './runtime/history.js';
+import { connectPanel, notifyPanel } from './runtime/panel.js';
 import { openDraft, saveDraft, checkDraft, saveCardDraft, exportRules, prepareRuleImport, importRules } from './definition/authoring.js';
 import { onRulesSaved } from './definition/card-host.js';
 import { createRuleRefresh } from './definition/refresh.js';
 import { currentCard, readCharacter } from '../../card-workspace/host.js';
 import { createState3Page } from './ui/settings.js';
+import type { FloorResult } from './ui/result-dialog.js';
 import { notifyError } from './ui/notifications.js';
 import { CHAT_KEY, CARD_EXTENSION } from './definition/format.js';
 import { createState3Macros } from './model/macros.js';
@@ -43,6 +45,12 @@ export function initState3() {
     let newChat: { chat: ChatMessage[]; metadata: object } | undefined;
     let openingWork: { epoch: AbortController; promise: Promise<Result | undefined> } | undefined;
     let resultSequence = 0;
+    let writes = 0;
+    async function writing<T>(work: () => Promise<T>) {
+        writes++; notifyPanel();
+        try {return await work();}
+        finally {writes--; notifyPanel();}
+    }
     const adapter = createHostAdapter({ confirmed: () => replies.confirmed() });
     const topology = new MutationObserver(() => { if (adapter.rememberOrder()) {replies.checkIdle(); refresh();} });
     const chatElement = document.getElementById('chat');
@@ -101,14 +109,21 @@ export function initState3() {
     };
     const stopRulesSaved = onRulesSaved(rulesChanged);
     const reloadRules = createRuleRefresh({ current: currentCard, read: readCharacter, changed: rulesChanged });
+    const autoAfter = () => readSettings().auto && adapter.bundle().definition.updates.includes('after');
     const replies: ReturnType<typeof createReplyTasks> = createReplyTasks({
         context: getContext,
-        enabled: () => state3Selected() && !inGroup(getContext()) && Boolean(getContext().chatMetadata[CHAT_KEY])
-            && readSettings().auto && adapter.bundle().definition.updates.includes('after'),
+        enabled: intent => state3Selected() && !inGroup(getContext()) && Boolean(getContext().chatMetadata[CHAT_KEY])
+            && (intent === 'continue' || autoAfter()),
         busy: () => updater.status().busy,
         retryIndex: () => updater.status().retryIndex,
         idle: signal => waitForAfterAiReady(String(getContext().chatId), signal),
-        run: (index, signal): Promise<Result> => retain(updater.update({ stage: 'after', index, signal, queued: true }), index),
+        run: (index, signal, intent): Promise<Result> => {
+            // A completed continuation invalidates its swipe even with automatic requests off.
+            if (intent === 'continue' && !autoAfter()) {
+                return retain(service.rollback({ index, signal }, { queuedReply: true, scope: 'swipe' }), index);
+            }
+            return retain(updater.update({ stage: 'after', index, signal, queued: true, intent }), index);
+        },
         refresh,
         observe: work => observeBackgroundTask(report(work), { source: import.meta.url, operation: 'afterGeneration' }),
     });
@@ -119,15 +134,22 @@ export function initState3() {
     const before = createBeforeGeneration({ adapter, service, updater, retain, refresh, report, ready: openingReady, drainReplies: replies.drain });
     const writable = () => { available(); if (before.status().busy || replies.running) {reject('commit-busy');} };
     const api: State3Api = {
-        stage(options) { writable(); return service.stage(owned(options)); },
-        apply(input, options) { writable(); return retain(service.apply(input, owned(options)), options?.index); },
+        async stage(options) {
+            writable();
+            const staged = await service.stage(owned(options));
+            const run = staged.run;
+            staged.run = (input, settings) => settings?.preview === false
+                ? writing(() => run(input, settings)) : run(input, settings);
+            return staged;
+        },
+        apply(input, options) { writable(); return writing(() => retain(service.apply(input, owned(options)), options?.index)); },
         // Previews never replace the live result or its pending save.
         async preview(input, options) {
             available();
             try { return await service.preview(input, owned(options)); }
             catch (error) { return { ok: false, diagnostics: [diagnostic(error)] }; }
         },
-        undo(options) { writable(); return retain(service.undo(owned(options)), options?.index); },
+        undo(options) { writable(); return writing(() => retain(service.undo(owned(options)), options?.index)); },
         inspect: () => service.inspect(),
         openingIndex: adapter.openingIndex,
         async enable(options) {
@@ -185,20 +207,48 @@ export function initState3() {
             await openCardWorkspace({ variables: true, version: '3.0', ...options });
         },
     };
-    page = createState3Page(api, adapter.rollbackTargets);
+    const disconnectPanel = connectPanel({
+        enabled: () => state3Selected() && !inGroup(getContext()),
+        busy: () => Boolean(writes || isGenerating() || openingWork?.epoch === lifecycle || before.status().busy || replies.running),
+        edit(edits) {
+            writable();
+            if (writes) {reject('commit-busy');}
+            const ctx = getContext(), epoch = lifecycle;
+            let index = ctx.chat.length - 1;
+            while (index >= 0 && ctx.chat[index].is_system) {index--;}
+            if (index < 0) {reject('target-missing');}
+            return writing(async () => {
+                const result = await service.editPanel(index, edits);
+                if (epoch === lifecycle && !epoch.signal.aborted) {
+                    lastResult = result; resultMessage = ctx.chat[index];
+                    refresh();
+                    document.dispatchEvent(new CustomEvent('lwb:state3:committed', { detail: structuredClone(result) }));
+                }
+                return result;
+            });
+        },
+        retrySave: () => api.retrySave(),
+    });
+    page = createState3Page(api, index => {
+        const snapshot = adapter.view();
+        return snapshot && service.updateScope(snapshot.records, index) === 'suffix' ? adapter.rollbackTargets(index) : [];
+    });
     function refresh() {
         if (lifecycle.signal.aborted) {return;}
+        notifyPanel();
         if (!state3Selected() || inGroup(getContext())) { document.querySelectorAll('.lwb-state3-controls').forEach(node => node.remove()); return; }
         try {
             const snapshot = adapter.view();
             if (!snapshot) { document.querySelectorAll('.lwb-state3-controls').forEach(node => node.remove()); return; }
             const ctx = getContext(), definition = adapter.bundle().definition, updates = definition.updates;
             const userIndex = latestUserIndex(ctx.chat);
-            const beforeIndex = updates.includes('before') && ctx.chat[userIndex]?.mes?.trim() ? userIndex : -1;
+            const showUser = updates.includes('before') && ctx.chat[userIndex]?.mes?.trim() || snapshot.records[userIndex]?.entries.some(isPanelReceipt);
+            const beforeIndex = showUser ? userIndex : -1;
             const floors = beforeIndex >= 0 && beforeIndex !== snapshot.index ? [beforeIndex, snapshot.index] : [snapshot.index];
-            const results = floors.flatMap(index => {
+            const results: FloorResult[] = floors.flatMap(index => {
                 const projected = recordResult(snapshot.state, snapshot.records, index), receipt = projected?.receipt;
-                return receipt ? [{ index, result: (receipt.id === beforeResult?.receipt?.id && receipt.revision === beforeResult.receipt.revision ? beforeResult : projected) as Result,
+                return receipt ? [{ index, firstUpdate: service.updateScope(snapshot.records, index) === 'append',
+                    result: (!projected?.breakdown && receipt.id === beforeResult?.receipt?.id && receipt.revision === beforeResult.receipt.revision ? beforeResult : projected) as Result,
                     stage: ctx.chat[index]?.is_user ? 'before' as const : 'after' as const,
                     edited: Boolean(receipt.beforeUpdate && receipt.beforeUpdate.inputDigest !== digest(ctx.chat[index]?.mes)) }] : [];
             });
@@ -210,6 +260,12 @@ export function initState3() {
                 if (lastResult.ok && lastResult.receipt && existing?.result.ok && existing.result.receipt
                     && existing.result.receipt.revision > lastResult.receipt.revision) {
                     lastResult = undefined; resultMessage = undefined;
+                } else if (existing?.result.ok && lastResult.ok && (existing.result.breakdown || !lastResult.receipt)) {
+                    // Keep live diagnostics, but the floor summary includes every recorded edit.
+                    existing.result = { ...lastResult, ...existing.result, diagnostics: lastResult.diagnostics,
+                        saved: lastResult.saved, restoration: lastResult.restoration };
+                } else if (existing && !lastResult.ok && existing.result.breakdown) {
+                    existing.result = { ...lastResult, breakdown: existing.result.breakdown };
                 } else if (existing) {existing.result = lastResult;} else {results.push({ index: resultIndex, result: lastResult,
                     stage: ctx.chat[resultIndex]?.is_user ? 'before' : 'after', edited: false });}
             }
@@ -389,7 +445,7 @@ export function initState3() {
         }
     });
     window.LWB_StateV3 = api;
-    runtime = { page, modeChanged, dispose() { stopRulesSaved(); lifecycle.abort(); replies.clear(); clearSwipeRecovery(); topology.disconnect(); before.dispose(); macros.dispose(); events.cleanup(); page?.dispose(); delete window.LWB_StateV3; } };
+    runtime = { page, modeChanged, dispose() { disconnectPanel(); stopRulesSaved(); lifecycle.abort(); replies.clear(); clearSwipeRecovery(); topology.disconnect(); before.dispose(); macros.dispose(); events.cleanup(); page?.dispose(); delete window.LWB_StateV3; } };
     refresh();
     if (state3Selected()) {observeBackgroundTask(report(syncProjection()), { source: import.meta.url, operation: 'projection' });}
 }

@@ -1,4 +1,5 @@
 import { currentHistorySummary } from '../state/compaction-history.js';
+import { recordModelUsage } from '../../../agent-core/runtime/prompt-cache-usage.js';
 import { buildTokenCounterPayload, estimateTokenCount, estimateConversationTokens } from '../../../agent-core/runtime/context-tokens.js';
 
 const textEncoder = new TextEncoder();
@@ -85,8 +86,26 @@ function logContextStats(reason, {
     console.info('[Assistant][ContextStats][TopEntries]', payloadSummary.topEntries);
 }
 
-export function formatContextCount(tokens) {
-    return `${Math.max(0, Math.round((Number(tokens) || 0) / 1000))}k`;
+// The last main input measures this history; cumulative usage survives edits and summaries.
+export function invalidateContextUsage(state) {
+    if (state.modelUsage?.last) state.modelUsage = { total: state.modelUsage.total };
+}
+
+export function recordMainUsage(state, run, usage) {
+    const prompt = recordModelUsage(state, run, usage);
+    if (prompt) {
+        const { provider, model } = run.providerConfig;
+        state.modelUsage.last = { ...state.modelUsage.last, provider, model };
+    }
+    return prompt;
+}
+
+export function reportedContextTokens(state, config) {
+    const last = state.modelUsage?.last;
+    if (!last || state.draftAttachments?.length) return undefined;
+    // Older receipts lack the model identity until the next main request replaces them.
+    if (last.provider && (last.provider !== config.provider || last.model !== config.model)) return undefined;
+    return last.inputTokens;
 }
 
 export function createContextStatsController(deps) {
@@ -117,10 +136,6 @@ export function createContextStatsController(deps) {
         return TOOL_DEFINITIONS;
     }
 
-    function buildContextMeterLabel(stats = state.contextStats) {
-        return `${formatContextCount(stats.usedTokens)}/${formatContextCount(stats.budgetTokens)}`;
-    }
-
     function updateContextStats(messages = [], tools = null) {
         const providerConfig = getActiveProviderConfig();
         const resolvedTools = resolveToolDefinitions(tools);
@@ -144,7 +159,6 @@ export function createContextStatsController(deps) {
     }
 
     return {
-        buildContextMeterLabel,
         compactionThreshold,
         requestInputLimit,
         updateContextStats,

@@ -8,11 +8,11 @@ import { replayExtension } from '../extensions/replay.js';
 import type { State3Api } from '../runtime/api.js';
 import { EXTENSION_COPY } from '../extensions/copy.js';
 import { DEFINITION_FILE } from '../definition/format.js';
-import { isOpeningReceipt } from '../runtime/history.js';
+import { isOpeningReceipt, isPanelReceipt } from '../runtime/history.js';
 import { showProgress } from './settlement-progress.js';
 import type { Timeline } from '../runtime/reply-tasks.js';
 
-export interface FloorResult { index: number; result: Result; stage?: UpdateStage; edited?: boolean }
+export interface FloorResult { index: number; result: Result; stage?: UpdateStage; edited?: boolean; firstUpdate?: boolean }
 
 /** The selected floor's current swipe, projected by the runtime; never a second history. */
 export function createResultDialog(api: State3Api, confirmReplacement: (index: number) => boolean) {
@@ -109,11 +109,18 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
                 notice.textContent = ''; render();
             }));
         }
-        if (latest && index !== undefined && stage === 'before' && busyIndex < 0 && !(result.ok && result.saved === false)) {
+        const tail = result.breakdown?.at(-1);
+        if (latest && index !== undefined && busyIndex < 0 && tail && isPanelReceipt(tail) && (!result.ok || result.saved !== false)
+            && index >= Math.max(beforeIndex, latestIndex)) {
+            actions.append(action(COPY.undoManual, () => api.undo({ index }), () => globalThis.confirm(COPY.manualUndoConfirm)));
+        }
+        const panelOnly = result.ok && result.receipt && isPanelReceipt(result.receipt);
+        const awaitingFirst = item?.firstUpdate && result.ok && !result.receipt?.beforeUpdate;
+        if (latest && index !== undefined && stage === 'before' && busyIndex < 0 && !panelOnly && !awaitingFirst && !(result.ok && result.saved === false)) {
             actions.append(action(index === retryIndex ? COPY.retryCalculation : COPY.recompute, () => api.recomputeBefore(index), confirmReplacement));
             if (index === retryIndex || result.ok && result.receipt?.beforeUpdate?.outcome === 'failed') {actions.append(action(COPY.skipBefore, () => api.skipBefore(index), confirmReplacement));}
             else if (result.ok && result.receipt?.beforeUpdate?.outcome !== 'undone') {actions.append(action(COPY.undoReply, () => api.undoBefore(index), confirmUndo));}
-        } else if (latest && index !== undefined && stage !== 'before' && result.ok && result.receipt && !isOpeningReceipt(result.receipt) && busyIndex < 0) {
+        } else if (latest && index !== undefined && stage !== 'before' && result.ok && result.receipt && !panelOnly && !isOpeningReceipt(result.receipt) && busyIndex < 0) {
             actions.append(action(COPY.undoReply, () => api.undo({ index, all: true }), confirmUndo));
         } else if (latest && index !== undefined && stage === 'after' && !result.ok && busyIndex < 0) {
             actions.append(action(COPY.retryCalculation, () => api.update(), confirmReplacement));

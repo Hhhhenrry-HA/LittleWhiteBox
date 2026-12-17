@@ -38,8 +38,12 @@ export const ACTIVITY_COPY = {
     outputLimit: '模型达到了单次输出上限，回复未完成。已执行的操作仍保留。',
     context: '上下文',
     closeContext: '关闭上下文用量',
-    contextUsage: label => `约 ${label} tokens`,
-    contextPolicy: trigger => `达到 ${trigger}k 时，在下次请求前自动总结。`,
+    contextUsage: (used, budget, estimated) => `${estimated ? '约 ' : ''}${used} / ${budget}`,
+    contextPolicy: trigger => `超过 ${trigger} 时自动总结。`,
+    cacheStats: '缓存统计',
+    cacheCounts: '命中 / 输入',
+    cacheRate: '命中率',
+    sessionTotal: '会话累计',
     modelRetry: ({ kind, attempt, limit }) => {
         const action = {
             compatibility: '正在换一种方式重试',

@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { parseHTML } from 'linkedom';
 import ts from 'typescript';
 import { COPY } from '../ui/copy.js';
+import { isPanelReceipt } from '../runtime/history.js';
 import { element, resultLabel, resultStage } from '../ui/result.js';
 import { createResultDialog } from '../ui/result-dialog.js';
 import type { State3Api } from '../runtime/api.js';
@@ -19,7 +20,7 @@ function createPage(api: State3Api, document: Document, tasks: Promise<unknown>[
     const source = ts.transpileModule(readFileSync(new URL('../ui/settings.ts', import.meta.url), 'utf8'), {
         compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
     }).outputText.replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '').replaceAll('import.meta.url', "'controls-test'");
-    const create = runInNewContext(source + '\ncreateState3Page', { document, AbortController, COPY, element, resultLabel, resultStage, confirm, createAuthorExtensions, EC, DEFINITION_FILE,
+    const create = runInNewContext(source + '\ncreateState3Page', { document, AbortController, COPY, element, resultLabel, resultStage, isPanelReceipt, confirm, createAuthorExtensions, EC, DEFINITION_FILE,
         errorText: String, notifyInfo() {},
         createResultDialog: (...args: Parameters<typeof createResultDialog>) => {
             const view = createResultDialog(...args);

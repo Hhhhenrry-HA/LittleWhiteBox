@@ -69,12 +69,12 @@ async function prepare(effect: Write, compiled: Compiled, context: EvaluationCon
 }
 
 // Include only positions actually displaced by a splice. Earlier slots are independent.
-function shiftedPaths(state: Json, edit: Edit): Path[] {
-    if (edit.structural !== 'remove' && edit.direct?.op !== 'remove') {return [];}
-    const parent = edit.path.slice(0, -1);
+export function shiftedPaths(state: Json, { path, structural, direct }: Pick<Edit, 'path' | 'structural' | 'direct'>): Path[] {
+    if (structural !== 'remove' && direct?.op !== 'remove') {return [];}
+    const parent = path.slice(0, -1);
     const array = getAt(state, parent);
     if (!Array.isArray(array)) {return [];}
-    const key = edit.path.at(-1)!;
+    const key = path.at(-1)!;
     const index = Number(key);
     if (!/^(0|[1-9]\d*)$/.test(key) || index >= array.length) {return [];}
     return Array.from({ length: array.length - index }, (_, i) => [...parent, String(index + i)]);

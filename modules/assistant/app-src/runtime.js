@@ -24,7 +24,7 @@ import {
     hasVisibleText,
 } from '../../agent-core/runtime/protocol.js';
 import { createApprovalController } from './runtime/approvals.js';
-import { createContextStatsController } from './runtime/context-stats.js';
+import { createContextStatsController, recordMainUsage } from './runtime/context-stats.js';
 import { createHostToolRequestController } from './runtime/host-tool-requests.js';
 import { assistantToolInputFailure } from './runtime/tool-input.js';
 import { projectDelegateHandoff, projectToolFailure } from './runtime/tool-failure.js';
@@ -229,7 +229,6 @@ export function createAssistantRuntime(deps) {
         });
     }
     const {
-        buildContextMeterLabel,
         compactionThreshold,
         requestInputLimit,
         updateContextStats,
@@ -893,7 +892,7 @@ export function createAssistantRuntime(deps) {
                 let promptCache;
                 try {
                     result = await chatWithUsage(adapter, requestTask, usage => {
-                        promptCache = recordModelUsage(state, run, usage);
+                        promptCache = recordMainUsage(state, run, usage);
                     }, retry.transport);
                 } catch (error) {
                     if (error?.code === 'AGENT_REQUEST_STALE') {
@@ -1104,7 +1103,6 @@ export function createAssistantRuntime(deps) {
         },
         getToolActivity,
         resetCompactionState,
-        buildContextMeterLabel,
         compactionThreshold,
         updateDisplayContextStats,
         pushMessage,

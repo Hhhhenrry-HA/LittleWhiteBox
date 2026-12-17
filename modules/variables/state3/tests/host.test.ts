@@ -15,7 +15,8 @@ import { migrateHistoryV2 } from '../runtime/history-format.js';
 import { clone, equal } from '../engine/data.js';
 import { readVariables, writeVariables, variableRoots } from '../runtime/variables.js';
 import { reject, diagnostic } from '../engine/diagnostics.js';
-import { recordResult, isOpeningReceipt } from '../runtime/history.js';
+import { recordResult, isOpeningReceipt, isPanelReceipt } from '../runtime/history.js';
+import { connectPanel, notifyPanel, panelOwner } from '../runtime/panel.js';
 import { digest } from '../definition/digest.js';
 import { modelSource } from '../definition/stages.js';
 import { beforeReceipt, beforeOutcome, beforeFloorOutcome } from '../runtime/before-result.js';
@@ -27,7 +28,7 @@ import type { State3Api } from '../runtime/api.js';
 import type { Context, ChatMessage, createHostAdapter } from '../runtime/host.js';
 import { accepted } from './fixture.js';
 import { runFunctionInVm } from '../engine/functions-vm.js';
-import type { Bundle, History } from '../types.js';
+import type { Bundle, History, JsonObject } from '../types.js';
 import { activeTools, TOOL_CALL_LIMIT } from '../extensions/definition.js';
 import { createRuleRefresh } from '../definition/refresh.js';
 import type { FloorResult } from '../ui/result-dialog.js';
@@ -75,10 +76,11 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
     });
     let finish!: (value: unknown) => void, fail!: (error: Error) => void, requested!: () => void, disposed = false, lateControls = 0, lateMacros = 0, controls = false, requests = 0;
     let generating = false;
+    let rollbackTargets!: (index: number) => unknown[];
     let rendered: { index: number; results: FloorResult[]; timelines: Map<number, Timeline>; cancelTask(index: number): void } | undefined;
     const started = new Promise<void>(resolve => { requested = resolve; });
     const response = new Promise((resolve, reject) => { finish = resolve; fail = reject; });
-    const answers: unknown[] = [], captures: number[] = [];
+    const answers: unknown[] = [], captures: number[] = [], requestStates: JsonObject[] = [];
     let interrupted = false;
     const agentWindow = { xiaobaixAgent: { openSession: async () => ({ chat: async () => { requests++; requested(); return answers.length ? answers.shift() : response; }, dispose() {} }) } };
     const { createState3Updater } = runInNewContext(source('model/updater.ts') + '\n({createState3Updater})', {
@@ -87,7 +89,8 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
             if (interrupted) {interrupted = false; reject('context-busy');}
             return {};
         }, passageText: (text: string) => text,
-        compileDefinition, buildUpdateTask: () => ({}), SUBMIT_TOOL: 'write', ...settings, reject, diagnostic, activeTools, TOOL_CALL_LIMIT, createUpdateRetries, needsModel, checkOperands, TOOL_ARGUMENTS_INVALID,
+        compileDefinition, buildUpdateTask: (_compiled: unknown, state: JsonObject) => {requestStates.push(state); return {};},
+        SUBMIT_TOOL: 'write', ...settings, reject, diagnostic, activeTools, TOOL_CALL_LIMIT, createUpdateRetries, needsModel, checkOperands, TOOL_ARGUMENTS_INVALID,
         digest, modelSource, beforeReceipt, beforeOutcome, beforeFloorOutcome, mergeAbortSignals, latestUserIndex: h.exports.latestUserIndex,
         AbortController, structuredClone, window: agentWindow, correctionTask() { throw new Error('unexpected correction'); }, handoffReceipt: () => undefined,
     });
@@ -111,7 +114,7 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
         ...settings, createModuleEvents, event_types, trackSwipeDeletion, captureReplyVersion, createReplyTasks,
         observeBackgroundTask: beforeHost.observeBackgroundTask,
         isGenerating: () => generating, waitForAfterAiReady: ready, createSettlementService,
-        ...h.exports, getContext: () => h.ctx, compileDefinition, diagnostic, reject, recordResult, isOpeningReceipt, CHAT_KEY, CARD_EXTENSION, digest,
+        ...h.exports, getContext: () => h.ctx, compileDefinition, diagnostic, reject, recordResult, isOpeningReceipt, isPanelReceipt, connectPanel, notifyPanel, CHAT_KEY, CARD_EXTENSION, digest,
         exportRules() {}, prepareRuleImport() {}, importRules() {}, onRulesSaved: () => () => {},
         createRuleRefresh, currentCard: () => h.ctx.characters[h.ctx.characterId], readCharacter: async () => structuredClone(remoteCard),
         createState3Macros: () => ({ clear() {macroVersions.length = 0;}, set(compiled: ReturnType<typeof compileDefinition>) { macroVersions.push(digest(compiled.bundle)); if (disposed) {lateMacros++;} }, dispose() {} }),
@@ -120,9 +123,12 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
             status: updater.status, cancel: updater.cancel, changed: updater.cancel, dispose: updater.cancel,
             async resume(index: number) { resumed.push(index); },
         })),
-        createState3Page: () => ({ mountControl(index: number, results: FloorResult[], { timelines, cancelTask }: Pick<NonNullable<typeof rendered>, 'timelines' | 'cancelTask'>) {
+        createState3Page: (_api: State3Api, targets: typeof rollbackTargets) => {
+            rollbackTargets = targets;
+            return { mountControl(index: number, results: FloorResult[], { timelines, cancelTask }: Pick<NonNullable<typeof rendered>, 'timelines' | 'cancelTask'>) {
             rendered = { index, results, timelines, cancelTask }; controls = true; if (disposed) {lateControls++;}
-        }, targetChanged() {}, dispose() { disposed = true; } }),
+            }, targetChanged() {}, dispose() { disposed = true; } };
+        },
         notifyError(error: Error) { throw error; }, openDraft() {}, saveDraft() {}, checkDraft() {}, saveCardDraft() {},
         AbortController, structuredClone, mergeAbortSignals, CustomEvent: class { constructor(public type: string, public options: { detail: { state: unknown } }) {} },
         MutationObserver: class { observe() {} disconnect() {} },
@@ -131,7 +137,7 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
     };
     const runtime = runInNewContext(source('index.ts') + '\ninitState3(); ({cleanupState3})', env);
     return { ...h, api: env.window.LWB_StateV3, handlers, preferences, selector, started, finish, fail, emitted, resumed, macroVersions,
-        answers, captures, interruptCapture() {interrupted = true;}, generating(value: boolean) {generating = value;},
+        answers, captures, requestStates, rollbackTargets, interruptCapture() {interrupted = true;}, generating(value: boolean) {generating = value;},
         setRemote(card: typeof remoteCard) {remoteCard = structuredClone(card);},
         cleanup: () => runtime.cleanupState3(), late: () => ({ controls: lateControls, macros: lateMacros }), controls: () => controls, rendered: () => rendered, requests: () => requests,
         async prepare(type = 'normal') {
@@ -830,11 +836,16 @@ test('R7: shutdown during persistence leaves the published result saved without 
 // A flaky save must not re-buy the model reply or apply the delta twice. Cancelling
 // stops automatic saves but preserves the published result for a manual save.
 test('updater retries persistence alone, including after rollback, with cancel and exhaustion', async () => {
-    for (const mode of ['recover', 'cancel', 'exhaust', 'rollback'] as const) {
+    for (const mode of ['recover', 'cancel', 'exhaust', 'rollback', 'card'] as const) {
         const h = runtimeHarness(); await h.drain();
         try {
             const initial = accepted(await h.api.enable()).state as { hero: { health: number } };
-            if (mode === 'rollback') {accepted(await h.api.apply([{ op: 'set', path: ['hero', 'health'], value: 20 }]));}
+            if (mode === 'rollback' || mode === 'card') {
+                // The same value from a prior AI settlement must be rewound; a standalone card edit is input.
+                accepted(await h.api.apply([{ op: 'set', path: ['hero', 'health'], value: 20 }],
+                    mode === 'rollback' ? { source: modelSource('after') } : {}));
+                assert.equal(h.rollbackTargets(0).length, mode === 'rollback' ? 1 : 0);
+            }
             let saves = 0;
             h.ctx.saveChat = async () => {
                 saves++;
@@ -844,9 +855,9 @@ test('updater retries persistence alone, including after rollback, with cancel a
             h.finish({ completion: 'complete', toolCalls: [{ name: 'write', arguments: '{"state":[{"op":"inc","path":["hero","health"],"delta":-1}]}' }] });
             const result = accepted(await h.api.update());
             assert.equal(h.requests(), 1);
-            assert.equal(result.saved, mode === 'recover' || mode === 'rollback', mode);
-            assert.equal(saves, { recover: 2, cancel: 1, exhaust: 4, rollback: 3 }[mode], mode);
-            assert.equal((result.state as typeof initial).hero.health, initial.hero.health - 1);
+            assert.equal(result.saved, mode === 'recover' || mode === 'rollback' || mode === 'card', mode);
+            assert.equal(saves, { recover: 2, cancel: 1, exhaust: 4, rollback: 3, card: 2 }[mode], mode);
+            assert.equal((result.state as typeof initial).hero.health, (mode === 'card' ? 20 : initial.hero.health) - 1);
             if (!result.saved) {
                 h.ctx.saveChat = async () => { saves++; };
                 await h.api.retrySave();
@@ -904,6 +915,197 @@ test('R8: enable synchronizes mode and disabling auto does not cancel an already
     h.cleanup();
 });
 
+// Manual edits must survive the first paid request without becoming a model result.
+// A write during that request would invalidate its input and waste the request.
+test('panel edit is the first settlement input, locked in flight, visible after reload and reversible', async t => {
+    const h = runtimeHarness(); t.after(() => h.cleanup()); await h.drain();
+    accepted(await h.api.enable());
+    h.ctx.chat.push({ mes: 'Take damage', extra: {} });
+    const panel = panelOwner()!, health = ['hero', 'health'];
+    const edit = (value: number) => panel.edit([{ path: health, value }]);
+    const hp = () => (readVariables(h.ctx.chatMetadata.variables as Record<string, unknown>).hero as JsonObject).health;
+    const initial = hp();
+    await edit(50);
+    assert.equal(hp(), 50);
+    const result = () => accepted(h.rendered()!.results.find(item => item.index === 1)!.result);
+    assert.ok(isPanelReceipt(result().receipt!));
+    const pending = h.api.update(); await h.started;
+    assert.equal(panel.busy(), true);
+    assert.equal((h.requestStates.at(-1)!.hero as JsonObject).health, 50);
+    assert.throws(() => edit(900), { code: 'commit-busy' });
+    assert.equal(hp(), 50);
+    h.finish({ completion: 'complete', toolCalls: [{ name: 'write', arguments: JSON.stringify({ state: [{ op: 'inc', path: health, delta: -10 }] }) }] });
+    accepted(await pending); await h.drain();
+    assert.equal(panel.busy(), false); assert.equal(hp(), 40);
+    assert.equal(h.requests(), 1);
+    await edit(70);
+    assert.equal(hp(), 70);
+    h.ctx.chat = JSON.parse(JSON.stringify(h.ctx.chat)); h.ctx.chatMetadata = JSON.parse(JSON.stringify(h.ctx.chatMetadata));
+    await h.handlers.get('CHAT_CHANGED')!(); await h.drain();
+    assert.deepEqual(result().breakdown!.map(isPanelReceipt), [true, false, true]);
+    assert.equal(result().receipt?.source, modelSource('after'));
+    accepted(await h.api.undo({ index: 1 })); assert.equal(hp(), 40);
+    assert.deepEqual(result().breakdown!.map(isPanelReceipt), [true, false]);
+    accepted(await h.api.undo({ index: 1, all: true })); assert.equal(hp(), initial);
+});
+
+// A player turn must retain its own pre-edit when the before result is handed off to prose.
+test('before settlement keeps the player edit, and undoing a later panel edit restores the settled result', async t => {
+    const card = equipmentExample(); card.definition.updates = ['before'];
+    const h = runtimeHarness(card, '3.0', async () => true, true);
+    t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+    h.ctx.chat.push({ is_user: true, mes: 'move', extra: {} });
+    const panel = panelOwner()!, path = ['hero', 'health'];
+    await panel.edit([{ path, value: 35 }]);
+    const running = h.api.recomputeBefore(1); await h.started;
+    assert.equal((h.requestStates.at(-1)!.hero as JsonObject).health, 35);
+    h.finish({ completion: 'complete', toolCalls: [{ name: 'write', arguments: JSON.stringify({ state: [{ op: 'inc', path, delta: -1 }] }) }] });
+    accepted((await running)!); await h.drain();
+    const floor = () => accepted(h.rendered()!.results.find(item => item.index === 1)!.result);
+    assert.deepEqual(floor().breakdown!.map(isPanelReceipt), [true, false]);
+    await panel.edit([{ path, value: 41 }]);
+    const undone = accepted(await h.api.undo({ index: 1 }));
+    assert.equal(((undone.state as JsonObject).hero as JsonObject).health, 34);
+    assert.equal(floor().receipt?.beforeUpdate?.outcome, 'applied');
+    assert.deepEqual(floor().breakdown!.map(isPanelReceipt), [true, false]);
+    assert.equal(h.requests(), 1); assert.deepEqual(h.resumed, [1]);
+});
+
+const healthPath = ['hero', 'health'];
+const takeDamage = (amount: number) => ({ completion: 'complete', toolCalls: [{ name: 'write',
+    arguments: JSON.stringify({ state: [{ op: 'inc', path: healthPath, delta: -amount }] }) }] });
+const currentHealth = (h: ReturnType<typeof runtimeHarness>) =>
+    (readVariables(h.ctx.chatMetadata.variables as JsonObject).hero as JsonObject).health;
+async function reloadProgress(h: ReturnType<typeof runtimeHarness>) {
+    h.ctx.chat = JSON.parse(JSON.stringify(h.ctx.chat)); h.ctx.chatMetadata = JSON.parse(JSON.stringify(h.ctx.chatMetadata));
+    await h.handlers.get('CHAT_CHANGED')!(); await h.drain();
+}
+
+// First settlement on B must never invalidate A. Cost: silent loss of another saved branch.
+test('first settlement preserves other swipes with or without a panel entry on the new one', async () => {
+    for (const firstEdit of [false, true]) {
+        const h = runtimeHarness();
+        try {
+            await h.drain(); accepted(await h.api.enable());
+            h.ctx.chat.push({ mes: 'A', extra: {}, swipe_id: 0, swipes: ['A', 'B'], swipe_info: [{ extra: {} }, { extra: {} }] });
+            const select = async (index: number) => {
+                const message = h.ctx.chat[1];
+                message.swipe_id = index; message.mes = message.swipes![index]; message.extra = clone(message.swipe_info![index]!.extra!);
+                await h.handlers.get('MESSAGE_SWIPED')!(1); await h.drain();
+            };
+            await panelOwner()!.edit([{ path: healthPath, value: 35 }]);
+            await select(1);
+            if (firstEdit) {await panelOwner()!.edit([{ path: healthPath, value: 80 }]);}
+            assert.equal(h.rollbackTargets(1).length, 0);
+            h.answers.push(takeDamage(1)); accepted(await h.api.update());
+            await reloadProgress(h); await select(0); assert.equal(currentHealth(h), 35);
+            await select(1); assert.equal(currentHealth(h), 79);
+            await panelOwner()!.edit([{ path: healthPath, value: 80 }]);
+            assert.deepEqual(clone(h.rollbackTargets(1)), [{ index: 1, current: true, alternatives: true }]);
+        } finally {h.cleanup();}
+    }
+});
+
+// Losing the input to a retry silently changes the charged result. Only the failure marker is superseded.
+test('before and after retries preserve panel input across failure and reload', async () => {
+    for (const before of [true, false]) {
+        const card = equipmentExample(); card.definition.updates = [before ? 'before' : 'after'];
+        const h = runtimeHarness(card, '3.0', async () => true, true);
+        try {
+            await h.drain(); accepted(await h.api.enable());
+            h.ctx.chat.push({ mes: 'move', is_user: before, extra: {} });
+            const run = () => before ? h.api.recomputeBefore(1) : h.api.update();
+            const floor = () => h.rendered()!.results.find(item => item.index === 1)!.result;
+            await panelOwner()!.edit([{ path: healthPath, value: 35 }]);
+            const pending = run(); await h.started;
+            h.fail(Object.assign(new Error('quota'), { status: 403 })); await pending; await h.drain();
+            assert.equal(currentHealth(h), 35);
+            assert.equal(floor().breakdown?.filter(isPanelReceipt).length, 1);
+            await panelOwner()!.edit([{ path: healthPath, value: 33 }]);
+            await reloadProgress(h);
+            assert.equal(h.rollbackTargets(1).length, 0);
+            await h.api.previewRequest({ index: 1, stage: before ? 'before' : 'after' });
+            assert.equal((h.requestStates.at(-1)!.hero as JsonObject).health, 33);
+            h.answers.push(takeDamage(1)); accepted((await run())!); await h.drain(); await reloadProgress(h);
+            assert.equal(currentHealth(h), 32); assert.equal(h.requests(), 2);
+            assert.deepEqual(accepted(floor()).breakdown!.map(isPanelReceipt), [true, true, false]);
+            if (before) {assert.equal(accepted(floor()).receipt?.beforeUpdate?.outcome, 'applied');}
+        } finally {h.cleanup();}
+    }
+});
+
+// A completed continuation replaces its swipe even if only panel edits were recorded. Never settle an empty continuation.
+test('continue rolls back only the completed swipe before settling the entire reply', async () => {
+    for (const [auto, after] of [[true, true], [false, true], [true, false]]) {
+        const card = equipmentExample();
+        if (!after) {card.definition.updates = ['before'];}
+        const h = runtimeHarness(card);
+        try {
+            await h.drain(); accepted(await h.api.enable());
+            h.preferences.LittleWhiteBox.state3Updater.auto = auto;
+            const message = { mes: 'Walk', extra: {}, gen_finished: 1 };
+            h.ctx.chat.push(message);
+            await panelOwner()!.edit([{ path: healthPath, value: 35 }]);
+            const generate = async (suffix: string) => {
+                await h.handlers.get('GENERATION_STARTED')!('continue', {}, false);
+                message.mes += suffix; message.gen_finished++;
+                for (const event of ['MESSAGE_RECEIVED', 'GENERATION_ENDED', 'CHARACTER_MESSAGE_RENDERED']) {await h.handlers.get(event)!(1);}
+                await h.drain();
+            };
+            await generate(''); assert.equal(currentHealth(h), 35); assert.equal(h.requests(), 0);
+            h.answers.push(takeDamage(2)); await generate(' and run');
+            if (!after) {await reloadProgress(h); assert.equal(currentHealth(h), 80); assert.equal(h.requests(), 0); continue;}
+            assert.equal(h.requests(), auto ? 1 : 0);
+            if (!auto) {assert.equal(currentHealth(h), 80); await reloadProgress(h); accepted(await h.api.update());}
+            assert.equal((h.requestStates.at(-1)!.hero as JsonObject).health, 80);
+            await reloadProgress(h); assert.equal(currentHealth(h), 78);
+            assert.equal(h.requests(), 1);
+        } finally {h.cleanup();}
+    }
+});
+
+// An unrecorded splice used to restore the potion count onto the gem.
+test('a mixed panel save on the selected swipe survives switching and tail deletion without touching native neighbors', async t => {
+    const card = equipmentExample(), bag = [{ id: 'key', n: 1 }, { id: 'potion', n: 3 }, { id: 'gem', n: 9 }];
+    card.definition = { ...card.definition, initial: { bag }, schema: {}, rules: [], triggers: [], actions: [], constraints: [], views: {},
+        access: [{ path: ['bag'], description: 'Inventory', direct: true }] };
+    const h = runtimeHarness(card); t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+    const message = { mes: 'used', extra: {}, swipe_id: 0, swipes: ['used', 'skip'], swipe_info: [{ extra: {} }, { extra: {} }] };
+    h.ctx.chat.push(message);
+    accepted(await h.api.apply([{ op: 'inc', path: ['bag', '1', 'n'], delta: -1 }]));
+    const edited = await panelOwner()!.edit([{ path: ['bag', 0], remove: true }, { path: ['neighbor'], value: 'independent' }]);
+    assert.deepEqual(edited.state, { bag: [{ id: 'potion', n: 2 }, bag[2]] });
+    for (const swipe of [1, 0]) {
+        message.swipe_id = swipe; message.mes = message.swipes[swipe]; message.extra = clone(message.swipe_info[swipe].extra);
+        await h.handlers.get('MESSAGE_SWIPED')!(1); await h.drain();
+        assert.deepEqual(accepted(await h.api.inspect()).state, swipe ? { bag } : edited.state);
+        if (swipe) {
+            await panelOwner()!.edit([{ path: ['bag', 2, 'n'], value: 12 }]);
+            assert.deepEqual(accepted(await h.api.undo({ index: 1 })).state, { bag });
+        }
+    }
+    h.ctx.chat.pop(); await h.handlers.get('MESSAGE_DELETED')!(); await h.drain();
+    assert.deepEqual(readVariables(h.ctx.chatMetadata.variables as Record<string, unknown>), { bag, neighbor: 'independent' });
+});
+
+// A rejected edit must leave both halves of an import untouched; a failed save retries the same receipt.
+test('panel rejection publishes nothing and saving again does not repeat an edit', async t => {
+    const h = runtimeHarness(); t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+    const panel = panelOwner()!, path = ['hero', 'health'];
+    const initial = structuredClone(h.ctx.chatMetadata);
+    await assert.rejects(panel.edit([{ path: ['neighbor'], value: 'no' }, { path: ['hero', 'missing', 'child'], value: 3 }]), { code: 'missing-parent' });
+    assert.deepEqual(h.ctx.chatMetadata.variables, initial.variables);
+    let saves = 0;
+    h.ctx.saveChat = async () => {if (++saves === 1) {throw new Error('offline');}};
+    const result = await panel.edit([{ path, value: 32 }]);
+    assert.equal(result.saved, false);
+    assert.equal(panel.busy(), false);
+    await panel.retrySave();
+    assert.equal(saves, 2);
+    assert.equal(accepted(h.api.lastResult()!).saved, true);
+    assert.deepEqual(accepted(h.rendered()!.results[0].result).breakdown!.map(item => item.id), [result.receipt!.id]);
+});
+
 test('K11/K7: actual host publishes native values only and rejects stale panel edits', async () => {
     const h = harness(), adapter = h.exports.createHostAdapter(), service = createSettlementService(adapter);
     accepted(await service.enable());
@@ -927,7 +1129,7 @@ test('K14/K13: native silent swipe recovery restores values and controls without
         createModuleEvents: () => ({ on: (key: string, fn: (...args: unknown[]) => unknown) => handlers.set(key, fn), cleanup: () => handlers.clear() }), event_types,
         observeBackgroundTask(p: Promise<unknown>) { pending.add(p); p.then(() => pending.delete(p), () => pending.delete(p)); },
         isGenerating: () => false, waitForAfterAiReady: async () => true, createSettlementService, captureReplyVersion, trackSwipeDeletion, createReplyTasks,
-        ...h.exports, getContext: () => h.ctx, compileDefinition, diagnostic, reject, recordResult, CHAT_KEY, CARD_EXTENSION, digest,
+        ...h.exports, getContext: () => h.ctx, compileDefinition, diagnostic, reject, recordResult, isOpeningReceipt, isPanelReceipt, connectPanel, notifyPanel, CHAT_KEY, CARD_EXTENSION, digest,
         createBeforeGeneration: () => ({ status: () => ({ phase: 'ready', busy: false }), cancel() {}, changed() {}, dispose() {} }),
         exportRules() {}, prepareRuleImport() {}, importRules() {}, onRulesSaved: () => () => {}, state3Selected: () => true, selectState3() {},
         createRuleRefresh, currentCard: () => h.ctx.characters[0], readCharacter: async () => structuredClone(h.ctx.characters[0]),
@@ -1041,7 +1243,7 @@ test('K7: only the latest USER and latest AI accept explicit mutations; rejected
 });
 
 // K5: Only a real settlement requires consent; losing a saved effect on any swipe is irreversible.
-test('empty and offsetting settlements have no rollback impact, but a later change still does', async () => {
+test('rollback confirmation counts individual edits even when their total is zero, but skips empty settlements', async () => {
     const h = harness(), adapter = h.exports.createHostAdapter(), service = createSettlementService(adapter);
     accepted(await service.enable());
     assert.equal(adapter.rollbackTargets(0).length, 0);
@@ -1054,7 +1256,7 @@ test('empty and offsetting settlements have no rollback impact, but a later chan
     accepted(await setHealth(30));
     assert.deepEqual(clone(adapter.rollbackTargets(0)), [{ index: 1, current: true, alternatives: false }]);
     accepted(await setHealth(original));
-    assert.equal(adapter.rollbackTargets(0).length, 0);
+    assert.deepEqual(clone(adapter.rollbackTargets(0)), [{ index: 1, current: true, alternatives: false }]);
 });
 
 test('K5: USER rollback invalidates every later swipe receipt so selecting an old AI alternative cannot revive it', async () => {

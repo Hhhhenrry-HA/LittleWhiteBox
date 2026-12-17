@@ -1,12 +1,20 @@
 import type { Receipt, Snapshot, SwipeRecord } from '../types.js';
 import { displayChanges } from '../engine/delta-view.js';
-import { effectiveDelta, recordResult } from './history.js';
+import { effectiveDelta, FOLLOW_UP_SOURCE, recordResult } from './history.js';
 import { modelSource } from '../definition/stages.js';
 
 export const beforeReceipt = (record?: SwipeRecord): Receipt | undefined => record?.entries.find(entry => entry.source === modelSource('before'));
 
 export function beforeFloorOutcome(snapshot: Snapshot, index: number) {
-    const result = recordResult(snapshot.state, snapshot.records, index);
+    const record = snapshot.records[index], receipt = beforeReceipt(record);
+    if (!receipt?.beforeUpdate) {return;}
+    // Only the action and its committed script belong to the prose handoff.
+    // Earlier edits are its input. Later ones must not rewrite its outcome.
+    const start = record.entries.indexOf(receipt);
+    let end = start + 1;
+    while (record.entries[end]?.source === FOLLOW_UP_SOURCE) {end++;}
+    if (end === start + 1) {return beforeOutcome(receipt);}
+    const result = recordResult(snapshot.state, snapshot.records, index, { start, end });
     return result?.receipt?.beforeUpdate ? beforeOutcome(result.receipt) : undefined;
 }
 

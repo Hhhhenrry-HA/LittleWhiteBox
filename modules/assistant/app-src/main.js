@@ -8,6 +8,7 @@ import { IMAGE_ERRORS } from '../shared/image-tools.js';
 import { DRAW_COPY } from '../../draw/assistant/contract.js';
 import { createDrawingRecovery } from '../../draw/assistant/recovery.js';
 import { createAssistantRuntime } from './runtime.js';
+import { invalidateContextUsage, reportedContextTokens } from './runtime/context-stats.js';
 import { isModelRefusal } from './runtime/model-retry.js';
 import { settleAssistantRunFailure } from './runtime/run-failure.js';
 import { mergeThoughtBlocks } from '../../agent-core/runtime/protocol.js';
@@ -294,14 +295,15 @@ function persistSession(appendedMessage) {
 }
 
 async function saveHistoryEdit(next) {
-    const { messages, compactions, archivedSkillIds } = state;
+    const { messages, compactions, archivedSkillIds, modelUsage } = state;
     Object.assign(state, next);
+    invalidateContextUsage(state);
     let saved;
     try {
         saved = await persistSession();
         return saved;
     } finally {
-        if (!saved?.ok) Object.assign(state, { messages, compactions, archivedSkillIds });
+        if (!saved?.ok) Object.assign(state, { messages, compactions, archivedSkillIds, modelUsage });
     }
 }
 
@@ -1215,7 +1217,6 @@ const runtime = createAssistantRuntime({
 
 const {
     resetCompactionState,
-    buildContextMeterLabel,
     compactionThreshold,
     updateDisplayContextStats,
     pushMessage,
@@ -1371,7 +1372,10 @@ function buildSanitizedHtmlFragment(html) {
 
 function renderCurrentContextMeter(root = document.getElementById(ROOT_ID)) {
     if (!root?.firstChild) return;
-    renderContextMeter(root, state, { summaryTriggerTokens: compactionThreshold(), buildContextMeterLabel });
+    renderContextMeter(root, state, {
+        summaryTriggerTokens: compactionThreshold(),
+        reportedTokens: reportedContextTokens(state, state.activeRun?.providerConfig ?? getActiveProviderConfig()),
+    });
 }
 
 function runContextStatsUpdateForRender() {
@@ -1741,6 +1745,7 @@ function bindEvents(root) {
                 ...message,
                 content: nextContent,
             };
+            invalidateContextUsage(state);
             state.editingMessageIndex = -1;
             const saved = await persistSession();
             showToast(saved.ok ? MESSAGE_ACTION_COPY.updated : MESSAGE_ACTION_COPY.saveFailed(saved.error));

@@ -101,7 +101,7 @@ export function createState3Updater({ service, adapter, available, changed, rewo
     const cancel = () => { pending = undefined; interrupt(); };
     async function prepare(stage: UpdateStage, index?: number, signal?: AbortSignal, queued = false, preview = false) {
         available(queued);
-        const staged = await service.modelStage(index, signal, queued, setPhase);
+        const staged = await service.modelStage(index, signal, queued, setPhase, preview);
         const ctx = getContext(), message = ctx.chat[staged.target.floor];
         if (!message || Boolean(message.is_user) !== (stage === 'before') || message.is_system || !message.mes?.trim()) {reject('target-missing');}
         const snapshot = adapter.capture(staged.target.floor);
@@ -132,7 +132,9 @@ export function createState3Updater({ service, adapter, available, changed, rewo
             const { simpleNative: _simpleNative, ...task } = request;
             return { ...task, ...(wireTools ? { wireTools } : {}) };
         },
-        async update({ stage = 'after', index, signal: outerSignal, queued = false }: RunOptions & { index?: number; queued?: boolean } = {}): Promise<Result> {
+        async update({ stage = 'after', index, signal: outerSignal, queued = false, intent = 'settle' }: RunOptions & {
+            index?: number; queued?: boolean; intent?: 'settle' | 'continue';
+        } = {}): Promise<Result> {
             if (controller) {reject('commit-busy');}
             const own = new AbortController(); controller = own; activeIndex = index; activeStage = stage;
             const signal = mergeAbortSignals(own.signal, outerSignal)!;
@@ -163,13 +165,16 @@ export function createState3Updater({ service, adapter, available, changed, rewo
                 if (!adapter.bundle().definition.updates.includes(stage)) {reject('stage-disabled', { stage });}
                 await service.authorize({ signal, stage });
                 if (!adapter.isCurrent(owner)) {reject('stale-target');}
-                const retry = retryIndex() === target && pending?.stage === stage ? pending : undefined;
+                const retry = intent !== 'continue' && retryIndex() === target && pending?.stage === stage ? pending : undefined;
                 pending = undefined;
                 if (!retry) {
-                    if (owner.records[target].entries.length) {setPhase('rewinding');}
-                    const rolledBack = await confirmSave(await service.rollback({ index: target, signal }, queued));
-                    if (rolledBack.committed) {await rewound?.();}
-                    if (rolledBack.saved === false) {setPhase('unsaved'); return rolledBack;}
+                    const scope = service.updateScope(owner.records, target, intent);
+                    if (scope !== 'append') {
+                        setPhase('rewinding');
+                        const rolledBack = await confirmSave(await service.rollback({ index: target, signal }, { queuedReply: queued, scope }));
+                        if (rolledBack.committed) {await rewound?.();}
+                        if (rolledBack.saved === false) {setPhase('unsaved'); return rolledBack;}
+                    }
                     signal.throwIfAborted(); setPhase('capturing');
                 }
                 if (getContext().chat[target] !== message || owner.sameVersion && !owner.sameVersion()) {reject('stale-target');}

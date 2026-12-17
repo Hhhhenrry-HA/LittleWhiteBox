@@ -7,7 +7,7 @@ import { reject } from '../engine/diagnostics.js';
 import { createSaveQueue } from './persistence.js';
 import { decodeBundle } from '../definition/card-files.js';
 import { captureReplyVersion, leaveReplyVersion } from '../../shared/reply-version.js';
-import { isOpeningReceipt, recordResult } from './history.js';
+import { isOpeningReceipt } from './history.js';
 import { migrateHistoryV2, type HistoryV2 } from './history-format.js';
 import type { History, HostAdapter, JsonObject, Receipt, Snapshot, Success, SwipeRecord } from '../types.js';
 import type { CaptureContext } from '../../shared/context-capture.js';
@@ -183,19 +183,17 @@ export function createHostAdapter({ committed, confirmed }: { committed?: (resul
                 destination: { ch_name: character.name, file_name: character.chat, avatar_url: character.avatar } };
         },
         rollbackTargets(index) {
-            const { state, records, messages } = adapter.capture(index);
+            const { records, messages } = adapter.capture(index);
             const targets: RollbackTarget[] = [];
+            // Two real edits can cancel numerically. Both receipts are still being discarded.
+            const affected = (entry: Receipt) => !isOpeningReceipt(entry) &&
+                (entry.delta !== null || entry.actions.length > 0 || Boolean(entry.openingSeeds?.displaced.length));
             for (let floor = index; floor < messages.length; floor++) {
                 const message = messages[floor], active = selected(message);
-                // Opening effects survive rollback. Project the remaining entries together, just like the result view.
-                records[floor].entries = records[floor].entries.filter(entry => !isOpeningReceipt(entry));
-                const result = recordResult(state, records, floor);
-                const current = Boolean(result && (result.changes.length || result.actions.length)
-                    || records[floor].entries.some(entry => entry.openingSeeds?.removed?.length));
+                const current = records[floor].entries.some(affected);
                 // message.extra mirrors the selected swipe. Only other swipes can replay their original deltas.
                 const alternatives = Boolean(message.swipe_info?.some(swipe => swipe !== active &&
-                    (swipe?.extra?.[CHAT_KEY] as SwipeRecord | undefined)?.entries.some(entry =>
-                        !isOpeningReceipt(entry) && (entry.delta !== null || entry.actions.length || entry.openingSeeds?.displaced.length))));
+                    (swipe?.extra?.[CHAT_KEY] as SwipeRecord | undefined)?.entries.some(affected)));
                 if (current || alternatives) {targets.push({ index: floor, current, alternatives });}
             }
             return targets;
@@ -220,7 +218,7 @@ export function createHostAdapter({ committed, confirmed }: { committed?: (resul
             const latest = message?.is_user ? latestUserIndex(ctx.chat) : latestReply(ctx);
             if (!message || message.is_system || snapshot.index !== latest) {reject('target-missing');}
         },
-        publish(snapshot, { state, history, records, invalidateFrom }) {
+        publish(snapshot, { state, history, records, invalidateFrom, native }) {
             if (!adapter.isCurrent(snapshot)) {reject('stale-target');}
             // A rewind invalidates every alternative in its suffix too. Switching
             // an old AI swipe must not resurrect effects based on the discarded USER.
@@ -238,6 +236,13 @@ export function createHostAdapter({ committed, confirmed }: { committed?: (resul
             const roots = history.roots;
             snapshot.metadata.variables ??= {};
             writeVariables(snapshot.metadata.variables as Record<string, unknown>, state as JsonObject, roots);
+            if (native) {
+                const variables = snapshot.metadata.variables as Record<string, unknown>;
+                for (const [key, value] of Object.entries(native)) {
+                    if (value === undefined) {delete variables[key];}
+                    else {Object.defineProperty(variables, key, { value, configurable: true, enumerable: true, writable: true });}
+                }
+            }
             snapshot.metadata[CHAT_KEY] = clone(history);
             records.forEach((value, index) => {
                 const message = snapshot.messages[index];

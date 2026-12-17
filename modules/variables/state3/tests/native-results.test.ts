@@ -6,7 +6,8 @@ import type { JsonObject } from '../types.js';
 import assert from 'node:assert/strict';
 import { equipmentExample } from '../definition/example.js';
 import { CHAT_KEY } from '../definition/format.js';
-import { ownsVariable, readOwnedVariable, writeOwnedVariable, readVariables, writeVariables, variableRoots } from '../runtime/variables.js';
+import { ownsVariable, readOwnedVariable, readVariables, writeVariables, variableRoots } from '../runtime/variables.js';
+import type { PanelEdit } from '../runtime/panel-edit.js';
 import { formatPath } from '../../state2/path.js';
 import { PANEL_COPY } from '../../variables-panel-copy.js';
 import { lwbSplitPathWithBrackets } from '../../../../core/variable-path.js';
@@ -14,8 +15,16 @@ import { difference, applyDifference } from '../runtime/history.js';
 import { displayChanges } from '../engine/delta-view.js';
 import { accepted, fixture } from './fixture.js';
 
-function nativePanel(camp: JsonObject) {
+async function nativePanel(camp: JsonObject) {
     const metadata = { [CHAT_KEY]: { roots: ['camp'] }, variables: { camp: JSON.stringify(camp) } };
+    const host = fixture(), card = equipmentExample();
+    card.definition = { ...card.definition, initial: { camp }, schema: {}, rules: [], triggers: [], actions: [], views: {}, constraints: [], access: [] };
+    accepted(await host.service.enable(card));
+    const owner = { enabled: () => true, busy: () => false, async edit(edits: PanelEdit[]) {
+        const result = await host.service.editPanel(0, structuredClone(edits));
+        writeVariables(metadata.variables, result.state as JsonObject, ['camp']);
+        return result;
+    } };
     const { document } = parseHTML('<html><body></body></html>');
     const source = readFileSync(new URL('../../variables-panel.js', import.meta.url), 'utf8')
         .replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '').replaceAll('import.meta.url', "'panel-test'");
@@ -28,25 +37,29 @@ function nativePanel(camp: JsonObject) {
             } };
         },
         chat_metadata: metadata, extension_settings: { LittleWhiteBox: { variablesMode: '3.0' } },
-        ownsVariable, readOwnedVariable, writeOwnedVariable, formatPath, PANEL_COPY, extensionFolderPath: '',
+        ownsVariable, readOwnedVariable, CHAT_KEY, getContext: () => ({ chatMetadata: metadata }), panelOwner: () => owner,
+        formatPath, PANEL_COPY, extensionFolderPath: '', confirm: () => true,
         createMessageButtonOwnership() {}, createVariablesPanelRuntime() {}, getGlobalVariable() {}, setGlobalVariable() {},
     });
+    panel.panelMetadata = metadata; panel.panelVersion = metadata[CHAT_KEY];
+    panel.persist = async (_type: string, _managed: boolean, submit: () => Promise<unknown>) => {await submit(); return true;};
     const root: Element = panel.createVariableItem('character', 'camp', metadata.variables.camp, 0, ['camp'])[0];
     const paths = Array.from(root.querySelectorAll('.vm-item'), item =>
         panel.getItemPath({ attr: (name: string) => item.getAttribute(name) }) as (string | number)[]);
-    return { panel, paths, current: () => readOwnedVariable(metadata, 'camp') };
+    return { panel, paths, current: () => readOwnedVariable(metadata, 'camp'), host };
 }
 
-test('native panel deletion shifts inventory slots and preserves numeric dictionary keys', () => {
-    const { panel, paths, current } = nativePanel({ inventory: ['apple', 'orange'], people: { '0': 'A', '1': 'B' } });
-    panel.deleteByPathSilently('character', paths.find(path => path.at(-1) === 0));
-    panel.deleteByPathSilently('character', paths.find(path => path.at(-1) === '0'));
+test('native panel deletion shifts inventory slots and preserves numeric dictionary keys', async () => {
+    const { panel, paths, current, host } = await nativePanel({ inventory: ['apple', 'orange'], people: { '0': 'A', '1': 'B' } });
+    await panel.handleDelete(null, 'character', paths.find(path => path.at(-1) === 0));
+    await panel.handleDelete(null, 'character', paths.find(path => path.at(-1) === '0'));
     assert.deepEqual(current(), { inventory: ['orange'], people: { '1': 'B' } });
+    host.load(JSON.parse(JSON.stringify(host.saved())));
+    assert.deepEqual(accepted(await host.service.undo({ all: true })).state, { camp: { inventory: ['apple', 'orange'], people: { '0': 'A', '1': 'B' } } });
 });
 
 test('editing an array slot preserves its neighbors and numeric object keys can still be renamed', async () => {
-    const { panel, paths, current } = nativePanel({ inventory: ['apple', 'orange'], people: { '0': 'A', '1': 'B' } });
-    panel.withPreservedExpansion = (_type: string, edit: () => void) => {edit(); return true;};
+    const { panel, paths, current } = await nativePanel({ inventory: ['apple', 'orange'], people: { '0': 'A', '1': 'B' } });
     const save = async (key: string | number, name: string, value: string) => {
         panel.state.formState = { action: 'edit', path: paths.find(path => path.at(-1) === key) };
         await panel.handleInlineSave({ length: 1, data: () => 'character',
@@ -57,9 +70,9 @@ test('editing an array slot preserves its neighbors and numeric object keys can 
     assert.deepEqual(current(), { inventory: ['pear', 'orange'], people: { '001': 'C', '1': 'B' } });
 });
 
-test('copied panel paths round-trip through the macro parser with literal member names and array indices', () => {
+test('copied panel paths round-trip through the macro parser with literal member names and array indices', async () => {
     const people = Object.fromEntries(['Lv.3', '001', '1', 'A[1]', 'A"B', '{"k":1}'].map(key => [key, { mood: 10 }]));
-    const { panel, paths } = nativePanel({ people, inventory: ['apple'] });
+    const { panel, paths } = await nativePanel({ people, inventory: ['apple'] });
     const moods = paths.filter(path => path.at(-1) === 'mood');
     assert.equal(moods.length, Object.keys(people).length);
     for (const [index, key] of Object.keys(people).entries()) {

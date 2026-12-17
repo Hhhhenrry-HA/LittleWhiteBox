@@ -6,13 +6,46 @@ import { COPY } from '../ui/copy.js';
 import { EXTENSION_COPY as EC } from '../extensions/copy.js';
 import type { State3Api } from '../runtime/api.js';
 import type { Success } from '../types.js';
-import { OPENING_SOURCE, recordResult } from '../runtime/history.js';
+import { OPENING_SOURCE, PANEL_SOURCE, difference, recordResult } from '../runtime/history.js';
 import { modelSource } from '../definition/stages.js';
 
 const result = (value: number, saved = true): Success => ({ ok: true, committed: true, saved,
     state: { coins: value }, changes: [{ path: ['coins'], before: 10, after: value, removed: false }],
     actions: [], provenance: [], diagnostics: [], receipt: { id: String(value), revision: 1, source: 'model', delta: null, actions: [] } });
 const ready = { busy: false, phase: 'ready' } as ReturnType<State3Api['updateStatus']>;
+
+// Cancelling out a settlement must leave a visible, individually reversible edit.
+test('a zero net change still exposes both entries and undo of only the last panel edit', t => {
+    const { document, Event } = parseHTML('<html><body></body></html>');
+    const previous = globalThis.document, confirm = globalThis.confirm;
+    globalThis.document = document; globalThis.confirm = () => true;
+    t.after(() => {globalThis.document = previous; globalThis.confirm = confirm;});
+    const undo: unknown[] = [];
+    const view = createResultDialog({ undo: (options: unknown) => undo.push(options) } as unknown as State3Api, () => true);
+    const dialog = document.querySelector('dialog')!;
+    dialog.showModal = () => { dialog.open = true; }; t.after(() => view.dispose());
+    const a = { coins: 100 }, b = { coins: 50 };
+    const entries = [{ ...result(50).receipt!, source: modelSource('after'), delta: difference(a, b) },
+        { ...result(100).receipt!, revision: 2, source: PANEL_SOURCE, delta: difference(b, a) }];
+    const projected = recordResult(a, [{ entries }], 0)!;
+    assert.deepEqual(projected.changes, []);
+    view.sync([{ index: 0, stage: 'after', result: projected }], 0, ready); view.open(0);
+    const log = dialog.querySelector('details')!;
+    log.open = true; log.dispatchEvent(new Event('toggle'));
+    assert.equal(log.querySelectorAll('.lwb-state3-change').length, 2);
+    const manual = [...dialog.querySelectorAll('button')].find(node => node.textContent === COPY.undoManual)!;
+    manual.click();
+    assert.deepEqual(undo, [{ index: 0 }]);
+    // A later failed request cannot hide the edit or redirect its undo to the whole floor.
+    view.sync([{ index: 0, stage: 'after', result: {
+        ok: false, diagnostics: [{ code: 'model-request' }], breakdown: entries,
+    } }], 0, ready);
+    const failedLog = dialog.querySelector('details')!;
+    failedLog.open = true; failedLog.dispatchEvent(new Event('toggle'));
+    assert.equal(failedLog.querySelectorAll('.lwb-state3-change').length, 2);
+    [...dialog.querySelectorAll('button')].find(node => node.textContent === COPY.undoManual)!.click();
+    assert.deepEqual(undo, [{ index: 0 }, { index: 0 }]);
+});
 
 test('opening-only results offer no gameplay undo, while subsequent gameplay can be undone', async t => {
     const { document } = parseHTML('<html><body></body></html>');
