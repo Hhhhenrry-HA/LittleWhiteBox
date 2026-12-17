@@ -4,13 +4,20 @@ import test from 'node:test';
 
 // 协议错配：维护和总结助手必须使用选中的 Vertex 连接，直连不能误拦，中转缺地址不能发出请求。
 test('memory setup resolves Vertex direct endpoints and still requires a relay URL', async t => {
-    const hooks = registerHooks({ load(url, context, next) {
-        if (url.endsWith('/agent-core/settings-repository.js')) return { format: 'module', shortCircuit: true,
-            source: 'const settings = {}; export const loadSharedAgentSettings = async () => settings;' };
-        if (url.endsWith('/script.js')) return { format: 'module', shortCircuit: true,
-            source: 'export const getRequestHeaders = () => ({});' };
-        return next(url, context);
-    } });
+    const hooks = registerHooks({
+        resolve(specifier, context, next) {
+            // A standalone checkout has no host script, so Node would fail before the load hook.
+            if (specifier === '../../../../../../../script.js') {
+                return { url: 'data:text/javascript,export const getRequestHeaders = () => ({});', shortCircuit: true };
+            }
+            return next(specifier, context);
+        },
+        load(url, context, next) {
+            if (url.endsWith('/agent-core/settings-repository.js')) return { format: 'module', shortCircuit: true,
+                source: 'const settings = {}; export const loadSharedAgentSettings = async () => settings;' };
+            return next(url, context);
+        },
+    });
     t.after(() => hooks.deregister());
     const { loadSharedAgentSettings } = await import('../../agent-core/settings-repository.js');
     const settings = await loadSharedAgentSettings();
