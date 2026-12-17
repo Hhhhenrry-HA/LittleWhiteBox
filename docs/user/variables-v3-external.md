@@ -1,12 +1,22 @@
 # 在外部制作变量 3.0 角色卡
 
-适用于在本地文件夹、Git、编辑器或外部 AI 工具中制作角色卡的人。流程是：创建或解包规则目录 → 编辑 → 离线检查和试算 → 打包进卡 → 导入酒馆。后续同步到正在使用的卡时，再通知页面重新读取规则。
+在编辑器里编写规则，用随插件发布的命令行工具离线试算，再把规则打包进 JSON 或 PNG 角色卡。离线试算和酒馆内的聊天、面板共用同一套结算引擎。
 
-规则随角色卡携带；聊天进度由酒馆保存。浏览器卡片工作区和外部目录各自持有编辑稿，保存或同步时需处理冲突。
+## 试算护符与队员
+
+安装 Node.js 18 或更新版本，在 LittleWhiteBox 目录运行下面这条命令。示例已经包含规则和操作，用它可以直接检查二期的成员创建、装备联动和整批结算。
+
+```sh
+node dist/tools/state3.cjs try modules/variables/state3/skill/references/examples/party modules/variables/state3/skill/references/examples/party/story.json
+```
+
+在输出的 `state.party["林.秋"]` 里，`health` 是 60，`maxHealth` 是 100。在 `provenance` 里找这个人的 `health`，能看到生命从入队时的 100 降到 80，卸下护符后又降到 60。重新戴上只恢复上限。
+
+复制示例的 `story.json` 到自己的目录，把最后的 `equip` 改成 `unequip`，再将命令最后一个参数换成副本路径。重复卸下会返回 `action-precondition`，整批操作失败。[查看四步结算过程](variables-v3.md#二期怎样处理新角色和连锁变化)
 
 ## 开始制作
 
-安装 Node.js 18 或更新版本，在 LittleWhiteBox 目录执行：
+在 LittleWhiteBox 目录用 `init` 创建自己的项目。它从单人装备示例开始。
 
 ```sh
 node dist/tools/state3.cjs init my-card

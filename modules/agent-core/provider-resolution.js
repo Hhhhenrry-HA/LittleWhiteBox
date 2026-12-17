@@ -105,6 +105,7 @@ export function resolveAgentPreset(providerConfig, settings, name, timeoutMs = A
         timeoutMs: Number(timeoutMs) || AGENT_REQUEST_TIMEOUT_MS,
         toolMode: providerConfig.toolMode === NATIVE_SIMPLE && !isToolModeProvider(provider)
             ? 'native' : providerConfig.toolMode || 'native',
+        ...(provider === 'openai-responses' ? { responsesInstructionRole: providerConfig.responsesInstructionRole } : {}),
         reasoning: resolveRuntimeReasoning(context, providerConfig.reasoning),
         sampling: providerConfig.sampling,
     };

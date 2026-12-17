@@ -271,6 +271,11 @@ export function buildAgentSettingsPanelMarkup(options = {}) {
             ${buildSamplingSettingsMarkup(scope)}
             ${extraSettings}
             ${buildToolModeMarkup(scope)}
+            <label id="${connectionFieldPrefix(scope)}-responses-instruction-role-wrap" style="display: none">
+                <span>系统提示词角色</span>
+                <select id="${connectionFieldPrefix(scope)}-responses-instruction-role"></select>
+                <small>如果中转不支持 developer，请选 system。</small>
+            </label>
             ${imageInputMarkup(scope)}
             ${permissions}
             <label>

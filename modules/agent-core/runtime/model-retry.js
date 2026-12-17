@@ -94,10 +94,8 @@ export function createModelRetryBudget(wait = waitForModelRetry, random = Math.r
 
 // Google GenAI drops response headers. Observe the delay without consuming the body.
 export function createModelTransport(claimFallback) {
-    let cooldown, legacySystemInInput = false;
+    let cooldown;
     return Object.freeze({
-        get legacySystemInInput() { return legacySystemInInput; },
-        set legacySystemInInput(value) { legacySystemInInput = value; },
         get cooldown() { return cooldown; },
         claimFallback,
         async fetch(...args) {

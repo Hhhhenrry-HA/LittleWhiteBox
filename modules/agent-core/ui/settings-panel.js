@@ -21,6 +21,7 @@ import {
     getReasoningEffortOptions,
     getReasoningModeOptions,
     resolveReasoningCapability,
+    resolveResponsesInstructionRole,
     resolveRuntimeReasoning,
 } from '../reasoning-capabilities.js';
 import {
@@ -159,6 +160,7 @@ export function createAgentSettingsPanel(deps = {}) {
             sendTemperature: shouldSendTemperature(providerConfig),
             ...reasoningFields,
             toolMode: providerConfig.toolMode || 'native',
+            responsesInstructionRole: providerConfig.responsesInstructionRole,
             imageInput: providerConfig.imageInput,
             sampling: normalizeSampling(providerConfig.sampling),
         };
@@ -217,6 +219,7 @@ export function createAgentSettingsPanel(deps = {}) {
             sampling: readSamplingForm(root, provider, previous.sampling, scope),
             maxTokens: normalizeMaxTokens(field('max-tokens').value, previous.maxTokens),
             toolMode: field('tool-mode').value || previous.toolMode,
+            responsesInstructionRole: field('responses-instruction-role')?.value || previous.responsesInstructionRole,
             imageInput: field('model-image-input')?.checked ?? previous.imageInput,
             reasoning: { mode: field('reasoning-mode').value, effort: field('reasoning-effort').value, budgetTokens: field('reasoning-budget').value },
         });
@@ -257,6 +260,7 @@ export function createAgentSettingsPanel(deps = {}) {
                 budgetTokens: draft.reasoningBudgetTokens,
             }),
             toolMode: draft.toolMode,
+            responsesInstructionRole: draft.responsesInstructionRole,
             imageInput: draft.imageInput !== false,
             sampling: normalizeSampling(draft.sampling),
         };
@@ -333,7 +337,17 @@ export function createAgentSettingsPanel(deps = {}) {
     }
 
     function syncReasoningControls(root, scope = 'main') {
-        const { provider, baseUrl, model, reasoning: source } = formPreset(scope);
+        const { provider, baseUrl, model, reasoning: source, responsesInstructionRole } = formPreset(scope);
+        const roleSelect = root.querySelector(`#${connectionFieldPrefix(scope)}-responses-instruction-role`);
+        if (roleSelect) {
+            roleSelect.parentElement.style.display = provider === 'openai-responses' ? '' : 'none';
+            refillSelect(roleSelect, [
+                { value: 'auto', label: `自动（${resolveResponsesInstructionRole({ model })}）` },
+                { value: 'system', label: 'system' },
+                { value: 'developer', label: 'developer' },
+            ]);
+            roleSelect.value = responsesInstructionRole;
+        }
         const prefix = `#${connectionFieldPrefix(scope)}-reasoning`;
         const capability = resolveReasoningCapability({ provider, baseUrl, model });
         const fields = buildReasoningDraftFields({
@@ -757,7 +771,7 @@ export function createAgentSettingsPanel(deps = {}) {
             });
             for (const name of ['model', 'base-url']) field(name)?.addEventListener('input', updateCapability);
             for (const name of ['api-key', 'max-tokens', 'reasoning-budget']) field(name)?.addEventListener('input', capture);
-            for (const name of ['tool-mode', 'model-list-auth', 'reasoning-effort']) field(name)?.addEventListener('change', capture);
+            for (const name of ['tool-mode', 'responses-instruction-role', 'model-list-auth', 'reasoning-effort']) field(name)?.addEventListener('change', capture);
             field('reasoning-mode')?.addEventListener('change', updateCapability);
             field('model-pulled')?.addEventListener('change', () => {
                 if (!field('model-pulled').value) return;

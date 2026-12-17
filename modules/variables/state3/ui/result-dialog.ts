@@ -13,6 +13,10 @@ import { showProgress } from './settlement-progress.js';
 import type { Timeline } from '../runtime/reply-tasks.js';
 
 export interface FloorResult { index: number; result: Result; stage?: UpdateStage; edited?: boolean; firstUpdate?: boolean }
+export interface ResultHistory {
+    stage(index: number): UpdateStage | undefined;
+    result(index: number, feedback?: Result): Result | undefined;
+}
 
 /** The selected floor's current swipe, projected by the runtime; never a second history. */
 export function createResultDialog(api: State3Api, confirmReplacement: (index: number) => boolean) {
@@ -21,7 +25,7 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
     notice.setAttribute('role', 'status');
     let results: FloorResult[] = [], selected: number | undefined, standalone: Result | undefined, definition: Definition | undefined, check = false;
     let busyIndex = -1, phase = '', beforeIndex = -1, latestIndex = -1, retryIndex = -1;
-    let tasks = new Map<number, Timeline>(), project: ((index: number) => Result | undefined) | undefined;
+    let tasks = new Map<number, Timeline>(), history: ResultHistory | undefined;
     let clock: ReturnType<typeof setInterval> | undefined;
     let recheck: (() => Promise<Result>) | undefined;
     let author = false;
@@ -45,8 +49,12 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
         main.replaceChildren();
         const item = results.find(item => item.index === selected);
         const task = selected === undefined ? undefined : tasks.get(selected);
-        const result = selected === undefined ? standalone : item?.result ?? (task?.finished ? project?.(selected) : undefined);
-        const displayedStage = resultStage(selected === busyIndex ? undefined : result, item?.stage ?? task?.stage);
+        const stage = item?.stage ?? task?.stage ?? (selected === undefined ? undefined : history?.stage(selected));
+        let result = selected === undefined ? standalone : item?.result;
+        if (history && selected !== undefined && !isLatest(selected, stage) && (!task || task.finished)) {
+            result = history.result(selected, result);
+        }
+        const displayedStage = resultStage(selected === busyIndex ? undefined : result, stage);
         if (displayedStage) {main.dataset.stage = displayedStage;} else {delete main.dataset.stage;}
         title.textContent = selected !== undefined ? [COPY.floorResult(selected), displayedStage && COPY.stageNames[displayedStage], COPY.result].filter(Boolean).join(' · ') : check ? COPY.checkTitle : result?.ok && !result.committed ? COPY.previewTitle : COPY.result;
         if (task && !task.finished) {clock = showProgress(main, task, undefined, definition); return;}
@@ -85,7 +93,7 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
                     message: EXTENSION_COPY.repairRequest, context: JSON.stringify(result) }); dialog.close();
             }));
         }
-        const index = selected, stage = item?.stage ?? task?.stage;
+        const index = selected;
         const idle = !author && ![...tasks.values()].some(entry => !entry.finished);
         const latest = idle && isLatest(index, stage);
         if (task) {
@@ -100,7 +108,7 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
             });
             return node;
         };
-        if (idle && (latest || task?.unsaved) && result.ok && result.saved === false) {
+        if (idle && result.ok && result.saved === false) {
             actions.append(button(COPY.retrySave, async () => {
                 if (!dialog.open || selected !== index) {return;}
                 notice.textContent = COPY.phases.saving;
@@ -132,8 +140,8 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
     dialog.addEventListener('close', () => { if (!dialog.open) {clearInterval(clock); main.replaceChildren(); standalone = undefined;} });
     return {
         sync(next: FloorResult[], index: number, status: ReturnType<State3Api['updateStatus']>, userIndex = -1, rules?: Definition,
-            timelines = new Map<number, Timeline>(), historical?: (index: number) => Result | undefined) {
-            tasks = timelines; project = historical;
+            timelines = new Map<number, Timeline>(), recorded?: ResultHistory) {
+            tasks = timelines; history = recorded;
             results = next; latestIndex = index; busyIndex = status.busy ? status.index ?? index : -1; phase = COPY.phaseLabel(status); beforeIndex = userIndex; definition = rules; retryIndex = status.retryIndex ?? -1;
             if (dialog.open && selected !== undefined) {render();}
         },
@@ -155,7 +163,7 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
             selected = undefined; standalone = result; author = true; check = false; checkedDraft = draft; recheck = undefined;
             notice.textContent = ''; render(); if (!dialog.open) {dialog.showModal();}
         },
-        clear() { clearInterval(clock); tasks.clear(); project = undefined; results = []; selected = undefined; standalone = undefined; definition = undefined; recheck = undefined; checkedDraft = undefined; main.replaceChildren(); if (dialog.open) {dialog.close();} },
+        clear() { clearInterval(clock); tasks.clear(); history = undefined; results = []; selected = undefined; standalone = undefined; definition = undefined; recheck = undefined; checkedDraft = undefined; main.replaceChildren(); if (dialog.open) {dialog.close();} },
         dispose() { clearInterval(clock); results = []; standalone = undefined; definition = undefined; dialog.remove(); main.replaceChildren(); },
     };
 }

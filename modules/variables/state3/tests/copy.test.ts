@@ -2,8 +2,32 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseHTML } from 'linkedom';
 import { COPY, playerErrorText } from '../ui/copy.js';
-import { showDiagnostics } from '../ui/result.js';
+import { showCheck, showDiagnostics } from '../ui/result.js';
+import { equipmentExample } from '../definition/example.js';
+import { compileDefinition } from '../definition/compile.js';
+import { checkOpenings } from '../engine/settle.js';
 import type { Diagnostic } from '../types.js';
+
+test('basic checks distinguish initialization from gameplay and show the broken source location', async t => {
+    const { document } = parseHTML('<html><body></body></html>');
+    const previous = globalThis.document; globalThis.document = document;
+    t.after(() => { globalThis.document = previous; });
+    const root = document.createElement('section');
+    const result = await checkOpenings(compileDefinition(equipmentExample()));
+    assert.ok(result.ok);
+    showCheck(root, result);
+    assert.match(root.textContent!, /规则基础检查通过.*函数和扩展脚本语法.*各开场.*未试算具体玩法.*未在酒馆试玩/s);
+    assert.deepEqual(JSON.parse(root.querySelector('pre')!.textContent!), result.state);
+    showCheck(root, { ok: false, diagnostics: [{ code: 'function-syntax', path: 'variables/functions/dispatch.js',
+        functionId: 'dispatch', line: 93, column: 24, message: 'Unexpected token' }] });
+    assert.doesNotMatch(root.textContent!, /检查通过/);
+    assert.match(root.querySelectorAll('p')[1].textContent!, /variables\/functions\/dispatch\.js.*第 93 行第 24 列.*Unexpected token/);
+    showCheck(root, { ok: false, diagnostics: [{ code: 'function-shape', path: 'variables/functions/dispatch.js', line: 4, column: 2 }] });
+    assert.match(root.querySelectorAll('p')[1].textContent!, /同步.*variables\/functions\/dispatch\.js.*第 4 行第 2 列/);
+    showCheck(root, { ok: false, diagnostics: [{ code: 'function-syntax', engine: 'QuickJS', path: 'variables/functions/dispatch.js',
+        line: 1, column: 15, message: "expecting ';'" }] });
+    assert.match(root.querySelectorAll('p')[1].textContent!, /QuickJS.*variables\/functions\/dispatch\.js.*第 1 行第 15 列.*expecting/);
+});
 
 // Model failures must keep the provider's reason/status without inventing a cause;
 // an HTTP status alone must never turn a save/script failure into an API error.

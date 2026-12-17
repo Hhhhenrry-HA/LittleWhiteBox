@@ -25,30 +25,29 @@ async function runRound(adapter, retry, request) {
     }
 }
 
-for (const streaming of [false, true]) test(`relay format fallback shares four sends; a new round negotiates independently (stream=${streaming})`, async t => {
-    const formats = [];
-    const progressAtSend = [];
-    let progress;
-    let rejectModern = true;
+for (const streaming of [false, true]) test(`Responses uses the same input role through transient retries and subsequent rounds (stream=${streaming})`, async t => {
+    const bodies = [], retries = [];
     t.mock.method(globalThis, 'fetch', async (_url, init) => {
-        const modern = !!JSON.parse(init.body).instructions;
-        formats.push(modern ? 'modern' : 'legacy');
-        progressAtSend.push(progress && [progress.kind, progress.attempt, progress.limit]);
-        const unsupported = modern && rejectModern;
-        return Response.json({ error: { message: unsupported ? 'Unknown parameter: instructions' : 'server error' } },
-            { status: unsupported ? 400 : 503 });
+        bodies.push(JSON.parse(init.body));
+        if (bodies.length < 4) return Response.json({ error: { message: 'server error' } }, { status: 503 });
+        const response = { id: 'resp_test', object: 'response', output: [], status: 'completed' };
+        if (!streaming) return Response.json(response);
+        const events = [{ type: 'response.created', response: { ...response, status: 'in_progress' } }, { type: 'response.completed', response }];
+        return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''),
+            { headers: { 'Content-Type': 'text/event-stream' } });
     });
-    const adapter = new OpenAIResponsesAdapter({ apiKey: 'fixture', baseUrl: 'https://relay.invalid/v1', model: 'fixture' });
-    const retry = createModelRequestRetry({ wait: async () => {}, onRetry: value => { progress = value; }, onReset: () => { progress = undefined; } });
+    const adapter = new OpenAIResponsesAdapter({ apiKey: 'fixture', baseUrl: 'https://relay.invalid/v1', model: 'o3-mini' });
+    const retry = createModelRequestRetry({ wait: async () => {}, onRetry: event => retries.push([event.kind, event.attempt]) });
     const request = { systemPrompt: 'fixture', messages: [{ role: 'user', content: 'test' }], ...(streaming ? { onStreamProgress() {} } : {}) };
-    await assert.rejects(runRound(adapter, retry, request), { status: 503 });
-    assert.deepEqual(formats, ['modern', 'legacy', 'legacy', 'legacy']);
-    assert.deepEqual(progressAtSend, [undefined, ['compatibility', 1, 3], ['transient', 2, 3], ['transient', 3, 3]]);
-    formats.length = 0;
-    retry.reset();
-    rejectModern = false;
-    await assert.rejects(runRound(adapter, retry, request), { status: 503 });
-    assert.deepEqual(formats, Array(4).fill('modern'));
+    await runRound(adapter, retry, request);
+    assert.equal(bodies.length, 4);
+    assert.deepEqual(retries, [['transient', 1], ['transient', 2], ['transient', 3]]);
+    await runRound(adapter, retry, request);
+    assert.equal(bodies.length, 5);
+    for (const body of bodies) {
+        assert.equal(Object.hasOwn(body, 'instructions'), false);
+        assert.deepEqual(body.input[0], { role: 'developer', content: request.systemPrompt });
+    }
 });
 
 // A provider failure inside HTTP 200 must neither buy a format retry nor

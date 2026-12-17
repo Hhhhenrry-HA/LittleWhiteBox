@@ -17,6 +17,92 @@ const source = ts.transpileModule(readFileSync(new URL('../definition/authoring.
 
 const checkDraft = runInNewContext(source + '\ncheckDraft', { diagnostic, reject, checkOpenings, trySettlement, compileDefinition, variableBundleFromFiles });
 
+test('checkOnly parses dormant functions without invoking them and locates errors in the original file', async () => {
+    const root = 'local/cards/fixture.png/';
+    const bundle = equipmentExample();
+    bundle.definition.functions.dispatch = { reads: [], description: 'Only used after departure' };
+    const check = async (source: string): Promise<Result> => {
+        bundle.functions.dispatch = source;
+        return checkDraft({ root, files: projectVariableFiles(root, bundle) }, [], { checkOnly: true });
+    };
+    const original = '() => { throw new Error("inactive"); } // do not invoke';
+    assert.equal((await check(original)).ok, true);
+    for (const [source, line, column] of [
+        ['()=>1;', 1, 6],
+        ['() => {\r\n  = 1;\r\n}', 2, 3],
+        ['() => {', 1, 8],
+    ] as const) {
+        const result = await check(source);
+        assert.equal(result.ok, false);
+        const issue = result.diagnostics[0];
+        assert.equal(issue.code, 'function-syntax');
+        assert.equal(issue.functionId, 'dispatch');
+        assert.equal(issue.path, 'variables/functions/dispatch.js');
+        assert.equal(issue.line, line);
+        assert.equal(issue.column, column);
+        assert.match(issue.message!, /Unexpected token/);
+    }
+    assert.equal((await check('function dispatch() { return 1; }')).ok, true);
+    assert.equal((await check(original)).ok, true);
+});
+
+test('ordinary rule files must contain one synchronous function, not just a valid JS expression', async () => {
+    const root = 'local/cards/fixture.png/';
+    const bundle = equipmentExample();
+    bundle.definition.functions.dispatch = { reads: [], description: 'Dormant dispatch' };
+    const check = async (text: string): Promise<Result> => {
+        bundle.functions.dispatch = `// 规则\r\n  ${text}`;
+        return checkDraft({ root, files: projectVariableFiles(root, bundle) }, [], { checkOnly: true });
+    };
+    for (const text of ['true', '({ready:true})', 'async () => true', 'async function ok() {}',
+        'function* gen() {}', 'async function* gen() {}', 'class Invalid {}', '(() => () => 1)()',
+        '(() => true, () => false)', '() => 1); (() => 2']) {
+        const result = await check(text);
+        assert.equal(result.ok, false, text);
+        const issue = result.diagnostics[0];
+        assert.equal(issue.code, 'function-shape', text);
+        assert.equal(issue.path, 'variables/functions/dispatch.js');
+        assert.equal(issue.functionId, 'dispatch');
+        assert.equal(issue.line, 2);
+        if (!text.startsWith('(')) {assert.equal(issue.column, 3);}
+    }
+    for (const text of ['(function () { return true; })', 'function named() { return true; }',
+        '([n]) => n', '(() => { function* inner() {} return true; }) // valid']) {
+        assert.equal((await check(text)).ok, true, text);
+    }
+});
+
+test('checkOnly and trials compile even dormant functions with QuickJS before initializing the opening', async () => {
+    const root = 'local/cards/fixture.png/';
+    const bundle = equipmentExample();
+    bundle.definition.functions.dispatch = { reads: [], description: 'Dormant dispatch' };
+    const draft = () => ({ root, files: projectVariableFiles(root, bundle) });
+    for (const [text, line, column] of [
+        ['() => { using item = null; return true; }', 1, 15],
+        ['() => {\r\n  using item = null; return true;\r\n}', 2, 9],
+        ['() => { /*明天🌦*/ using item = null; }', 1, 24],
+    ] as const) {
+        bundle.functions.dispatch = text;
+        for (const options of [{ checkOnly: true }, {}, { state: bundle.definition.initial }]) {
+            const result: Result = await checkDraft(draft(), [], options);
+            assert.equal(result.ok, false, text);
+            const issue = result.diagnostics[0];
+            assert.equal(issue.code, 'function-syntax');
+            assert.equal(issue.engine, 'QuickJS');
+            assert.equal(issue.functionId, 'dispatch');
+            assert.equal(issue.path, 'variables/functions/dispatch.js');
+            assert.equal(issue.line, line);
+            assert.equal(issue.column, column);
+            assert.ok(issue.message);
+            assert.equal(issue.opening, undefined);
+        }
+    }
+    bundle.functions.dispatch = '() => { throw new Error("never called"); }';
+    assert.ok((await checkDraft(draft(), [], { checkOnly: true })).ok);
+    bundle.functions.dispatch = '() => { using item = null; return true; }';
+    assert.equal((await checkDraft(draft(), [], { checkOnly: true })).ok, false);
+});
+
 test('draft checks and trials report the undeclared root that would block a live publication', async () => {
     const root = 'local/cards/fixture.png/';
     const bundle = equipmentExample(), definition = bundle.definition;

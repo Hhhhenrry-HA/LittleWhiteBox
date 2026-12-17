@@ -65,7 +65,9 @@ export function showDiagnostics(root: HTMLElement, diagnostics: Diagnostic[], de
 export function showCheck(root: HTMLElement, result: Result) {
     root.replaceChildren();
     if (!result.ok) { root.append(element('p', COPY.checkFailed, 'lwb-state3-status')); showDiagnostics(root, result.diagnostics, undefined, true); return; }
-    root.append(element('p', COPY.checkPassed, 'lwb-state3-status'), element('pre', JSON.stringify(result.state, null, 2)));
+    root.append(element('p', COPY.checkPassed, 'lwb-state3-status'),
+        element('p', COPY.checkScope), element('p', COPY.checkNext),
+        element('strong', COPY.checkOpening), element('pre', JSON.stringify(result.state, null, 2)));
 }
 export function showResult(root: HTMLElement, result: Result, definition?: Definition, author = false, task?: Timeline) {
     root.replaceChildren();

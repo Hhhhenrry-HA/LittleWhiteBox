@@ -20,6 +20,30 @@ test('the main input survives auxiliary requests and reload, but not an unmetere
     assert.equal(restored.modelUsage.total.cachedInputTokens, 107337);
 });
 
+test('legacy usage falls back to estimates until a main request identifies the model, without losing cache hits', () => {
+    const legacy = {};
+    const original = { provider: 'openai-compatible', model: 'original' };
+    const current = { ...original, model: 'other' };
+    recordModelUsage(legacy, {}, { prompt_tokens: 108000, prompt_cache_hit_tokens: 99000 });
+    const restored = structuredClone(legacy);
+    assert.equal(reportedContextTokens(restored, original), undefined);
+    assert.equal(reportedContextTokens(restored, current), undefined);
+    assert.deepEqual(restored.modelUsage.total, legacy.modelUsage.total);
+
+    recordMainUsage(restored, { providerConfig: current }, { prompt_tokens: 2400, prompt_cache_hit_tokens: 1200 });
+    assert.equal(reportedContextTokens(restored, current), 2400);
+    assert.equal(reportedContextTokens(restored, original), undefined);
+    assert.equal(restored.modelUsage.total.cachedInputTokens, 100200);
+    assert.equal(restored.modelUsage.total.reportedInputTokens, 110400);
+});
+
+test('matching incomplete provider or model fields do not establish a context measurement', () => {
+    for (const identity of [{ provider: 'anthropic' }, { model: 'fixture' }, { provider: 'anthropic', model: '' }]) {
+        const state = { modelUsage: { last: { ...identity, inputTokens: 108000 } } };
+        assert.equal(reportedContextTokens(state, identity), undefined);
+    }
+});
+
 test('input budget reserves configured output without a provider-wide discount', () => {
     let config = { maxTokens: 64000 };
     const state = {};

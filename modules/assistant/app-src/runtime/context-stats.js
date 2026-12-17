@@ -102,9 +102,9 @@ export function recordMainUsage(state, run, usage) {
 
 export function reportedContextTokens(state, config) {
     const last = state.modelUsage?.last;
-    if (!last || state.draftAttachments?.length) return undefined;
-    // Older receipts lack the model identity until the next main request replaces them.
-    if (last.provider && (last.provider !== config.provider || last.model !== config.model)) return undefined;
+    // Legacy receipts without a complete model identity count toward session totals only.
+    if (!last?.provider || !last.model || state.draftAttachments?.length) return undefined;
+    if (last.provider !== config.provider || last.model !== config.model) return undefined;
     return last.inputTokens;
 }
 

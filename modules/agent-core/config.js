@@ -72,6 +72,7 @@ export function normalizeAgentPreset(source = {}) {
         maxTokens: normalizeMaxTokens(source.maxTokens),
         sendTemperature: source.sendTemperature !== false,
         toolMode: String(source.toolMode ?? 'tagged-json'),
+        responsesInstructionRole: ['system', 'developer'].includes(source.responsesInstructionRole) ? source.responsesInstructionRole : 'auto',
         imageInput: source.imageInput !== false,
         reasoning: normalizeReasoningConfig(source.reasoning),
         sampling: normalizeSampling(source.sampling),

@@ -34,6 +34,14 @@ import { EXTENSION_COPY } from './extensions/copy.js';
 
 let runtime: { page: ReturnType<typeof createState3Page>; modeChanged(): void; dispose(): void } | undefined;
 
+// The selected swipe owns the changes. A live attempt can add diagnostics or a pending save.
+function withFeedback(recorded: Success, live: Result): Result {
+    if (!live.ok) {return recorded.breakdown ? { ...live, breakdown: recorded.breakdown } : live;}
+    if (!recorded.breakdown && live.receipt) {return live;}
+    return { ...live, ...recorded, diagnostics: live.diagnostics,
+        saved: recorded.saved === false ? false : live.saved, restoration: live.restoration };
+}
+
 export function initState3() {
     if (runtime) {return;}
     const events = createModuleEvents('variables3'), macros = createState3Macros();
@@ -244,9 +252,14 @@ export function initState3() {
             const userIndex = latestUserIndex(ctx.chat);
             const showUser = updates.includes('before') && ctx.chat[userIndex]?.mes?.trim() || snapshot.records[userIndex]?.entries.some(isPanelReceipt);
             const beforeIndex = showUser ? userIndex : -1;
+            const project = (index: number) => {
+                const result = recordResult(snapshot.state, snapshot.records, index);
+                if (result?.receipt && result.receipt.revision === snapshot.failedRevision) {result.saved = false;}
+                return result;
+            };
             const floors = beforeIndex >= 0 && beforeIndex !== snapshot.index ? [beforeIndex, snapshot.index] : [snapshot.index];
             const results: FloorResult[] = floors.flatMap(index => {
-                const projected = recordResult(snapshot.state, snapshot.records, index), receipt = projected?.receipt;
+                const projected = project(index), receipt = projected?.receipt;
                 return receipt ? [{ index, firstUpdate: service.updateScope(snapshot.records, index) === 'append',
                     result: (!projected?.breakdown && receipt.id === beforeResult?.receipt?.id && receipt.revision === beforeResult.receipt.revision ? beforeResult : projected) as Result,
                     stage: ctx.chat[index]?.is_user ? 'before' as const : 'after' as const,
@@ -260,12 +273,8 @@ export function initState3() {
                 if (lastResult.ok && lastResult.receipt && existing?.result.ok && existing.result.receipt
                     && existing.result.receipt.revision > lastResult.receipt.revision) {
                     lastResult = undefined; resultMessage = undefined;
-                } else if (existing?.result.ok && lastResult.ok && (existing.result.breakdown || !lastResult.receipt)) {
-                    // Keep live diagnostics, but the floor summary includes every recorded edit.
-                    existing.result = { ...lastResult, ...existing.result, diagnostics: lastResult.diagnostics,
-                        saved: lastResult.saved, restoration: lastResult.restoration };
-                } else if (existing && !lastResult.ok && existing.result.breakdown) {
-                    existing.result = { ...lastResult, breakdown: existing.result.breakdown };
+                } else if (existing?.result.ok) {
+                    existing.result = withFeedback(existing.result, lastResult);
                 } else if (existing) {existing.result = lastResult;} else {results.push({ index: resultIndex, result: lastResult,
                     stage: ctx.chat[resultIndex]?.is_user ? 'before' : 'after', edited: false });}
             }
@@ -282,7 +291,16 @@ export function initState3() {
                 }
             }
             page?.mountControl(snapshot.index, results, { updates, beforeIndex, definition, timelines,
-                historical: index => recordResult(snapshot.state, snapshot.records, index),
+                history: {
+                    stage(index) {
+                        const tail = snapshot.records[index]?.entries.at(-1);
+                        if (tail && !isOpeningReceipt(tail)) {return ctx.chat[index]?.is_user ? 'before' : 'after';}
+                    },
+                    result(index, feedback) {
+                        const recorded = project(index);
+                        return recorded && feedback ? withFeedback(recorded, feedback) : recorded ?? feedback;
+                    },
+                },
                 cancelTask(index) {
                     replies.cancel(index);
                     if (!replies.executing && updater.status().index === index) {before.cancel();}
@@ -399,6 +417,7 @@ export function initState3() {
         return restoring;
     });
     events.on(event_types.MESSAGE_EDITED, refresh);
+    events.on(event_types.MORE_MESSAGES_LOADED, refresh);
     events.on(event_types.MESSAGE_SWIPE_DELETED, ({ messageId, swipeId }: { messageId: number; swipeId: number }) => {
         const message = getContext().chat[messageId];
         if (!state3Selected() || !message) {return;}

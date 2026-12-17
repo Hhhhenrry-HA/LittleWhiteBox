@@ -13,6 +13,7 @@ import type { History, HostAdapter, JsonObject, Receipt, Snapshot, Success, Swip
 import type { CaptureContext } from '../../shared/context-capture.js';
 
 interface Holder { extra?: Record<string, unknown> }
+interface SaveRequest { run(): Promise<void>; failedRevision?: number }
 export interface RollbackTarget { index: number; current: boolean; alternatives: boolean }
 export interface ChatMessage extends Holder {
     name?: string; send_date?: string; gen_finished?: string | number | Date;
@@ -50,7 +51,7 @@ function latestReply(ctx: Context): number {
 /** The topology cache only lives while this chat is open. Prose and visibility never enter it. */
 export function createHostAdapter({ committed, confirmed }: { committed?: (result: Success) => void; confirmed?: () => void } = {}) {
     const enqueueSave = createSaveQueue();
-    let retry: (() => Promise<void>) | undefined;
+    let retry: SaveRequest | undefined;
     let observedChat: ChatMessage[] | undefined;
     let observed: { message: ChatMessage; entries: Receipt[] }[] = [];
     let receiptChat: ChatMessage[] | undefined;
@@ -104,7 +105,7 @@ export function createHostAdapter({ committed, confirmed }: { committed?: (resul
         observed = ctx.chat.map(observe);
     };
     const adapter: HostAdapter<HostSnapshot> & {
-        view(): { index: number; records: SwipeRecord[]; state: JsonObject } | undefined;
+        view(): { index: number; records: SwipeRecord[]; state: JsonObject; failedRevision?: number } | undefined;
         openingReady(): boolean;
         openingIndex(): number | undefined;
         openingDeleted(removed: number): boolean;
@@ -158,7 +159,7 @@ export function createHostAdapter({ committed, confirmed }: { committed?: (resul
             const history = ctx.chatMetadata[CHAT_KEY] as History | undefined;
             if (!history || !ctx.chatId || !ctx.characters?.[ctx.characterId]) {return;}
             if (history.format !== 3) {reject('history-format');}
-            return { index: latestReply(ctx), records: ctx.chat.map(record),
+            return { index: latestReply(ctx), records: ctx.chat.map(record), failedRevision: retry?.failedRevision,
                 state: readVariables((ctx.chatMetadata.variables || {}) as Record<string, unknown>, history.roots) };
         },
         capture(index, additionalRoots = []) {
@@ -267,13 +268,22 @@ export function createHostAdapter({ committed, confirmed }: { committed?: (resul
                 const metadata = Array.isArray(saved) ? saved[0]?.chat_metadata?.[CHAT_KEY] : undefined;
                 // Native chat saves may already have persisted a later publication.
                 if (typeof metadata?.revision !== 'number' || metadata.revision < history.revision) {reject('save-unconfirmed');}
-                if (retry === requestSave) {retry = undefined; confirmed?.();}
+                if (retry === request) {retry = undefined; confirmed?.();}
             };
-            const requestSave = () => { retry = requestSave; return enqueueSave(snapshot.metadata, save); };
+            // A panel edit has no model task to track its failed save. Keep that revision
+            // until a whole-chat save is confirmed, including when the host saves the next turn.
+            const request: SaveRequest = {
+                failedRevision: retry?.failedRevision,
+                async run() {
+                    retry = request;
+                    try {await enqueueSave(snapshot.metadata, save);}
+                    catch (error) {request.failedRevision = history.revision; throw error;}
+                },
+            };
             // A pending save always writes the whole current chat, including a
             // later player turn whose first save was delegated to the host.
-            if (retry) {retry = requestSave;}
-            return requestSave;
+            if (retry) {retry = request;}
+            return request.run;
         },
         committed,
         remember,
@@ -321,7 +331,7 @@ export function createHostAdapter({ committed, confirmed }: { committed?: (resul
             remember();
             return { previous, next, historical };
         },
-        async retrySave() { if (!retry) {reject('nothing-to-save');} await retry(); return { ok: true, saved: true }; },
+        async retrySave() { if (!retry) {reject('nothing-to-save');} await retry.run(); return { ok: true, saved: true }; },
     };
     remember();
     return adapter;

@@ -12,7 +12,7 @@ import { assertOwnedRoots, validationFailures } from './validation.js';
 import { advanceRoles, bindAction, instances } from './bindings.js';
 import { createStabilizer } from './stabilization.js';
 import { createWriter } from './effects.js';
-import { createFunctionRunner } from './functions.js';
+import { checkFunctionCompatibility, createFunctionRunner } from './functions.js';
 import { initialState } from '../definition/openings.js';
 import { activeScript, extensionPath } from '../extensions/definition.js';
 
@@ -240,6 +240,8 @@ export const initialize = (compiled: Compiled, options: RunOptions & { opening?:
     settleDraft(compiled, initialState(compiled.definition, options.opening), [], { ...options, initialize: true });
 
 export async function trySettlement(compiled: Compiled, input: unknown, { state, opening, signal, stage, prepared }: RunOptions & { state?: Json; opening?: number } = {}): Promise<Result> {
+    const failure = await checkFunctionCompatibility(compiled.bundle.functions, signal);
+    if (failure) {return failure;}
     if (state === undefined) {
         const initial = await initialize(compiled, { signal, opening });
         if (!initial.ok) {return initial;}
@@ -250,6 +252,8 @@ export async function trySettlement(compiled: Compiled, input: unknown, { state,
 
 /** Check every configured start without publishing state or running host scripts. */
 export async function checkOpenings(compiled: Compiled, options: RunOptions = {}): Promise<Result> {
+    const failure = await checkFunctionCompatibility(compiled.bundle.functions, options.signal);
+    if (failure) {return failure;}
     let first: Result | undefined;
     for (let opening = 0; opening < Math.max(1, compiled.definition.openings?.length || 0); opening++) {
         const result = await initialize(compiled, { ...options, opening });

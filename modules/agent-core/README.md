@@ -49,6 +49,12 @@ createPlanLedger({ plansTable });
 
 Google GenerateContent 的 Gemini 2.5 使用 `thinkingBudget`；其余名称沿用渠道的 `thinkingLevel`，新增 XHIGH。Vertex 和 Google 的改名模型也可选择 XHIGH。能力与参数映射仍集中在 `reasoning-capabilities.js` 和各协议适配器，不修改保存的预设。
 
+## OpenAI Responses 系统提示词
+
+只在发送时将 `systemPrompt` 和历史中的 `system` 消息按顺序去重、合并，作为 `input` 的第一条消息。没有系统提示时不添加空消息。不会修改原始历史，也不发送顶层 `instructions`。格式错误或空回复不会触发适配器换格式重发；网络和服务端临时故障仍由调用方按原预算处理。
+
+Responses 预设中的「系统提示词角色」默认为自动，括号内显示当前模型实际使用的角色。根据模型名识别 GPT-5 及后续系列和 o 系列，使用 `developer`；其他型号和未识别的别名使用 `system`。不按域名或本次思考开关切换角色。中转不支持 `developer` 时选 `system`，使用自定义模型别名也可以手动指定 `developer`。保存后只对使用该预设的 Responses 请求生效。
+
 ## API Key 与免密反代
 
 三套配置的 API Key 均可留空。空值、空白或未提供的 Key 表示不提供模型密码；填写 Key 时按所选 Provider 鉴权。设置和请求共用 CORE 的鉴权规则；模型是否已配置不取决于 Key 是否为空。

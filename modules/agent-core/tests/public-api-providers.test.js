@@ -133,7 +133,7 @@ function expectedHistory(provider, wires, round) {
     const protocol = protocolOf(provider);
     const hosted = isHost(provider);
     const history = protocol === 'openai-responses'
-        ? [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: user.content }] }]
+        ? [system, { type: 'message', role: 'user', content: [{ type: 'input_text', text: user.content }] }]
         : protocol === 'google' && !hosted
             ? [{ role: 'user', parts: [{ text: user.content }] }]
             : protocol === 'anthropic' && !hosted
@@ -183,7 +183,7 @@ function assertRequest(provider, streaming, request, wires, round) {
         assert.equal(request.url, { 'openai-compatible': '/v1/chat/completions', 'openai-responses': '/v1/responses', anthropic: '/v1/messages' }[protocol]);
         assert.equal(body.stream === true, streaming);
     }
-    if (protocol === 'openai-responses') assert.equal(body.instructions, system.content);
+    if (protocol === 'openai-responses') assert.equal(Object.hasOwn(body, 'instructions'), false);
     else if (protocol === 'anthropic' && !hosted) assert.equal(body.system, system.content);
     else if (protocol === 'google' && !hosted) assert.deepEqual(body.systemInstruction.parts, [{ text: system.content }]);
     assert.deepEqual(body[protocol === 'openai-responses' ? 'input' : protocol === 'google' && !hosted ? 'contents' : 'messages'],

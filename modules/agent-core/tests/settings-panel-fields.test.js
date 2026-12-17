@@ -65,6 +65,33 @@ function fixture(t, overrides = {}, savedOk = true, markupOptions = {}, pullMode
 
 // Wrong-model requests / lost settings: the picker writes only the selected field
 // to the active saved preset; a failed save must never publish the settings draft.
+test('Responses previews the automatic instruction role and preserves each preset override across channel changes', t => {
+    const h = fixture(t, { model: 'gpt-4o', provider: 'openai-responses' });
+    for (const [role, choice] of [['main', 'system'], ['delegate', 'developer'], ['logistics', 'system']]) {
+        const select = () => h.field(role, 'responses-instruction-role');
+        const runtime = () => resolveActiveProviderConfig(h.stored(), { role });
+        h.edit(role, 'provider', 'openai-responses');
+        assert.equal(select().value, 'auto');
+        assert.match(select().options[0].textContent, /system/);
+        h.edit(role, 'model', 'vendor/gpt-5.6');
+        assert.match(select().options[0].textContent, /developer/);
+        h.edit(role, 'responses-instruction-role', choice);
+        h.save(role);
+        h.reload();
+        assert.equal(runtime().responsesInstructionRole, choice);
+        h.edit(role, 'provider', 'openai-compatible');
+        assert.equal(select().parentElement.style.display, 'none');
+        h.save(role);
+        assert.equal(Object.hasOwn(runtime(), 'responsesInstructionRole'), false);
+        h.edit(role, 'provider', 'openai-responses');
+        assert.notEqual(select().parentElement.style.display, 'none');
+        assert.equal(select().value, choice);
+        h.save(role);
+    }
+    assert.equal(h.stored().presets.A.responsesInstructionRole, 'system');
+    assert.equal(h.stored().presets.D.responsesInstructionRole, 'developer');
+});
+
 test('switching Claude editions and reopening settings preserves both thinking choices', t => {
     const h = fixture(t, { provider: 'anthropic', model: 'claude-opus-4-7', maxTokens: 8192 });
     const field = name => h.field('main', `reasoning-${name}`);

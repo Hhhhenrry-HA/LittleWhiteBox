@@ -15,7 +15,10 @@ export const COPY = {
     packageHelp: '规则包包含这张卡的变量规则、工具和脚本。导出的是已存入角色卡的版本。',
     file: '文件',
     draft: '规则草稿', saveDraft: '保存草稿', savedDraft: '草稿已保存', check: '检查规则',
-    checkTitle: '检查规则', checkPassed: '规则检查通过。以下是主开场的开局变量：', checkFailed: '规则还不能使用：',
+    checkTitle: '检查规则', checkPassed: '规则基础检查通过', checkFailed: '规则还不能使用：',
+    checkScope: '已检查规则结构与引用、函数和扩展脚本语法，以及各开场的初始化。',
+    checkNext: '本次未试算具体玩法，也未在酒馆试玩。可请助手继续验证关键操作和边界情况。',
+    checkOpening: '主开场的开局变量',
     saveCard: '存入角色卡', savedCard: '规则已保存到角色卡',
     enable: '启用规则',
     importRules: '导入规则包到此卡', exportRules: '导出卡上规则包',
@@ -204,6 +207,8 @@ export const COPY = {
         'dependency-cycle': '规则存在循环依赖。',
         'rule-write-conflict': '多条关联规则同时负责同一字段。', 'correction-unstable': '修正规则不能得到稳定结果。',
         'function-missing': '缺少规则引用的函数。', 'function-undeclared': '函数没有在定义中声明。',
+        'function-shape': '请只写一个同步函数或箭头函数，不能使用 async 或生成器（function*）。',
+        'function-syntax': '规则函数存在语法错误。',
         'function_work_limit': '函数计算量超过上限，本次未生效，请检查函数是否会结束。', 'function_aborted': '函数计算已取消。',
         'function_startup_failed': '计算环境未能启动，可以重试结算。',
         'function_worker_error': '计算环境发生错误，可以重试结算。',
@@ -307,6 +312,12 @@ export function errorText(error: unknown, definition?: Definition): string {
     const detail = error && typeof error === 'object' && 'code' in error ? error as Diagnostic : diagnostic(error);
     const path = Array.isArray(detail.blockedPath) && detail.blockedPath.every(part => typeof part === 'string') ? detail.blockedPath : Array.isArray(detail.path) ? detail.path : undefined;
     const name = path ? fieldName(definition?.schema ?? {}, path) : undefined;
+    if (detail.code === 'function-syntax' || detail.code === 'function-shape') {
+        const position = typeof detail.line === 'number' && typeof detail.column === 'number'
+            ? `第 ${detail.line} 行第 ${detail.column} 列` : '';
+        const label = detail.engine === 'QuickJS' ? '当前 QuickJS 引擎不支持这段语法。' : COPY.errors[detail.code];
+        return [label, detail.path, position, detail.message].filter(Boolean).join(' · ');
+    }
     if (detail.code === 'direct-not-allowed') {
         return [name, COPY.errors['direct-not-allowed']].filter(Boolean).join(' · ');
     }

@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { parseHTML } from 'linkedom';
 import ts from 'typescript';
 import { COPY } from '../ui/copy.js';
-import { isPanelReceipt } from '../runtime/history.js';
+import { isPanelReceipt, PANEL_SOURCE } from '../runtime/history.js';
 import { element, resultLabel, resultStage } from '../ui/result.js';
 import { createResultDialog } from '../ui/result-dialog.js';
 import type { State3Api } from '../runtime/api.js';
@@ -76,7 +76,7 @@ test('progress refreshes reuse visible historical controls and read the latest p
     const timelines = new Map([[5, task]]);
     const opened: number[] = [];
     const render = (version: number) => page.mountControl(10, [], { updates: ['after'], beforeIndex: -1, timelines,
-        historical() { opened.push(version); return undefined; } });
+        history: { stage: () => undefined, result() { opened.push(version); return undefined; } } });
     render(1);
     const node = document.querySelector<HTMLButtonElement>('.lwb-state3-controls button')!;
     render(2);
@@ -86,6 +86,44 @@ test('progress refreshes reuse visible historical controls and read the latest p
     assert.deepEqual(opened, [2]);
     timelines.clear(); render(3);
     assert.equal(node.isConnected, false);
+});
+
+test('an older manual edit without a task opens on demand and only offers a pending save', async t => {
+    const { document } = parseHTML('<html><head></head><body><div class="mes" mesid="1"><div class="mes_text"></div></div></body></html>');
+    const previous = globalThis.document; globalThis.document = document; t.after(() => {globalThis.document = previous;});
+    const tasks: Promise<unknown>[] = [];
+    const receipt = { id: 'edit', revision: 2, source: PANEL_SOURCE, delta: null, actions: [] };
+    const result: Success = { ok: true, committed: true, saved: false, receipt, breakdown: [receipt],
+        state: {}, changes: [], actions: [], provenance: [], diagnostics: [] };
+    let saves = 0, projections = 0;
+    const api = { updateStatus: () => ({ busy: false }), cancel() {}, async retrySave() {saves++; result.saved = true;} } as unknown as State3Api;
+    const page = createPage(api, document, tasks, () => true);
+    t.after(() => page.dispose());
+    const mount = (hasRecord: boolean) => page.mountControl(4, [], { updates: ['after'], beforeIndex: -1, history: {
+        stage: index => index === 1 && hasRecord ? 'before' : undefined,
+        result() {projections++; return hasRecord ? result : undefined;},
+    } });
+    mount(true);
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('.lwb-state3-controls button')];
+    assert.deepEqual(buttons.map(node => node.textContent), [COPY.floorButtons.result]);
+    assert.equal(projections, 0);
+    const dialog = document.querySelector<HTMLDialogElement>('.lwb-state3-result-dialog')!;
+    dialog.showModal = () => {dialog.open = true;};
+    dialog.close = () => {dialog.open = false;};
+    buttons[0].click(); await Promise.all(tasks.splice(0));
+    assert.equal(projections, 1);
+    assert.ok(dialog.textContent!.includes(COPY.stageNames.before));
+    assert.ok(dialog.textContent!.includes(COPY.changeLog));
+    assert.ok(dialog.textContent!.includes(COPY.unconfirmed));
+    const actions = () => [...dialog.querySelectorAll<HTMLButtonElement>('.lwb-state3-actions button')];
+    assert.deepEqual(actions().map(node => node.textContent), [COPY.retrySave]);
+    assert.equal(saves, 0);
+    actions()[0].click(); await Promise.all(tasks.splice(0));
+    assert.equal(saves, 1);
+    assert.equal(actions().length, 0);
+    assert.ok(!dialog.textContent!.includes(COPY.unconfirmed));
+    dialog.close(); mount(false);
+    assert.equal(buttons[0].isConnected, false);
 });
 
 // U3: no saved result must not strand the latest player turn after reload/cancel;
@@ -177,7 +215,7 @@ test('invalid draft can be checked and handed to assistant without dropping edit
     assert.equal(saved,1); assert.deepEqual(handed,checked);
 });
 
-// Historical receipts and busy indices never create controls; retained buttons must
+// Historical receipts and busy indices never grant settlement actions; retained buttons must
 // recheck current USER/AI boundaries and protect only affected settlements (data loss / duplicate charges).
 test('only latest USER/AI controls remain and recomputation requires current rollback consent', async t => {
     const { document } = parseHTML('<html><head></head><body>' + [0, 1, 2, 3, 4, 5].map(index => `<div class="mes" mesid="${index}"><div class="mes_text"></div></div>`).join('') + '</body></html>');

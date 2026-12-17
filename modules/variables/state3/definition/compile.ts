@@ -1,6 +1,7 @@
 import type { Action, Bundle, Compiled, CompiledAction, Expression, Field, Pattern, Schema } from '../types.js';
 import Ajv from 'ajv';
-import { definitionSchema } from './format.js';
+import { FUNCTION_DIRECTORY, definitionSchema } from './format.js';
+import { getLineInfo, parse } from 'acorn';
 import { assertJson, clone, pathOf } from '../engine/data.js';
 import { diagnostic, reject } from '../engine/diagnostics.js';
 import { checkDependencies } from '../engine/dependencies.js';
@@ -42,6 +43,42 @@ function checkReference(ref: Field, env: Environment) {
     if (!Array.isArray(ref) && typeof ref.of === 'object') {checkExpression(ref.of.key, env);}
 }
 
+// Repeated previews and settlements recompile the same bundle. Keep only the
+// last set of valid sources, never ASTs, execution results or per-card history.
+let checkedSources = new Set<string>();
+function checkFunctionSources(functions: Bundle['functions']) {
+    const checked = new Set<string>();
+    for (const [functionId, source] of Object.entries(functions)) {
+        if (!checkedSources.has(source) && !checked.has(source)) {
+            const path = `${FUNCTION_DIRECTORY}${functionId}.js`;
+            let program;
+            try {
+                // Match the expression wrapper in functions-vm without evaluating it.
+                program = parse(`(${source}\n)`, { ecmaVersion: 'latest' });
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                if (error instanceof SyntaxError && 'pos' in error && typeof error.pos === 'number') {
+                    // Exclude the wrapper and point missing closing tokens at the original EOF.
+                    const offset = Math.max(0, Math.min(source.length, error.pos - 1));
+                    const { line, column } = getLineInfo(source, offset);
+                    reject('function-syntax', { path, functionId, line, column: column + 1,
+                        message: message.replace(/ \(\d+:\d+\)$/, '') });
+                }
+                reject('function-syntax', { path, functionId, message });
+            }
+            const statement = program.body[0];
+            const fn = statement?.type === 'ExpressionStatement' ? statement.expression : undefined;
+            if (program.body.length !== 1 || (fn?.type !== 'ArrowFunctionExpression' && fn?.type !== 'FunctionExpression')
+                || fn.async || fn.generator) {
+                const { line, column } = getLineInfo(source, Math.max(0, (fn?.start ?? 1) - 1));
+                reject('function-shape', { path, functionId, line, column: column + 1 });
+            }
+        }
+        checked.add(source);
+    }
+    checkedSources = checked;
+}
+
 export function compileDefinition(input: unknown): Compiled {
     assertJson(input);
     const bundle = clone(input) as unknown as Bundle, { definition, functions } = bundle;
@@ -60,6 +97,7 @@ export function compileDefinition(input: unknown): Compiled {
         for (const field of fn.reads) {if (Array.isArray(field)) {pathOf(field);} else if (field.path.length) {pathOf(field.path);}}
     }
     for (const name of Object.keys(functions)) {if (!Object.hasOwn(definition.functions, name)) {reject('function-undeclared', { rule: name });}}
+    checkFunctionSources(functions);
     for (const view of Object.values(definition.views)) {view.paths.forEach(pathOf);}
     const actions = new Map<string, CompiledAction>();
     // Ajv caches by schema object identity. A card is cloned for isolation on

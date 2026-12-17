@@ -117,6 +117,9 @@ test('shipped SDKs send current model controls over the actual HTTP wire', async
             assert.equal(body.temperature, undefined);
         } },
         { provider: 'openai-responses', model: 'gpt-6-astra', reasoning: { mode: 'on', effort: 'max' }, check({ body }) {
+            assert.equal(Object.hasOwn(body, 'instructions'), false);
+            assert.deepEqual(body.input[0], { role: 'developer', content: 'offline rules' });
+            assert.equal(body.input[1].role, 'user');
             assert.equal(body.reasoning.effort, 'max');
             assert.equal(body.temperature, undefined);
         } },
@@ -125,7 +128,7 @@ test('shipped SDKs send current model controls over the actual HTTP wire', async
         await t.test(`${provider}/${model}`, async () => {
             const adapter = core.createAgentAdapter({ provider, model, baseUrl, apiKey: 'offline-fixture', timeoutMs: 3000,
                 sampling: { topP: { enabled: true, value: 0.83 }, topK: { enabled: true, value: 37 } } });
-            const result = await adapter.chat({ messages: [{ role: 'user', content: 'offline' }],
+            const result = await adapter.chat({ systemPrompt: 'offline rules', messages: [{ role: 'user', content: 'offline' }],
                 maxTokens: 8192, temperature: 0.2, reasoning });
             assert.equal(result.text, 'OK');
             check(requests.at(-1));

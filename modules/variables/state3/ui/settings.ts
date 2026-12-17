@@ -3,7 +3,7 @@ import styleText from './styles.css?inline';
 import controlsCss from '../../shared/update-controls.css?inline';
 import { COPY, errorText } from './copy.js';
 import { element, resultLabel, resultStage, showDiagnostics } from './result.js';
-import { createResultDialog, type FloorResult } from './result-dialog.js';
+import { createResultDialog, type FloorResult, type ResultHistory } from './result-dialog.js';
 import { notifyInfo } from './notifications.js';
 import { makePlan } from '../definition/scopes.js';
 import { DEFINITION_FILE } from '../definition/format.js';
@@ -11,7 +11,7 @@ import type { State3Api } from '../runtime/api.js';
 import type { RollbackTarget } from '../runtime/host.js';
 import type { Timeline } from '../runtime/reply-tasks.js';
 import type { Draft } from '../definition/authoring.js';
-import type { UpdateStage, Definition, Result } from '../types.js';
+import type { UpdateStage, Definition } from '../types.js';
 import type { UpdaterSettings } from '../runtime/settings.js';
 import { createAuthorExtensions } from './author-extensions.js';
 import { EXTENSION_COPY as EC } from '../extensions/copy.js';
@@ -245,26 +245,29 @@ export function createState3Page(api: State3Api, rollbackTargets: (index: number
             if (draft && hasEdits()) {editing.set(draft.avatar, { draft, working, selectedFile });}
             cancel(); authorExtensions.clear(); latestAiIndex = latestUserIndex = -1; resultDialog.clear(); draft = undefined; working = new Map(); if (dialog.open) {dialog.close();}
         },
-        mountControl(index: number, results: FloorResult[], { updates, beforeIndex, definition, timelines = new Map<number, Timeline>(), historical, cancelTask }: {
+        mountControl(index: number, results: FloorResult[], { updates, beforeIndex, definition, timelines = new Map<number, Timeline>(), history, cancelTask }: {
             updates: UpdateStage[]; beforeIndex: number; definition?: Definition; timelines?: Map<number, Timeline>;
-            historical?(index: number): Result | undefined; cancelTask?(index: number): void;
+            history?: ResultHistory; cancelTask?(index: number): void;
         }) {
             const stale = new Set(document.querySelectorAll('.lwb-state3-controls'));
             latestAiIndex = index; latestUserIndex = beforeIndex;
             const status = api.updateStatus(), busyIndex = status.index ?? index;
             const pending = [...timelines.values()].some(task => !task.finished);
-            resultDialog.sync(results, index, status, beforeIndex, definition, timelines, historical);
-            const floors = new Set([...timelines.keys(), ...results.filter(item => item.index >= 0 && item.index === (item.stage === 'before' ? beforeIndex : index)).map(item => item.index),
-                ...(updates.includes('after') && index >= 0 ? [index] : []), ...(beforeIndex >= 0 ? [beforeIndex] : [])]);
+            resultDialog.sync(results, index, status, beforeIndex, definition, timelines, history);
             const byFloor = new Map(results.map(item => [item.index, item]));
+            const showReply = updates.includes('after') || byFloor.has(index);
             for (const message of document.querySelectorAll('.mes[mesid]')) {
                 const floor = Number(message.getAttribute('mesid'));
-                if (!floors.has(floor)) {continue;}
+                if (floor < 0) {continue;}
+                // Only check the visible swipe here. Reconstruct older changes when the dialog opens.
+                const task = timelines.get(floor);
+                const recordedStage = task?.stage ?? history?.stage(floor);
+                if (!recordedStage && floor !== beforeIndex && !(floor === index && showReply)) {continue;}
                 const floorTarget = message.querySelector('.mes_text');
                 if (floorTarget) {
                     const item = byFloor.get(floor), last = item?.result;
-                    const task = timelines.get(floor), step = task?.steps.at(-1);
-                    const isBefore = task ? task.stage === 'before' : floor === beforeIndex;
+                    const step = task?.steps.at(-1);
+                    const isBefore = recordedStage ? recordedStage === 'before' : floor === beforeIndex;
                     const latest = floor === (isBefore ? beforeIndex : index);
                     const busy = task ? !task.finished : status.busy && floor === busyIndex;
                     const unsettled = !last || last.ok && !last.receipt && last.saved !== false;
@@ -272,14 +275,15 @@ export function createState3Page(api: State3Api, rollbackTargets: (index: number
                     const label = step && (busy || step.phase === 'cancelled' || !latest && !last && step.phase !== 'success') ? COPY.phaseLabel(step)
                         : busy ? COPY.phaseLabel(status) : item?.edited || task?.edited ? COPY.messageEdited
                         : unsettled && (last || !task?.finished) ? COPY.unsettled : resultLabel(last, task);
-                    if (!latest && task?.finished && !task.unsaved) {
+                    if (!latest && !busy && !task?.unsaved) {
                         const sibling = floorTarget.nextElementSibling as HTMLElement | null;
-                        const history = sibling && stale.has(sibling) && sibling.dataset.history && sibling.dataset.floor === String(floor)
+                        const group = sibling && stale.has(sibling) && sibling.dataset.history && sibling.dataset.floor === String(floor)
                             ? sibling : historyControl(floor);
-                        if (history.dataset.stage !== stage) {history.dataset.stage = stage;}
-                        const statusLabel = history.lastElementChild!;
-                        if (statusLabel.textContent !== label) {statusLabel.textContent = label;}
-                        if (!stale.delete(history)) {floorTarget.after(history);}
+                        if (group.dataset.stage !== stage) {group.dataset.stage = stage;}
+                        const statusLabel = group.lastElementChild!;
+                        const text = task || last ? label : '';
+                        if (statusLabel.textContent !== text) {statusLabel.textContent = text;}
+                        if (!stale.delete(group)) {floorTarget.after(group);}
                         continue;
                     }
                     const group = element('div', undefined, 'lwb-state3-controls lwb-variable-controls');

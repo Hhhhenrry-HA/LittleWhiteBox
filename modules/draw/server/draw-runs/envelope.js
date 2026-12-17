@@ -257,6 +257,7 @@ function validateAgent(value) {
         'currentPresetName', 'provider', 'baseUrl', 'model', 'apiKey',
         'temperature', 'sendTemperature', 'maxTokens', 'timeoutMs',
         'toolMode', 'reasoning', 'sampling',
+        ...(channel === 'openai-responses' ? ['responsesInstructionRole'] : []),
         ...(channel === 'google-vertex' ? ['vertex'] : []),
     ];
     const config = assertExactKeys(agent.providerConfig, allowedConfigFields, 'agent.providerConfig', [
@@ -267,6 +268,10 @@ function validateAgent(value) {
         requireString(config.currentPresetName, 'agent.providerConfig.currentPresetName', { allowEmpty: true });
     }
     requireString(config.model, 'agent.providerConfig.model');
+    if (Object.hasOwn(config, 'responsesInstructionRole')
+        && !['auto', 'system', 'developer'].includes(config.responsesInstructionRole)) {
+        throw invalid('agent.providerConfig.responsesInstructionRole is invalid');
+    }
     if (channel === 'google-vertex') {
         const vertex = assertExactKeys(config.vertex, Object.keys(vertexContract.defaults), 'agent.providerConfig.vertex');
         for (const [key, value] of Object.entries(vertex)) {

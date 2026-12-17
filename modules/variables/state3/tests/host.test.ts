@@ -31,7 +31,7 @@ import { runFunctionInVm } from '../engine/functions-vm.js';
 import type { Bundle, History, JsonObject } from '../types.js';
 import { activeTools, TOOL_CALL_LIMIT } from '../extensions/definition.js';
 import { createRuleRefresh } from '../definition/refresh.js';
-import type { FloorResult } from '../ui/result-dialog.js';
+import type { FloorResult, ResultHistory } from '../ui/result-dialog.js';
 import { resultLabel, resultStage } from '../ui/result.js';
 import { COPY, playerErrorText } from '../ui/copy.js';
 import { captureReplyVersion, leaveReplyVersion, trackSwipeDeletion } from '../../shared/reply-version.js';
@@ -77,7 +77,7 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
     let finish!: (value: unknown) => void, fail!: (error: Error) => void, requested!: () => void, disposed = false, lateControls = 0, lateMacros = 0, controls = false, requests = 0;
     let generating = false;
     let rollbackTargets!: (index: number) => unknown[];
-    let rendered: { index: number; results: FloorResult[]; timelines: Map<number, Timeline>; cancelTask(index: number): void } | undefined;
+    let rendered: { index: number; results: FloorResult[]; history: ResultHistory; timelines: Map<number, Timeline>; cancelTask(index: number): void } | undefined;
     const started = new Promise<void>(resolve => { requested = resolve; });
     const response = new Promise((resolve, reject) => { finish = resolve; fail = reject; });
     const answers: unknown[] = [], captures: number[] = [], requestStates: JsonObject[] = [];
@@ -94,7 +94,7 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
         digest, modelSource, beforeReceipt, beforeOutcome, beforeFloorOutcome, mergeAbortSignals, latestUserIndex: h.exports.latestUserIndex,
         AbortController, structuredClone, window: agentWindow, correctionTask() { throw new Error('unexpected correction'); }, handoffReceipt: () => undefined,
     });
-    const event_types = Object.fromEntries(['CHAT_CHANGED', 'MESSAGE_DELETED', 'MESSAGE_SWIPED', 'MESSAGE_SWIPE_DELETED', 'MESSAGE_EDITED', 'SETTINGS_UPDATED',
+    const event_types = Object.fromEntries(['CHAT_CHANGED', 'MESSAGE_DELETED', 'MESSAGE_SWIPED', 'MESSAGE_SWIPE_DELETED', 'MESSAGE_EDITED', 'MORE_MESSAGES_LOADED', 'SETTINGS_UPDATED',
         'CHARACTER_MESSAGE_RENDERED', 'GENERATION_STARTED', 'GENERATION_AFTER_COMMANDS', 'GENERATION_STOPPED', 'MESSAGE_SENT', 'MESSAGE_RECEIVED', 'GENERATION_ENDED', 'CHAT_CREATED'].map(key => [key, key]));
     const emitted: { state: unknown }[] = [], resumed: number[] = [], macroVersions: string[] = [];
     let remoteCard = structuredClone(h.ctx.characters[0]);
@@ -125,8 +125,8 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
         })),
         createState3Page: (_api: State3Api, targets: typeof rollbackTargets) => {
             rollbackTargets = targets;
-            return { mountControl(index: number, results: FloorResult[], { timelines, cancelTask }: Pick<NonNullable<typeof rendered>, 'timelines' | 'cancelTask'>) {
-            rendered = { index, results, timelines, cancelTask }; controls = true; if (disposed) {lateControls++;}
+            return { mountControl(index: number, results: FloorResult[], options: Omit<NonNullable<typeof rendered>, 'index' | 'results'>) {
+                rendered = { index, results, ...options }; controls = true; if (disposed) {lateControls++;}
             }, targetChanged() {}, dispose() { disposed = true; } };
         },
         notifyError(error: Error) { throw error; }, openDraft() {}, saveDraft() {}, checkDraft() {}, saveCardDraft() {},
@@ -981,6 +981,81 @@ async function reloadProgress(h: ReturnType<typeof runtimeHarness>) {
     await h.handlers.get('CHAT_CHANGED')!(); await h.drain();
 }
 
+async function selectSwipe(h: ReturnType<typeof runtimeHarness>, floor: number, swipe: number) {
+    const message = h.ctx.chat[floor];
+    message.swipe_id = swipe; message.mes = message.swipes![swipe]; message.extra = clone(message.swipe_info![swipe]!.extra!);
+    await h.handlers.get('MESSAGE_SWIPED')!(floor); await h.drain();
+}
+
+test('older results follow the selected swipe after a manual edit, another settlement and reload', async t => {
+    const h = runtimeHarness(); t.after(() => h.cleanup());
+    await h.drain(); accepted(await h.api.enable());
+    h.ctx.chat.push({ mes: 'A', extra: {}, swipe_id: 0, swipes: ['A', 'B', 'C'], swipe_info: [{ extra: {} }, { extra: {} }, { extra: {} }] });
+    h.answers.push(takeDamage(1)); accepted(await h.api.update());
+    await panelOwner()!.edit([{ path: healthPath, value: 40 }]);
+    await selectSwipe(h, 1, 1);
+    await panelOwner()!.edit([{ path: healthPath, value: 60 }]);
+    await selectSwipe(h, 1, 0);
+    h.ctx.chat.push({ mes: 'next', extra: {} });
+    h.answers.push(takeDamage(1)); accepted(await h.api.update()); await h.drain();
+
+    const check = (edits: boolean[], health: number) => {
+        const { history, results, timelines } = h.rendered()!;
+        assert.equal(timelines.has(1), false);
+        assert.equal(history.stage(0), undefined);
+        assert.equal(history.stage(1), 'after');
+        const before = [currentHealth(h), h.saves(), h.requests()];
+        const result = accepted(history.result(1, results.find(item => item.index === 1)?.result)!);
+        assert.deepEqual(result.breakdown!.map(isPanelReceipt), edits);
+        assert.equal(result.changes.find(change => equal(change.path, healthPath))?.after, health);
+        assert.deepEqual([currentHealth(h), h.saves(), h.requests()], before);
+    };
+    check([false, true], 40);
+    await reloadProgress(h);
+    const initialPage = h.rendered();
+    await h.handlers.get('MORE_MESSAGES_LOADED')!();
+    assert.notEqual(h.rendered(), initialPage);
+    check([false, true], 40);
+    await selectSwipe(h, 1, 1);
+    check([true], 60);
+    await selectSwipe(h, 1, 2);
+    assert.equal(h.rendered()!.history.stage(1), undefined);
+    assert.equal(h.rendered()!.history.result(1), undefined);
+    await selectSwipe(h, 1, 0);
+    check([false, true], 40);
+});
+
+test('a manual save stays retryable across a model failure and a turn awaiting host save', async t => {
+    const card = equipmentExample(); card.definition.updates = ['before', 'after'];
+    for (const item of [...card.definition.actions, ...card.definition.access.filter(entry => entry.direct)]) {
+        item.stages = ['before', 'after'];
+    }
+    const h = runtimeHarness(card, '3.0', async () => true, true); t.after(() => h.cleanup());
+    await h.drain(); accepted(await h.api.enable());
+    h.ctx.chat.push({ mes: 'first', extra: {} });
+    h.answers.push(takeDamage(1)); accepted(await h.api.update());
+    let attempts = 0;
+    h.ctx.saveChat = async () => {if (++attempts === 1) {throw new Error('offline');}};
+    const edit = await panelOwner()!.edit([{ path: healthPath, value: 40 }]);
+    assert.equal(edit.saved, false);
+    h.ctx.chat.push({ mes: 'next', extra: {} });
+    h.answers.push({ get toolCalls() {throw Object.assign(new Error('quota'), { status: 403 });} });
+    assert.equal((await h.api.update()).ok, false); await h.drain();
+    const previous = () => accepted(h.rendered()!.history.result(1)!);
+    const pending = previous();
+    assert.equal(pending.saved, false);
+    assert.deepEqual(pending.breakdown!.map(isPanelReceipt), [false, true]);
+    h.ctx.chat.push({ mes: 'move', is_user: true, extra: {} });
+    h.answers.push(takeDamage(1));
+    assert.equal(accepted((await h.api.recomputeBefore(3))!).saved, undefined);
+    assert.equal(previous().saved, false);
+    assert.equal(attempts, 1);
+    await h.api.retrySave();
+    assert.equal(previous().saved, true);
+    assert.deepEqual(previous().breakdown, pending.breakdown);
+    assert.equal(attempts, 2); assert.equal(h.requests(), 3); assert.equal(currentHealth(h), 39);
+});
+
 // First settlement on B must never invalidate A. Cost: silent loss of another saved branch.
 test('first settlement preserves other swipes with or without a panel entry on the new one', async () => {
     for (const firstEdit of [false, true]) {
@@ -988,11 +1063,7 @@ test('first settlement preserves other swipes with or without a panel entry on t
         try {
             await h.drain(); accepted(await h.api.enable());
             h.ctx.chat.push({ mes: 'A', extra: {}, swipe_id: 0, swipes: ['A', 'B'], swipe_info: [{ extra: {} }, { extra: {} }] });
-            const select = async (index: number) => {
-                const message = h.ctx.chat[1];
-                message.swipe_id = index; message.mes = message.swipes![index]; message.extra = clone(message.swipe_info![index]!.extra!);
-                await h.handlers.get('MESSAGE_SWIPED')!(1); await h.drain();
-            };
+            const select = (index: number) => selectSwipe(h, 1, index);
             await panelOwner()!.edit([{ path: healthPath, value: 35 }]);
             await select(1);
             if (firstEdit) {await panelOwner()!.edit([{ path: healthPath, value: 80 }]);}

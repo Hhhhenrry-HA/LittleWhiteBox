@@ -31,7 +31,7 @@ Each example is a complete project. Choose by who owns the player's operations r
 ## The card's files
 
 - `variables/definition.json` is the definition object. Required fields and expression shapes are in [the current format](<../definition/format.ts>); a complete equipment example is in [the starter definition](<../definition/example.ts>).
-- `variables/functions/<name>.js` contains one JavaScript function expression; `definition.functions[name]` holds its `reads` and `description`. Names contain letters, digits, underscores or hyphens.
+- `variables/functions/<name>.js` contains one synchronous JavaScript function expression, e.g. `([n]) => n + 1` or `function add([n]) { return n + 1; }`. Do not use `async`, generators, bare values or a call that returns a function. `definition.functions[name]` holds its `reads` and `description`. Names contain letters, digits, underscores or hyphens.
 - `variables/tools/<name>.js` and `variables/scripts/{prepare,calculate,committed}.js` contain [extension sources](<references/extensions.md>), declared in `definition.extensions`.
 - Worldbooks, greetings and display regex are ordinary CardFiles files; ReadSkill builtin-card-files covers their layout and prompt organization.
 
@@ -173,6 +173,13 @@ The [API reference](<references/api.md>) lists `st.state3` trials, saving, enabl
 5. Save the rule package and changed worldbook files and inspect each save result. In an authorized isolated chat, inspect `previewRequest` and play a key turn along the handoff below.
 6. Test the panel's submission and refresh, each opening, save/reopen and undo/swipe without repeated gameplay or host effects. With before enabled, regenerate and reopen to check reuse, and edit/recompute to check replacement; after bookkeeping must not repeat events settled before prose.
 
+### Test the player's requirements
+
+Before choosing trials, turn each key request into an observable result. For “only”, “never” and “once”, identify every relevant way to change that outcome, including actions, direct edits, tasks and panel controls. Try to break the restriction through each alternative route. Check the reason for rejection and verify that unrelated fields, balances and inventory stayed intact. Keep the cases proportional to the change.
+
+- For a button-only reward, start each branch from the same eligible, unclaimed state. Submit a claim separately with `stage: 'before'` and `stage: 'after'` where configured. Both must fail for the intended reason. An omitted `stage` allows all actions. Test the card route, then repeat from the paid state and check for exactly one payout. Label simulated `prepared` inputs. Verify the actual button, preparation and refresh in an authorized isolated chat.
+- For timed events that should be independent of wait length, compare one wait with several waits whose durations add up to the same total. Check event times, order and final balances. For a recovery rule, play through depletion, exit, return and a permitted recovery.
+
 ### The story-to-state handoff
 
 For each managed fact this work affects, trace what the RP model receives → what can happen in this passage → what evidence lets the updater submit a change → what the engine settles → what the next RP request presents as fact. Compare the greeting, worldbook instructions, output format and definition along that route.
@@ -186,4 +193,4 @@ Review these relationships in the card text before live trials. In the isolated 
 
 ## What to report
 
-Report which rules changed, what each trial submitted, the actual results and whether saving succeeded. Keep text review, rule trials and observed model behavior distinct. Passing a check does not change the chat; saving rules does not start one. Keep failed diagnostics visible while repairing, and leave unrelated card files and chat data unchanged.
+Report each key requirement with the route tried, expected outcome and observed changes or rejection. Mark untested routes and why they remain open. Separate basic checks (structure, source syntax and initialization), gameplay trials and observed behavior in the live chat. A passing count only describes the cases run. Say what changed and whether saving succeeded. Keep failed diagnostics visible while repairing, and leave unrelated card files and chat data unchanged.
