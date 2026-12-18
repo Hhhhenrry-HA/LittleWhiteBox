@@ -5,7 +5,7 @@ import { PathIndex } from '../engine/dependencies.js';
 import { getAt, overlaps } from '../engine/data.js';
 import { parameterIssues, schemaField } from '../definition/schema-fields.js';
 import { changeTree, type ChangeTree } from './change-tree.js';
-import { effectiveDelta, isOpeningReceipt, isPanelReceipt } from '../runtime/history.js';
+import { effectiveDelta, isOpeningReceipt, isPanelReceipt, isReviewReceipt, lastReview } from '../runtime/history.js';
 import { displayChanges } from '../engine/delta-view.js';
 import { modelSource } from '../definition/stages.js';
 import type { Timeline } from '../runtime/reply-tasks.js';
@@ -32,7 +32,9 @@ export function resultLabel(result?: Result, task?: Timeline): string {
     if (!result.ok) {return result.diagnostics[0]?.code === 'cancelled' ? COPY.phases.cancelled : failureLabel(result.diagnostics[0]);}
     if (!result.committed) {return COPY.previewLabel;}
     if (result.saved === false) {return COPY.phases.unsaved;}
+    if (result.restoration?.length) {return restorationLabel(result);}
     if (result.receipt && isPanelReceipt(result.receipt)) {return COPY.manualEdit;}
+    if (lastReview(result.breakdown)) {return COPY.reviewSaved;}
     const applied = resultStage(result) === 'opening' ? COPY.openingInitialized
         : unchanged && kind !== 'empty' ? unchanged
             : result.actions.length ? COPY.actionsApplied(result.actions.length) : result.changes.length ? COPY.phases.success : COPY.noActions;
@@ -64,10 +66,27 @@ export function showDiagnostics(root: HTMLElement, diagnostics: Diagnostic[], de
 /** Rule check: whether the draft works, and the opening state it produces. */
 export function showCheck(root: HTMLElement, result: Result) {
     root.replaceChildren();
-    if (!result.ok) { root.append(element('p', COPY.checkFailed, 'lwb-state3-status')); showDiagnostics(root, result.diagnostics, undefined, true); return; }
-    root.append(element('p', COPY.checkPassed, 'lwb-state3-status'),
-        element('p', COPY.checkScope), element('p', COPY.checkNext),
-        element('strong', COPY.checkOpening), element('pre', JSON.stringify(result.state, null, 2)));
+    const warnings = result.warnings ?? [];
+    const title = !result.ok ? COPY.checkFailed : warnings.length ? COPY.reviewCount(warnings.length) : COPY.checkPassed;
+    root.append(element('p', title, 'lwb-state3-status'));
+    if (!result.ok) {showDiagnostics(root, result.diagnostics, undefined, true);}
+    for (const issue of warnings) {
+        const path = Array.isArray(issue.path) ? issue.path.map(p => typeof p === 'string' ? p : '[' + p.scope + ']').join(' → ') : '';
+        const types = Array.isArray(issue.types) ? issue.types.map(t => COPY.parameterTypes[t] || t || '?').join('、') : '';
+        const description = issue.code === 'unresolved-field' ? COPY.reviewField(path, issue.candidates as string[])
+            : issue.code === 'operand-types' ? COPY.reviewTypes(String(issue.operator), types) : COPY.reviewContext;
+        const entry = element('section', undefined, 'lwb-state3-extension');
+        if (issue.rule) {entry.append(element('strong', COPY.diagnosticRule(issue.rule)));}
+        entry.append(element('p', description, 'lwb-state3-source-description'));
+        const details = element('details');
+        details.append(element('summary', COPY.reviewLocation), element('pre', (issue.origin as string[]).join(' → ')));
+        entry.append(details); root.append(entry);
+    }
+    if (!result.ok) {return;}
+    root.append(element('p', COPY.checkScope), element('p', COPY.checkNext));
+    const opening = element('details'); opening.open = !warnings.length;
+    opening.append(element('summary', COPY.checkOpening), element('pre', JSON.stringify(result.state, null, 2)));
+    root.append(opening);
 }
 export function showResult(root: HTMLElement, result: Result, definition?: Definition, author = false, task?: Timeline) {
     root.replaceChildren();
@@ -91,7 +110,7 @@ export function showResult(root: HTMLElement, result: Result, definition?: Defin
                 body.replaceChildren();
                 if (!log.open) {return;}
                 entries.forEach((entry, index) => {
-                    const label = isPanelReceipt(entry) ? COPY.manualEdit : isOpeningReceipt(entry) ? COPY.openingInitialized
+                    const label = isPanelReceipt(entry) ? COPY.manualEdit : isReviewReceipt(entry) ? COPY.reviewEntry : isOpeningReceipt(entry) ? COPY.openingInitialized
                         : [modelSource('after'), modelSource('before')].includes(entry.source) ? COPY.modelOperation
                             : entry.source.startsWith('script:') ? COPY.scriptOperation : COPY.cardOperation;
                     const changes = displayChanges(effectiveDelta(entry));

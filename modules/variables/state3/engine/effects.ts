@@ -100,7 +100,7 @@ const repairableConflict = (a: Edit, b: Edit) => {
     return [...left].some(input => !right.has(input)) || [...right].some(input => !left.has(input));
 };
 
-export function createWriter(compiled: Compiled, state: Json, provenance: Success['provenance'], stage?: UpdateStage, displaced: Path[] = [], origins?: ValueOrigins, refreshOrigins?: (paths: Path[]) => void) {
+export function createWriter(compiled: Compiled, state: Json, provenance: Success['provenance'], stage?: UpdateStage, displaced: Path[] = [], origins?: ValueOrigins, refreshOrigins?: (paths: Path[]) => void, watch?: EvaluationContext['watch']) {
     function apply(edits: Edit[], source: Source) {
         const changed: Path[] = [], equalWrites: Path[] = [], added: Path[] = [], removed: Path[] = [];
         for (const edit of edits) {
@@ -147,6 +147,7 @@ export function createWriter(compiled: Compiled, state: Json, provenance: Succes
             if (edit.structural === 'create') {added.push(edit.path);}
             if (edit.structural === 'remove') {removed.push(edit.path);}
             const nextValue = getAt(after, edit.path.slice(base.length));
+            watch?.write(edit.origin, edit.path, oldValue, nextValue, source, edit.operation);
             if (shifted.length) {displaced.push(...shifted);}
             else if (edit.structural === 'create' || isRemoval && oldValue !== undefined ||
                 isReplacement && (oldValue && typeof oldValue === 'object' || nextValue && typeof nextValue === 'object')) {

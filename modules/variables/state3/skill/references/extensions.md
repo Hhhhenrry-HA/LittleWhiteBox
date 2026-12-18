@@ -37,7 +37,7 @@ Code executes with the player's authority after confirmation. Use `run.signal` f
 
 ## Preparation and calculation
 
-Prepare runs after the first structurally valid submission. Correction and local calculation retry reuse the successful prepared value. A deliberate new update starts a new run. Tool results and prepared data are temporary, not saved in message history.
+Prepare runs once after the first structurally valid submission. Keep facts independent of the current choice: prepare the price table, then let an action function select a price using the submitted item ID. A revised submission and a local calculation retry share the same facts. Referencing `input` in prepare binds the result to the whole submission. Changing that submission, or adding a successful tool result when prepare depends on `run.tools`, stops the update with `prepared-stale`. A deliberate new update starts a new run. Tool results and prepared data are temporary.
 
 An action expression `{ "prepared": ["roll"] }` reads the prepared object's roll. It can be used in action conversions, requirements and effects, or passed as a function argument. Derived rules, corrections, triggers and constraints read durable game state. When prose needs a fact again after regeneration, copy it into an action parameter through `conversions`, as the example does, or into real game state. The model's before-stage record retains converted action parameters; ordinary API settlements record only action ids.
 
@@ -53,7 +53,9 @@ Custom tools can be called five times per stage across all retries. A batch exce
 
 Temporary request failures, transport fallbacks and rejected submissions share three additional model attempts, including at most two retries for explicit refusal. A valid before-stage action that still fails its precondition after correction is reported as rejected to the story.
 
-An empty write or a batch of direct edits that all leave values unchanged needs a nonblank top-level `noChangeReason`. This explanation belongs to the live result only. Scripts and the public API receive just the operations array. A corrected write replaces the entire rejected batch and follows the same card rules as the first write.
+For ordinary updates, an empty write or a batch of direct edits that all leave values unchanged needs a nonblank top-level `noChangeReason`. This explanation belongs to the live result only. Scripts and the public API receive just the operations array. After a rejection with item feedback the updater can revise individual items or replace the draft. The complete batch is validated again from its original starting state.
+
+Player-requested correction uses the selected reply's receipts. The model submits brief `findings` first, then `state`. An empty array reports findings only. A proposal runs the ordinary after-stage settlement starting from current values, including for `before`. Confirmation appends the approved result to that reply and runs committed feedback. Undoing the latest correction also removes its consecutive `run.apply` changes. Findings stay in the preview.
 
 `checkDraft` and `tryDefinition` ([signatures](<api.md#checking-the-actual-draft>)) are pure trials. `preview(input,{prepared})` uses the chat's saved rules and changes no variables, history or `lastResult()`. Supply simulated preparation explicitly. Use the returned state for the next trial. These calls do not ask the host for data or run committed feedback.
 

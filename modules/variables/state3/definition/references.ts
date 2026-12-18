@@ -1,4 +1,4 @@
-import type { Definition, Expression, Field, Path, Pattern, Plan, Scope, Target, Write } from '../types.js';
+import type { Definition, Expression, Field, Path, Pattern, Plan, Schema, Scope, Target, Write } from '../types.js';
 import { pathOf } from '../engine/data.js';
 import { reject } from '../engine/diagnostics.js';
 import { collectionKey, findScope, selectorScope } from './scopes.js';
@@ -62,7 +62,7 @@ export function fieldsOf(expr: Expression, definition: Definition, includeBefore
     for (const child of expr.args || []) {fields.push(...fieldsOf(child, definition, includeBefore));}
     return fields;
 }
-export interface Environment { plan: Plan; scope: Scope; targets?: Target[] }
+export interface Environment { plan: Plan; scope: Scope; targets?: Target[]; parameters?: Schema }
 
 function choices({ targets, plan, scope }: Environment, name: string) {
     if (name === 'root') {return [plan.root];}

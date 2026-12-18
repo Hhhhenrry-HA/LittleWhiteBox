@@ -21,7 +21,7 @@
 ## 变量与任务
 
 - [变量系统](variables.md)
-- [变量 3.0](variables-v3.md)
+- [变量 3.0 · 角色卡规则引擎](variables-v3.md)
 - [变量 2.0](variables-v2.md)
 - [循环任务](tasks.md)
 

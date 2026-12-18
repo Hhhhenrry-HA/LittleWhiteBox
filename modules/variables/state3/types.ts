@@ -115,10 +115,20 @@ export interface Success extends FloorHistory {
     annotations?: { index: number; path?: Path; action?: string; fields: [string, unknown][] }[];
     extensions?: ExtensionDetails;
 }
-export type Result = Success | Failure;
+export type Result = (Success | Failure) & { warnings?: Diagnostic[] };
 export interface RunOptions { signal?: AbortSignal; stage?: UpdateStage; prepared?: Json; initialize?: boolean }
 export interface ActionWindow { id: string; params: JsonObject; roles: Map<string, Path>; parameters: ValueOrigins }
-export interface EvaluationContext extends RunOptions { window?: ActionWindow; parameters?: ValueOrigins; origins?: ValueOrigins; trace?: EvaluationReads; evaluated?: Map<Expression, { value?: Json; path?: Path }>; depend?: (path: Path, before?: boolean, aspect?: 'length' | 'exists') => Promise<void>; binding?: Binding; targets?: Map<string, Binding>; plan?: Plan; bundle: Bundle; before?: Json; state: Json; params: JsonObject; functions?: ReturnType<typeof createFunctionRunner> }
+/** Synchronous, read-only observations of the original execution. Never a source of dependencies. */
+export interface TrialObserver {
+    point(phase: string, operation?: number, round?: number): void;
+    bind(at: Path, member: Path, action: string, targets: Map<string, Binding>): void;
+    read(at: Path, member: Path | undefined, from: 'get' | 'before' | 'param' | 'prepared', path: Path, value: Json | undefined): void;
+    value(at: Path, member: Path | undefined, value: Json | undefined, expression: Expression): void;
+    branch(at: Path, member: Path | undefined, index: number, taken: boolean): void;
+    write(at: Path | undefined, path: Path, prior: Json | undefined, next: Json | undefined, source: Source, operation?: number): void;
+    empty(at: Path): void;
+}
+export interface EvaluationContext extends RunOptions { watch?: TrialObserver; window?: ActionWindow; parameters?: ValueOrigins; origins?: ValueOrigins; trace?: EvaluationReads; evaluated?: Map<Expression, { value?: Json; path?: Path }>; depend?: (path: Path, before?: boolean, aspect?: 'length' | 'exists') => Promise<void>; binding?: Binding; targets?: Map<string, Binding>; plan?: Plan; bundle: Bundle; before?: Json; state: Json; params: JsonObject; functions?: ReturnType<typeof createFunctionRunner> }
 export interface Receipt {
     id: string; revision: number; source: string; delta: StoredDelta; actions: Success['actions'];
     applied?: StoredDelta;
@@ -150,10 +160,12 @@ export interface Snapshot {
     opening?: boolean;
     /** Original greeting position, independent of the live swipe slot after deletion. */
     openingIndex?: number;
+    /** The host captures all affected versions before an asynchronous replacement. */
+    rollback?: { assertCurrent(): void };
 }
 export interface HostAdapter<S extends Snapshot = Snapshot> {
     bundle(): Bundle;
-    capture(index?: number, additionalRoots?: string[]): S;
+    capture(index?: number, additionalRoots?: string[], purpose?: 'initialize' | 'replace'): S;
     isCurrent(snapshot: S): boolean;
     assertMutable(snapshot: S, queuedReply?: boolean): void;
     publish(snapshot: S, update: { state: Json; history: History; records: SwipeRecord[]; invalidateFrom?: number; native?: Record<string, Json | undefined> }): () => Promise<void>;

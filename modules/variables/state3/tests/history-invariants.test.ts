@@ -300,7 +300,7 @@ test('V09: host swipes and tail deletion rebase zero-delta eligibility across re
     host.ctx.chat[1].swipe_id = 1;
     await host.restoreHost('swipe', 1);
     assert.deepEqual(host.adapter.capture().state, start);
-    assert.deepEqual(clone(host.adapter.rollbackTargets(1)), [
+    assert.deepEqual(clone(host.adapter.capture(1, [], 'replace').rollback!.targets), [
         { index: 1, current: false, alternatives: true }, { index: 2, current: true, alternatives: false },
     ]);
     host.ctx.chat[1].swipe_id = 0;

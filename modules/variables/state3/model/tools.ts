@@ -100,12 +100,19 @@ export function getInputSchema(compiled: Compiled, stage?: UpdateStage, location
     }
     return { type: 'array', items: operations.length ? { anyOf: operations } : false };
 }
-export function getTools(compiled: Compiled, stage?: UpdateStage): AgentToolDefinition[] {
+export function getTools(compiled: Compiled, stage?: UpdateStage, review = false): AgentToolDefinition[] {
+    const state = getInputSchema(compiled, stage, '#/properties/state');
+    const properties: JsonObject = review ? {
+        findings: { type: 'string', minLength: 1, description: 'Briefly summarize the findings in the language of the passage.' },
+        state,
+    } : {
+        state,
+        noChangeReason: { type: 'string', description: 'Required when the resulting batch is empty or all direct edits leave their values unchanged. Briefly explain in the language of the passage which events and update conditions justify no edits.' },
+    };
     return [{ type: 'function', function: { name: SUBMIT_TOOL,
-        description: 'Submit one ordered batch of changes and actions caused by the marked passage. The platform validates and saves them to that passage, then ends this request without a tool-result turn. A rejected batch applies none of its items and returns diagnostics for correction. Each item specifies one action or one direct operation with its own operands.',
-        parameters: { type: 'object', required: ['state'], additionalProperties: false, properties: {
-            state: getInputSchema(compiled, stage, '#/properties/state'),
-            noChangeReason: { type: 'string', description: 'Required when state is empty or all direct edits leave their values unchanged. Briefly explain in the language of the passage which events and update conditions justify no edits.' },
-        } },
+        description: (review ? 'Submit findings first, then state with any proposed corrections. The player sees the findings and a preview before deciding whether to save.'
+            : 'Submit one ordered batch of changes and actions caused by the marked passage. The platform validates and saves them to that passage, then ends this request without a tool-result turn.')
+            + ' A rejected batch applies none of its items and returns diagnostics for correction. Each item specifies one action or one direct operation with its own operands.',
+        parameters: { type: 'object', required: review ? Object.keys(properties) : ['state'], additionalProperties: false, properties },
     } }];
 }

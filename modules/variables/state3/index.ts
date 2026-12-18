@@ -3,16 +3,16 @@ import { observeBackgroundTask } from '../../../shared/common/async-errors.js';
 import { mergeAbortSignals } from '../../../shared/common/abort-utils.js';
 import { isGenerating } from '../../../shared/common/sillytavern-generation-state.js';
 import { waitForAfterAiReady } from '../../../core/after-ai-gate.js';
-import { trackSwipeDeletion } from '../shared/reply-version.js';
+import { captureReplyVersion, trackSwipeDeletion } from '../shared/reply-version.js';
 import { createReplyTasks } from './runtime/reply-tasks.js';
 import { createSettlementService } from './runtime/service.js';
 import { createHostAdapter, state3Context as getContext, inGroup, latestUserIndex, type ChatMessage } from './runtime/host.js';
 import { compileDefinition } from './definition/compile.js';
 import { trySettlement } from './engine/settle.js';
 import { diagnostic, reject } from './engine/diagnostics.js';
-import { recordResult, isOpeningReceipt, isPanelReceipt } from './runtime/history.js';
+import { recordResult, isOpeningReceipt, isPanelReceipt, isReviewReceipt } from './runtime/history.js';
 import { connectPanel, notifyPanel } from './runtime/panel.js';
-import { openDraft, saveDraft, checkDraft, saveCardDraft, exportRules, prepareRuleImport, importRules } from './definition/authoring.js';
+import { openDraft, saveDraft, checkDraft, verifyDraft, saveCardDraft, exportRules, prepareRuleImport, importRules } from './definition/authoring.js';
 import { onRulesSaved } from './definition/card-host.js';
 import { createRuleRefresh } from './definition/refresh.js';
 import { currentCard, readCharacter } from '../../card-workspace/host.js';
@@ -38,7 +38,9 @@ let runtime: { page: ReturnType<typeof createState3Page>; modeChanged(): void; d
 function withFeedback(recorded: Success, live: Result): Result {
     if (!live.ok) {return recorded.breakdown ? { ...live, breakdown: recorded.breakdown } : live;}
     if (!recorded.breakdown && live.receipt) {return live;}
-    return { ...live, ...recorded, diagnostics: live.diagnostics,
+    // A correction explains its own delta in the preview, never the whole floor's total.
+    const details = live.receipt && isReviewReceipt(live.receipt) ? {} : live;
+    return { ...details, ...recorded, diagnostics: live.diagnostics, persistence: live.persistence,
         saved: recorded.saved === false ? false : live.saved, restoration: live.restoration };
 }
 
@@ -70,11 +72,11 @@ export function initState3() {
         observeBackgroundTask(handled, { source: import.meta.url, operation: 'state3' });
         return handled;
     };
-    function available(queued = false) {
+    function available(capturing = false) {
         lifecycle.signal.throwIfAborted();
         if (!state3Selected()) {reject('not-enabled');}
-        if (queued && isGenerating()) {reject('context-busy');}
-        if (isGenerating() || openingWork?.epoch === lifecycle || !openingReady()) {reject('commit-busy');}
+        if (openingWork?.epoch === lifecycle || !openingReady()) {reject('commit-busy');}
+        if (isGenerating()) {reject(capturing ? 'context-busy' : 'commit-busy');}
     }
     const owned = <T extends RunOptions>(options?: T) => ({ ...options, signal: mergeAbortSignals(lifecycle.signal, options?.signal)! });
     async function syncProjection() {
@@ -92,13 +94,14 @@ export function initState3() {
             throw error;
         }
     }
-    const retain = async (promise: Promise<Result>, index?: number): Promise<Result> => {
+    const retain = async (promise: Promise<Result>, index?: number, commitsOnly = false): Promise<Result> => {
         const epoch = lifecycle, sequence = ++resultSequence;
         const current = () => epoch === lifecycle && !epoch.signal.aborted && sequence === resultSequence;
         const ctx = getContext(), target = index === undefined ? [...ctx.chat].reverse().find(message => !message.is_user && !message.is_system) : ctx.chat[index];
         let result: Result;
         try { result = await promise; }
         catch (error) { result = { ok: false, diagnostics: [diagnostic(error)] }; }
+        if (commitsOnly && (!result.ok || !result.committed)) {return result;}
         if (epoch === lifecycle && target) {replies.complete(ctx.chat.indexOf(target), result);}
         const interrupted = !result.ok && result.diagnostics[0]?.code === 'context-busy' && replies.executing;
         if (current() && !interrupted) {
@@ -130,12 +133,12 @@ export function initState3() {
             if (intent === 'continue' && !autoAfter()) {
                 return retain(service.rollback({ index, signal }, { queuedReply: true, scope: 'swipe' }), index);
             }
-            return retain(updater.update({ stage: 'after', index, signal, queued: true, intent }), index);
+            return retain(updater.update({ stage: 'after', index, signal, origin: 'reply', intent }), index);
         },
         refresh,
         observe: work => observeBackgroundTask(report(work), { source: import.meta.url, operation: 'afterGeneration' }),
     });
-    const updater = createState3Updater({ service, adapter, available, track: replies.track, sent: replies.sent, changed: () => { refresh(); replies.wake(); }, rewound: async () => {
+    const updater = createState3Updater({ service, adapter, available, idle: waitForAfterAiReady, track: replies.track, sent: replies.sent, changed: () => { refresh(); replies.wake(); }, rewound: async () => {
         lastResult = undefined; resultMessage = undefined; beforeResult = undefined;
         await syncProjection(); refresh();
     } });
@@ -177,7 +180,7 @@ export function initState3() {
                 return await trySettlement(compileDefinition(bundle), input, options);
             } catch (error) { return { ok: false, diagnostics: [diagnostic(error)] }; }
         },
-        openDraft, saveDraft, checkDraft, exportRules, prepareRuleImport,
+        openDraft, saveDraft, checkDraft, verifyDraft, exportRules, prepareRuleImport,
         saveCardDraft, importRules,
         refreshRules: options => reloadRules({ ...options, signal: mergeAbortSignals(lifecycle.signal, options.signal)! }),
         lastResult: () => lastResult,
@@ -237,9 +240,14 @@ export function initState3() {
         },
         retrySave: () => api.retrySave(),
     });
-    page = createState3Page(api, index => {
-        const snapshot = adapter.view();
-        return snapshot && service.updateScope(snapshot.records, index) === 'suffix' ? adapter.rollbackTargets(index) : [];
+    page = createState3Page(api, (index, wholeFloor) => {
+        const snapshot = adapter.capture(index, [], 'replace');
+        const targets = wholeFloor || service.updateScope(snapshot.records, index) === 'suffix' ? snapshot.rollback!.targets : [];
+        return { targets, assertCurrent() {
+            if (!adapter.isCurrent(snapshot)) {reject('stale-target');}
+            adapter.assertMutable(snapshot);
+            snapshot.rollback!.assertCurrent();
+        } };
     });
     function refresh() {
         if (lifecycle.signal.aborted) {return;}
@@ -279,6 +287,45 @@ export function initState3() {
                     stage: ctx.chat[resultIndex]?.is_user ? 'before' : 'after', edited: false });}
             }
             const timelines = replies.views();
+            for (const item of results) {
+                const { index, result } = item, message = ctx.chat[index];
+                if (!message || !floors.includes(index) || !result.ok || !result.receipt) {continue;}
+                const sameVersion = captureReplyVersion(message), tailId = snapshot.records[index].entries.at(-1)?.id;
+                const { single, floor } = service.undoScope(snapshot, index);
+                const current = () => {
+                    const now = adapter.capture(index);
+                    if (now.metadata !== ctx.chatMetadata || now.message !== message || !sameVersion()
+                        || now.revision !== snapshot.revision || now.records[index]?.entries.at(-1)?.id !== tailId) {reject('stale-target');}
+                    return now;
+                };
+                if (floor && (item.stage !== 'before' || result.saved !== false && updates.includes('before'))) {
+                    item.undoFloor = () => {
+                        writable();
+                        if (!service.undoScope(current(), index).floor) {reject('stale-target');}
+                        return item.stage === 'before' ? api.undoBefore(index) : api.undo({ index, all: true });
+                    };
+                }
+                if (index !== snapshot.index || snapshot.failedRevision !== undefined || !service.canReview(snapshot, index)) {continue;}
+                const assertReply = () => {
+                    writable();
+                    if (writes || adapter.view()?.failedRevision !== undefined) {reject('commit-busy');}
+                    const now = current();
+                    if (!service.canReview(now, index)) {reject('stale-target');}
+                    return now;
+                };
+                if (updates.includes('after')) {
+                    item.review = (review, signal) => {
+                        assertReply();
+                        return retain(updater.update(owned({ index, stage: 'after' as const, review, signal })), index, true);
+                    };
+                }
+                if (single?.review) {
+                    item.undoReview = () => {
+                        if (!service.undoScope(assertReply(), index).single?.review) {reject('stale-target');}
+                        return api.undo({ index });
+                    };
+                }
+            }
             const latest = new Map(results.map(item => [item.index, item]));
             for (const [index, task] of timelines) {
                 const receipt = snapshot.records[index].entries.at(-1);
@@ -303,7 +350,7 @@ export function initState3() {
                 },
                 cancelTask(index) {
                     replies.cancel(index);
-                    if (!replies.executing && updater.status().index === index) {before.cancel();}
+                    before.cancelTask(index);
                     refresh();
                 },
             });
@@ -429,8 +476,7 @@ export function initState3() {
     events.on(event_types.GENERATION_STARTED, async (type: string, _options: unknown, dryRun: boolean) => {
         if (dryRun) {return syncProjection();}
         if (!state3Selected() || !['normal', 'regenerate', 'swipe', 'continue', undefined, ''].includes(type)) {return;}
-        const status = before.status(), last = getContext().chat.length - 1;
-        if (type === 'continue' && (status.index === last || status.retryIndex === last)) {return;}
+        if (type === 'continue' && updater.settling(getContext().chat.length - 1)) {return;}
         replies.begin(type);
         if (isGenerating()) {replies.checkIdle();}
         const epoch = lifecycle, initialization = initializeGreeting();

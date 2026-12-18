@@ -8,7 +8,7 @@ import { notifyInfo } from './notifications.js';
 import { makePlan } from '../definition/scopes.js';
 import { DEFINITION_FILE } from '../definition/format.js';
 import type { State3Api } from '../runtime/api.js';
-import type { RollbackTarget } from '../runtime/host.js';
+import type { RollbackPlan } from '../runtime/host.js';
 import type { Timeline } from '../runtime/reply-tasks.js';
 import type { Draft } from '../definition/authoring.js';
 import type { UpdateStage, Definition } from '../types.js';
@@ -19,12 +19,16 @@ import { fieldName } from '../definition/schema-fields.js';
 import { createVariableApiSettings } from '../../shared/agent-api-settings.js';
 
 type Action = (signal: AbortSignal) => unknown | Promise<unknown>;
-export function createState3Page(api: State3Api, rollbackTargets: (index: number) => RollbackTarget[]) {
+export function createState3Page(api: State3Api, planRollback: (index: number, wholeFloor?: boolean) => RollbackPlan) {
     const style = element('style', styleText + controlsCss), dialog = element('dialog', undefined, 'lwb-state3-dialog');
     const header = element('header'), nav = element('nav'), main = element('main'), notice = element('output');
-    const confirmReplacement = (index: number) => {
-        const targets = rollbackTargets(index);
-        return !targets.length || globalThis.confirm(COPY.recomputeConfirm(targets));
+    const confirmReplacement = (index: number, wholeFloor = false) => {
+        const plan = planRollback(index, wholeFloor);
+        const prompt = plan.targets.length ? COPY.recomputeConfirm(plan.targets) : wholeFloor && COPY.undoConfirm;
+        if (prompt && !globalThis.confirm(prompt)) {return false;}
+        // Synchronous handoff: the action binds its own snapshot before its first await.
+        plan.assertCurrent();
+        return true;
     };
     const resultDialog = createResultDialog(api, confirmReplacement);
     let apiEditor: ReturnType<typeof createVariableApiSettings> | undefined;
@@ -269,10 +273,11 @@ export function createState3Page(api: State3Api, rollbackTargets: (index: number
                     const step = task?.steps.at(-1);
                     const isBefore = recordedStage ? recordedStage === 'before' : floor === beforeIndex;
                     const latest = floor === (isBefore ? beforeIndex : index);
-                    const busy = task ? !task.finished : status.busy && floor === busyIndex;
+                    const runningTask = task && !task.finished;
+                    const busy = runningTask || status.busy && floor === busyIndex;
                     const unsettled = !last || last.ok && !last.receipt && last.saved !== false;
                     const stage = resultStage(busy ? undefined : last, isBefore ? 'before' : 'after')!;
-                    const label = step && (busy || step.phase === 'cancelled' || !latest && !last && step.phase !== 'success') ? COPY.phaseLabel(step)
+                    const label = step && (runningTask || !busy && (step.phase === 'cancelled' || !latest && !last && step.phase !== 'success')) ? COPY.phaseLabel(step)
                         : busy ? COPY.phaseLabel(status) : item?.edited || task?.edited ? COPY.messageEdited
                         : unsettled && (last || !task?.finished) ? COPY.unsettled : resultLabel(last, task);
                     if (!latest && !busy && !task?.unsaved) {
@@ -299,7 +304,9 @@ export function createState3Page(api: State3Api, rollbackTargets: (index: number
                     };
                     const calculate = (key: 'settle' | 'recompute' | 'retryCalculation') => control(key, () => isBefore ? api.recomputeBefore(floor) : api.update(), confirmReplacement);
                     const skip = () => control('skipBefore', () => api.skipBefore(floor), confirmReplacement);
-                    if (busy) {group.append(control('cancel', () => task && cancelTask ? cancelTask(floor) : api.cancel()));}
+                    if (busy) {
+                        if (cancelTask) {group.append(control('cancel', () => cancelTask(floor)));}
+                    }
                     else if (!pending && (latest || task?.unsaved) && last?.ok && last.saved === false) {group.append(control('retrySave', () => api.retrySave()));}
                     else if (!latest || pending || !updates.includes(isBefore ? 'before' : 'after')) { /* Results only. */ }
                     else if (status.retryIndex === floor) {
@@ -310,7 +317,11 @@ export function createState3Page(api: State3Api, rollbackTargets: (index: number
                         group.append(calculate('retryCalculation')); if (isBefore) {group.append(skip());}
                     } else if (unsettled || item?.firstUpdate && resultStage(last) !== 'opening') {
                         group.append(calculate('settle')); if (isBefore) {group.append(skip());}
-                    } else if (resultStage(last) !== 'opening' || updates.includes('after')) {group.append(calculate(resultStage(last) === 'opening' ? 'settle' : 'recompute'));}
+                    } else if (resultStage(last) !== 'opening' || updates.includes('after')) {
+                        group.append(calculate(resultStage(last) === 'opening' ? 'settle' : 'recompute'));
+                        const review = item?.review;
+                        if (review && !status.busy) {group.append(control('reconcile', () => resultDialog.review(review)));}
+                    }
                     if (last || task) {group.append(control('result', () => resultDialog.open(floor)));}
                     if (latest) {group.append(control('settings', () => this.open()));}
                     group.dataset.stage = stage;

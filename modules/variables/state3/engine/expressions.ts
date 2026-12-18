@@ -9,6 +9,7 @@ import { readPath } from './bindings.js';
 export async function evaluate(expression: Expression, context: EvaluationContext, expressionPath: Path = []): Promise<Json | undefined> {
     try {
         const value = await evaluateNode(expression, context, expressionPath);
+        context.watch?.value(expressionPath, context.binding?.path, value, expression);
         if (context.evaluated && !context.evaluated.has(expression)) {context.evaluated.set(expression, { value });}
         return value;
     }
@@ -38,6 +39,7 @@ async function evaluateNode(expression: Expression, context: EvaluationContext, 
         const at = length ? [...expressionPath, 'args', '0'] : expressionPath;
         const path = await readPath(field, context, at, ref.before ? 'before' : 'current', length ? 'length' : undefined);
         const value = getAt(ref.before ? context.before : context.state, path);
+        context.watch?.read(at, context.binding?.path, ref.before ? 'before' : 'get', path, value);
         if (length) {
             if (Array.isArray(value) || typeof value === 'string') {return value.length;}
             reject('expression-type', { operator: 'length', operand: 0, path, actual: value, expected: 'string-or-array',
@@ -46,21 +48,36 @@ async function evaluateNode(expression: Expression, context: EvaluationContext, 
         context.evaluated?.set(expression, { path, value });
         return value;
     }
-    if (expression.param) {context.trace?.record({ path: expression.param, at: expressionPath, parameter: true }); return getAt(context.params, expression.param);}
+    if (expression.param) {
+        context.trace?.record({ path: expression.param, at: expressionPath, parameter: true });
+        const value = getAt(context.params, expression.param);
+        context.watch?.read(expressionPath, context.binding?.path, 'param', expression.param, value);
+        return value;
+    }
     if (expression.prepared) {
         if (context.prepared === undefined) {reject('prepared-missing', { path: expression.prepared });}
-        return getAt(context.prepared, expression.prepared);
+        const value = getAt(context.prepared, expression.prepared);
+        context.watch?.read(expressionPath, context.binding?.path, 'prepared', expression.prepared, value);
+        return value;
     }
     const args = expression.args || [];
     const child = (index: number) => evaluate(args[index], context, [...expressionPath, 'args', String(index)]);
     // Branches are lazy: inactive rules need not read absent optional state.
     if (expression.op === 'if') {
         const choice = await child(0) ? 1 : 2;
+        context.watch?.branch(expressionPath, context.binding?.path, 0, choice === 1);
         context.trace?.branch(expression, args[choice]);
         return child(choice);
     }
-    if (expression.op === 'and') { for (let index = 0; index < args.length; index++) {if (!await child(index)) {return false;}} return true; }
-    if (expression.op === 'or') { for (let index = 0; index < args.length; index++) {if (await child(index)) {return true;}} return false; }
+    if (expression.op === 'and' || expression.op === 'or') {
+        const stop = expression.op === 'or';
+        for (let index = 0; index < args.length; index++) {
+            const truth = Boolean(await child(index));
+            context.watch?.branch(expressionPath, context.binding?.path, index, truth);
+            if (truth === stop) {return stop;}
+        }
+        return !stop;
+    }
     const values = [];
     for (let index = 0; index < args.length; index++) {values.push(await child(index));}
     if (expression.call) {

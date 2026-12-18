@@ -77,7 +77,9 @@ async function checkState(compiled: Compiled, context: EvaluationContext): Promi
     const bindings = new Map<Scope, Binding[]>();
     for (const scope of compiled.plan.scopes) {instances(context.state, scope, bindings);}
     for (const { item: constraint, scope, origin } of compiled.plan.constraints) {
-        for (const binding of instances(context.state, scope, bindings)) {
+        const members = instances(context.state, scope, bindings);
+        if (!members.length) {context.watch?.empty(origin);}
+        for (const binding of members) {
             // Explain the evaluated branch without resolving references it never reached.
             const trace = new EvaluationReads(context);
             const local: EvaluationContext = { ...context, binding, plan: compiled.plan, trace };

@@ -10,7 +10,8 @@ import { CARD_EXTENSION, DEFINITION_FILE } from './format.js';
 import { variableBundleFromFiles, decodeBundle, type CardFile } from './card-files.js';
 import { digest } from './digest.js';
 import { compileDefinition } from './compile.js';
-import { checkOpenings, trySettlement } from '../engine/settle.js';
+import { trySettlement } from '../engine/settle.js';
+import { checkRules, unavailable, verify } from '../verification/runner.js';
 import { diagnostic, reject } from '../engine/diagnostics.js';
 
 export async function openDraft(): Promise<Draft> {
@@ -63,10 +64,14 @@ export async function checkDraft(draft: Draft, input: unknown = [], options: Che
         if (unknown !== undefined) {
             reject('unknown-check-option', { field: unknown.length > 120 ? unknown.slice(0, 120) + '…' : unknown, allowed: Object.keys(CHECK_OPTIONS) });
         }
-        const compiled = compileDefinition(draftBundle(draft));
-        if (options.checkOnly) {return checkOpenings(compiled, { signal: options.signal });}
-        return await trySettlement(compiled, input, options);
+        const bundle = draftBundle(draft);
+        if (options.checkOnly) {return await checkRules(bundle, options.signal);}
+        return await trySettlement(compileDefinition(bundle), input, options);
     } catch (error) {return { ok: false, diagnostics: [diagnostic(error)] };}
+}
+export async function verifyDraft(draft: Draft, request: unknown, { signal }: Pick<RunOptions, 'signal'> = {}) {
+    try {return await verify(draftBundle(draft), request, signal);}
+    catch (error) {return unavailable(error);}
 }
 export async function saveCardDraft(draft: Draft) {
     if (currentCard().avatar !== draft.avatar) {reject('stale-target');}

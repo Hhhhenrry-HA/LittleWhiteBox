@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { diagnostic, reject } from '../engine/diagnostics.js';
-import { checkOpenings, trySettlement } from '../engine/settle.js';
+import { trySettlement } from '../engine/settle.js';
+import { checkRules } from '../verification/runner.js';
 import { compileDefinition } from '../definition/compile.js';
 import { projectVariableFiles, variableBundleFromFiles } from '../definition/card-files.js';
 import { equipmentExample } from '../definition/example.js';
@@ -15,7 +16,7 @@ const source = ts.transpileModule(readFileSync(new URL('../definition/authoring.
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 }).outputText.replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '');
 
-const checkDraft = runInNewContext(source + '\ncheckDraft', { diagnostic, reject, checkOpenings, trySettlement, compileDefinition, variableBundleFromFiles });
+const checkDraft = runInNewContext(source + '\ncheckDraft', { diagnostic, reject, checkRules, trySettlement, compileDefinition, variableBundleFromFiles });
 
 test('checkOnly parses dormant functions without invoking them and locates errors in the original file', async () => {
     const root = 'local/cards/fixture.png/';

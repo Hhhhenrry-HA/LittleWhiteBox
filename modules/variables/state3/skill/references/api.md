@@ -2,14 +2,16 @@
 
 RunJavaScriptApi exposes these methods as `st.state3.<name>`. Existing JavaScript API permissions apply.
 
-- Reads: `checkDraft`, `tryDefinition`, `inspect`, `preview`, `previewRequest`, `exportRules`, `prepareRuleImport`, `settings`.
+- Reads: `checkDraft`, `verifyDraft`, `tryDefinition`, `inspect`, `preview`, `previewRequest`, `exportRules`, `prepareRuleImport`, `settings`.
 - Effects: `openDraft` (opens the card workspace), `saveCardDraft`, `importRules`, `enable`, `apply`, `undo`, `retrySave`, `saveSettings`, `testExtension` (single-entry execution; see [extensions](<extensions.md#model-turns-and-testing>)).
 
 Card panels and tasks use `window.LWB_StateV3` instead; see [card-side settlement](<card-side.md#submission>) for `apply` / `preview` options and result handling.
 
 ## Checking the actual draft
 
-After editing local files, open a fresh draft snapshot and check it. `openDraft()` returns `{root,avatar,name,paths,reused,files}`; `files` contains the path/content pairs under `variables/`. `checkDraft(draft,input=[],{state,opening,stage,prepared,checkOnly})` settles the draft's bundle from `state`, or from the selected opening's initialized values when `state` is omitted. It changes no chat values, executes no host code and saves nothing.
+After editing local files, open a fresh draft snapshot and check it. `openDraft()` returns `{root,avatar,name,reused,files}` and any workspace warnings. Only files under `variables/` appear as path/content pairs in `draft.files`. The card's design lives separately in the workspace at `draft.root + 'design.md'`.
+
+`checkDraft(draft,input=[],{state,opening,stage,prepared,checkOnly})` settles the draft's bundle from `state`, or from the selected opening's initialized values when `state` is omitted. It changes no chat values, executes no host code and saves nothing.
 
 - `opening` selects the zero-based greeting position for a trial without explicit `state`; see [opening values and trials](<state-design.md#alternate-openings>).
 - `stage: 'before' | 'after'` applies that stage's actions and direct-write permissions. Without it, every action and every `direct: true` field is accepted, so per-stage checks pass `stage`.
@@ -35,6 +37,40 @@ For a chat already using saved rules, preview uses that chat's real rules and hi
 return await st.state3.preview([{action:'unequip',params:{}}]);
 ```
 
+## Verifying gameplay
+
+`verifyDraft(draft, {cases, details?})` checks independent routes without saving, calling a model or running host scripts. Each case has a `name` and nonempty `steps`. Start at `opening` (default 0) or supply a complete continuation `state`. Only routes from an opening demonstrate reachability. Each step specifies `stage`, one batch of `input`, any simulated `prepared` data and one `expect`. Two actions in one input share a batch; two steps settle separately. Rule functions and the calculate script run as in a trial.
+
+For the equipment starter, check the slot, limit and health together. A check for “no healing” alone would also pass if equipping did nothing. For a repeated reward with two outcomes, see [the assessment trial](<examples/assessment.md>).
+
+```js
+const draft = await st.state3.openDraft();
+const run = (action, expect) => ({stage:'after', input:[{action, params:{}}], expect});
+const hp = ['hero','health'];
+const eq = (field, value) => ({op:'eq', args:[{get:field}, value]});
+const report = await st.state3.verifyDraft(draft, {cases:[{
+    name:'Remove twice, then equip',
+    steps:[
+        run('unequip', {success:[eq(['hero','amulet'], {literal:false}), eq(['hero','maxHealth'], {literal:60}), eq(hp, {literal:60})]}),
+        run('unequip', {reject:[{code:'action-precondition', operation:0, action:'unequip',
+            condition:{operator:'eq', left:{path:['hero','amulet']}, right:{value:true}}}]}),
+        run('equip', {success:[eq(['hero','amulet'], {literal:true}), eq(['hero','maxHealth'], {literal:100}), eq(hp, {before:hp})]})
+    ]
+}]});
+return {ok:report.ok, version:report.version, warnings:report.warnings, diagnostics:report.diagnostics,
+    cases:report.cases.map(c => ({name:c.name,status:c.status,steps:c.steps.map(s =>
+        s.status === 'pass' ? s.checks : s)}))};
+```
+
+- `success` requires one or more true expressions. Use `get` for the final value, `before` for the step's start, `literal` and the existing `op/args` operators. Use concrete root paths. A missing read leaves the check incomplete. Check presence or deletion directly with `{path:['hero','note'],exists:false}`. For transfers, check both intended people, the amount and an unaffected person. Derive answers from the request, independently of the draft's formulas.
+- `reject` lists all expected reasons. Match structured diagnostic fields: code, zero-based operation, action or rule, and the distinguishing condition when needed. A matching refusal passes the check and the next step starts from the unchanged state. A mismatch or incomplete check stops that route. The original rejection still has `result.ok:false`.
+- For “health must be at least 1”, use `{reject:[{code:'action-parameters',action:'heal',operation:0,parameters:[{path:['health'],keyword:'minimum',params:{limit:1}}]}]}`. A different limit or an extra missing recipient fails this check. Use `errors` with `keyword`, `instancePath` and relevant `params` for state schema errors. Reason lists, including nested `condition:{kind:'any',conditions:[...]}`, match one-to-one in any order. Match only the distinguishing fields of a diagnostic; the game data inside `value` must match exactly, including object keys and array order. A code alone covers only the rejection category. Pair refusals with a nearby legal case.
+- For field operands in a refusal, specify `before:false` for current state or `before:true` for batch-start state. Omit it to ignore timing. Parameters and literals have no state time.
+- Without an enabled preparation script, omit `prepared` or supply `null`. Any other value makes the step incomplete before execution (`verification-prepared-unavailable`). With preparation enabled, supply each step's simulation from the intended scenario. A missing path actually read by a rule makes that step incomplete, even if the score matches. Short-circuited reads need no data. If execution reaches the calculation script, explicitly supply its simulated input (including `null` when intended). Only the script boundary is observed. Check the simulation against the intended host result; a trial never calls the host to fill gaps.
+- Review `warnings` from basic checks and verification by `origin`. They flag suspect references, contexts and types without blocking a valid draft. Use `steps[].checks` for expected and actual outcomes and `evidence.samples` for reads, branches and writes (first, last, count; `omitted` counts unsampled events). Sampling favors the asserted paths, their writers and related decisions. Use event `order` for chronology. `coverage` summarizes observed sites independently of sampling. An unseen branch needs a targeted case. Use `details:true` for full settlement results and more samples on a narrow route.
+- Read each coverage site's `byPhase` to distinguish `opening`, `success`, `rejected` and `incomplete` observations. Absent entries mean zero. Use `byPhase.success` to check branches in successful settlements; the totals include other phases. An expected refusal counts as rejected execution even when the check passes.
+- Report `pass`, `mismatch` and `incomplete` separately, including skipped steps. Keep cases outside the card. Compare versions after editing and rerun affected cases together on the same snapshot.
+
 ## Saving and enabling
 
 Save the definition path with CardFiles save; its functions, tools and stage scripts are included automatically. `saveCardDraft(draft)` saves the same files after checking that the selected card matches the draft. Both validate the complete rule package before writing the workspace's current variable files, including edits made after the draft snapshot, and return `{ok, results:[{path, saved, unchanged?, hasUnsavedEdits?, error?}]}`. Invalid rules stay in the workspace; the saved card is unchanged. Inspect every result.
@@ -49,7 +85,7 @@ Import changes only the card's rule bundle: chat values, history, other card fie
 
 ## Undo, swipes and restoration
 
-`undo({index})` removes the last gameplay settlement at that reply; `undo({index,all:true})` removes that reply's gameplay settlements when repairing stale text-derived results. Undo, replacement and recomputation preserve the selected opening's starting values.
+`undo({index})` removes only the last receipt of the selected reply, preserving other swipes. Ordinary script follow-ups undo one at a time; a correction and its consecutive follow-ups undo together. A later floor with a receipt on any swipe blocks single undo. `undo({index,all:true})` explicitly rolls back that floor and all later floors, including alternative swipes. Undo, replacement and recomputation preserve opening values.
 
 Tail deletion and swipe selection restore the selected opening's starting values and the recorded progress for that position without running actions, corrections or triggers; later confirmed fields stay with the parent structure they require. Switching an earlier reply while keeping later settlements also checks the restored state's schema and constraints. Conflicts are shown with the author's rule and current field values; the selection and restored values remain in place. A subsequent update is accepted when its resulting state satisfies the rules.
 

@@ -10,13 +10,14 @@ import { element, resultLabel, resultStage } from '../ui/result.js';
 import { createResultDialog } from '../ui/result-dialog.js';
 import type { State3Api } from '../runtime/api.js';
 import type { createState3Page } from '../ui/settings.js';
+import type { RollbackTarget } from '../runtime/host.js';
 import type { Result, Success } from '../types.js';
 import { createAuthorExtensions } from '../ui/author-extensions.js';
 import { EXTENSION_COPY as EC } from '../extensions/copy.js';
 import { DEFINITION_FILE } from '../definition/format.js';
 import type { Draft } from '../definition/authoring.js';
 
-function createPage(api: State3Api, document: Document, tasks: Promise<unknown>[], confirm: () => boolean, syncs: number[] = [], rollbackTargets: Parameters<typeof createState3Page>[1] = () => []) {
+function createPage(api: State3Api, document: Document, tasks: Promise<unknown>[], confirm: () => boolean, syncs: number[] = [], rollbackTargets: (index: number) => RollbackTarget[] = () => []) {
     const source = ts.transpileModule(readFileSync(new URL('../ui/settings.ts', import.meta.url), 'utf8'), {
         compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
     }).outputText.replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '').replaceAll('import.meta.url', "'controls-test'");
@@ -27,7 +28,7 @@ function createPage(api: State3Api, document: Document, tasks: Promise<unknown>[
             return { ...view, sync(...args: Parameters<typeof view.sync>) { syncs.push(args[1]); view.sync(...args); } };
         }, styleText: '', controlsCss: '', observeBackgroundTask: (task: Promise<unknown>) => tasks.push(task),
     }) as typeof createState3Page;
-    return create(api, rollbackTargets);
+    return create(api, index => ({ targets: rollbackTargets(index), assertCurrent() {} }));
 }
 
 // Missing diagnostics encourage blind retries. Show a short excerpt on the floor

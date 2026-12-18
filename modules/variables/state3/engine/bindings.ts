@@ -74,6 +74,7 @@ export function bindAction(action: CompiledAction, context: EvaluationContext & 
         for (const scope of lineage) {binding = select(context.state, scope, binding);}
     }
     const roles = new Map([...targets].map(([name, target]) => [name, target.path]));
+    context.watch?.bind(action.origin, binding.path, action.id, targets);
     return { ...context, binding, targets, window: { id: action.id, params: context.params, roles,
         parameters: context.parameters } };
 }
@@ -128,14 +129,17 @@ export async function resolveField(field: Field, context: EvaluationContext, at:
     if (typeof of === 'string') {return [...namedBinding(context, of).path, ...path];}
     const scope = selectorScope(context.plan!, of.in);
     const { key } = of;
+    const keyAt = context.watch ? [...at, 'of', 'key'] : at;
     let value: Json | undefined;
     if (key.get) {
         // The key's get selects the current address, even for a before read.
         const selected = await readPath(key.get, context, at);
         value = getAt(context.state, selected);
+        context.watch?.read(keyAt, context.binding?.path, 'get', selected, value);
     } else if (key.param) {
         context.trace?.record({ path: key.param, at, parameter: true });
         value = getAt(context.params, key.param);
+        context.watch?.read(keyAt, context.binding?.path, 'param', key.param, value);
     } else if (Object.hasOwn(key, 'literal')) {value = key.literal;}
     else {reject('scope-target');}
     const address = memberPath(scope, scope.relative, value);

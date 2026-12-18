@@ -29,7 +29,7 @@ interface SettlementOptions extends RunOptions {
 
 // No storage, host events, or publication here. The returned candidate belongs to
 // the caller; every path (including preview) executes this same settlement.
-export async function settle(compiled: Compiled, start: Json, input: unknown, { signal, stage, prepared, initialize: initializing, existing, replaced, seedFields, full, observe }: SettlementOptions = {}): Promise<Result> {
+export async function settle(compiled: Compiled, start: Json, input: unknown, { signal, stage, prepared, initialize: initializing, existing, replaced, seedFields, full, observe }: SettlementOptions = {}, watch?: EvaluationContext['watch']): Promise<Result> {
     const provenance: Success['provenance'] = [], actions: Success['actions'] = [];
     let operationIndex: number | undefined;
     let ruleId: string | undefined, actionId: string | undefined;
@@ -50,10 +50,10 @@ export async function settle(compiled: Compiled, start: Json, input: unknown, { 
         items = operations.map(item => ({ item, status: 'unchecked' }));
         const before = clone(start), state = clone(start);
         const origins = new ValueOrigins();
-        const context: EvaluationContext = { bundle: compiled.bundle, plan: compiled.plan, before, state, params: {}, stage, signal, functions, prepared, origins };
+        const context: EvaluationContext = { bundle: compiled.bundle, plan: compiled.plan, before, state, params: {}, stage, signal, functions, prepared, origins, watch };
         const displaced: Path[] = [];
         const compute = createStabilizer(compiled.plan, context, provenance, full, origins);
-        const writer = createWriter(compiled, state, provenance, stage, displaced, origins, compute.refreshOrigins);
+        const writer = createWriter(compiled, state, provenance, stage, displaced, origins, compute.refreshOrigins, watch);
         const stabilize = async (point: Point, ...args: Parameters<typeof compute>) => {
             const evaluated = await compute(...args);
             observe?.(point, state, provenance, evaluated);
@@ -69,10 +69,13 @@ export async function settle(compiled: Compiled, start: Json, input: unknown, { 
                 if (visited.has(key)) {reject('trigger-cycle', { rules: [...chain], timing });}
                 if (rounds >= TRIGGER_ROUND_LIMIT) {reject('trigger-limit', { rules: [...chain], timing, rounds });}
                 visited.add(key);
+                watch?.point(timing + '-trigger', operationIndex, rounds);
                 let changed = false;
                 for (const { item: rule, scope, origin } of selected) {
                     ruleId = rule.id;
-                    for (const binding of instances(state, scope)) {
+                    const members = instances(state, scope);
+                    if (!members.length) {watch?.empty(origin);}
+                    for (const binding of members) {
                         attribution = { source: 'trigger', origin, member: binding.path, blame: 'definition' };
                         const local = { ...context, binding, window, trace: new EvaluationReads(context) };
                         if (await evaluate(rule.when, local, [...origin, 'when']) !== true) {continue;}
@@ -95,6 +98,7 @@ export async function settle(compiled: Compiled, start: Json, input: unknown, { 
         const directPaths: Path[] = [];
         const opening = initializing ? { existing, replaced, seedFields: seedFields && new Set(seedFields.map(path => JSON.stringify(path))) } : undefined;
         const flush = async () => {
+            watch?.point('flush');
             attribution = {};
             await stabilize('flush', directPaths, opening ? { opening } : {});
             directPaths.length = 0; pendingDirect = false;
@@ -105,6 +109,7 @@ export async function settle(compiled: Compiled, start: Json, input: unknown, { 
             attribution = { source: 'input' };
             signal?.throwIfAborted();
             if (!operation.action) {
+                watch?.point('input', index);
                 directPaths.push(...writer.direct([operation], { kind: 'input' }, index).changed);
                 pendingDirect = true;
                 items[index].status = 'passed';
@@ -116,6 +121,7 @@ export async function settle(compiled: Compiled, start: Json, input: unknown, { 
                 operationIndex = index;
             }
             const action = compiled.actions.get(String(operation.action))!;
+            watch?.point('action', index);
             ruleId = actionId = action.id;
             const origin = action.origin;
             attribution = { source: 'action', origin, blame: 'definition' };
@@ -149,6 +155,7 @@ export async function settle(compiled: Compiled, start: Json, input: unknown, { 
             advanceRoles(local, edits.removed);
             await stabilize('action', edits.changed, { added: edits.added }, local.window);
             await trigger('action', local.window);
+            watch?.point('exit', index);
             ruleId = actionId = undefined;
             attribution = {};
             await stabilize('exit', []);
@@ -157,6 +164,7 @@ export async function settle(compiled: Compiled, start: Json, input: unknown, { 
         operationIndex = undefined;
         await flush();
         if (!initializing && activeScript(compiled.bundle, 'calculate')) {
+            watch?.point('calculate');
             calculating = true;
             ruleId = 'calculate';
             const scriptInput: Json = { submission: operations, prepared: prepared ?? null };
@@ -182,6 +190,7 @@ export async function settle(compiled: Compiled, start: Json, input: unknown, { 
             ruleId = undefined;
         }
         await trigger('batch');
+        watch?.point('validation');
         const errors = await validationFailures(compiled, context);
         if (errors.length) {
             const diagnostics = errors.map(({ issue: error, reads }) => {
@@ -197,7 +206,7 @@ export async function settle(compiled: Compiled, start: Json, input: unknown, { 
             const fields = Object.entries(operation).filter(([name]) => !inputFields(operation).includes(name));
             return fields.length ? [{ index, ...(operation.action ? { action: String(operation.action) } : { path: pathOf(operation.path) }), fields }] : [];
         });
-        return { ok: true, state, changes: displayChanges(difference(before, state)), provenance, actions, diagnostics: [], ...(displaced.length ? { displaced } : {}), ...(annotations.length ? { annotations } : {}), ...(extensions ? { extensions } : {}) };
+        return { ok: true, state, changes: displayChanges(difference(start, state)), provenance, actions, diagnostics: [], ...(displaced.length ? { displaced } : {}), ...(annotations.length ? { annotations } : {}), ...(extensions ? { extensions } : {}) };
     } catch (error) {
         const detail = diagnostic(error);
         const issue = signal?.aborted ? { code: 'cancelled' } : calculating ? scriptIssue(detail) : { ...(stage ? { stage } : {}), ...(actionId ? { action: actionId } : {}), ...attribution, ...detail,
@@ -228,16 +237,16 @@ export async function initializeRoots(compiled: Compiled, start: JsonObject, fre
 
 // A draft models a new chat. A supplied continuation state can omit an owned
 // root, so the starting values of the definition determine the allowed roots.
-async function settleDraft(compiled: Compiled, state: Json, input: unknown, options: RunOptions): Promise<Result> {
-    const result = await settle(compiled, state, input, options);
+export async function settleDraft(compiled: Compiled, state: Json, input: unknown, options: RunOptions, watch?: EvaluationContext['watch']): Promise<Result> {
+    const result = await settle(compiled, state, input, options, watch);
     if (!result.ok) {return result;}
     try {assertOwnedRoots(result.state, Object.keys(compiled.definition.initial));}
     catch (error) {return { ok: false, diagnostics: [diagnostic(error)] };}
     return result;
 }
 
-export const initialize = (compiled: Compiled, options: RunOptions & { opening?: number } = {}) =>
-    settleDraft(compiled, initialState(compiled.definition, options.opening), [], { ...options, initialize: true });
+export const initialize = (compiled: Compiled, options: RunOptions & { opening?: number } = {}, watch?: EvaluationContext['watch']) =>
+    settleDraft(compiled, initialState(compiled.definition, options.opening), [], { ...options, initialize: true }, watch);
 
 export async function trySettlement(compiled: Compiled, input: unknown, { state, opening, signal, stage, prepared }: RunOptions & { state?: Json; opening?: number } = {}): Promise<Result> {
     const failure = await checkFunctionCompatibility(compiled.bundle.functions, signal);

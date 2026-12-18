@@ -520,7 +520,7 @@ function buildDocumentedJsApiNamespace(manifest = {}, signal) {
     };
 
     return Object.freeze({
-        state3: state3JsApiNamespace(globalThis.LWB_StateV3),
+        state3: state3JsApiNamespace(globalThis.LWB_StateV3, signal),
         get workspace() { return workspace ??= getAssistantHostWindow().getIframe().contentWindow[WORKSPACE_SCRIPT_SURFACE](signal); },
         javascript: Object.freeze({ check: checkJavaScriptSyntax }),
         cardFiles: Object.freeze({ testRegex: (documentText, sample) => runRegexScript(itemDocumentValue('regex', documentText), sample) }),
@@ -3247,7 +3247,13 @@ export async function openCardWorkspace({ variables = false, version, path, mess
     const request = cardWorkspaceRequest(card, { variables, version, variablesMode: extensionsModule.extension_settings?.LittleWhiteBox?.variablesMode });
     if (path?.startsWith(card.root)) request.selectedFilePath = path;
     if (message) request.draftMessage = message;
-    setAssistantEditorContext({ source: 'card-files', note: `角色卡：${card.name}。工作区：${readableCardWorkspacePath(card.root)}。ReadSkill id: ${request.skillId}\nSelected file: ${readableCardWorkspacePath(request.selectedFilePath)}${context ? `\n${context}` : ''}` });
+    const note = [
+        `角色卡：${card.name}。工作区：${readableCardWorkspacePath(card.root)}。ReadSkill id: ${request.skillId}`,
+        `Selected file: ${readableCardWorkspacePath(request.selectedFilePath)}`,
+        request.designPath && `Card design: ${readableCardWorkspacePath(request.designPath)}`,
+        context,
+    ].filter(Boolean).join('\n');
+    setAssistantEditorContext({ source: 'card-files', note });
     const workspace = await workspaceRepository.readWorkspace();
     await workspaceRepository.saveWorkspaceUiState({ ...workspace, isWorkspaceOpen: reveal || shouldAutoRevealWorkspace(), workspacePanelMode: 'workspace',
         selectedFilePath: request.selectedFilePath,

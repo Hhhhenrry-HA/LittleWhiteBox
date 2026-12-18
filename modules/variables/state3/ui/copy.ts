@@ -16,6 +16,12 @@ export const COPY = {
     file: '文件',
     draft: '规则草稿', saveDraft: '保存草稿', savedDraft: '草稿已保存', check: '检查规则',
     checkTitle: '检查规则', checkPassed: '规则基础检查通过', checkFailed: '规则还不能使用：',
+    reviewCount: (count: number) => `基础检查通过 · 有 ${count} 处需要核对`,
+    review: '请助手核对', reviewRequest: '请根据玩法要求核对这些疑点，用独立预期试算。保留有意的写法，修正确认的错误后用原场景复验。',
+    reviewField: (field: string, names: string[]) => `没有找到「${field}」的定义或写入来源。${names.length ? '可核对的字段：' + names.join('、') : ''}`,
+    reviewContext: '这里直接读取动作参数会得到空值。请核对判断条件。',
+    reviewTypes: (op: string, types: string) => `请核对 ${op} 的参数类型：${types}。`,
+    reviewLocation: '查看定义位置',
     checkScope: '已检查规则结构与引用、函数和扩展脚本语法，以及各开场的初始化。',
     checkNext: '本次未试算具体玩法，也未在酒馆试玩。可请助手继续验证关键操作和边界情况。',
     checkOpening: '主开场的开局变量',
@@ -76,13 +82,20 @@ export const COPY = {
     beforeEdited: '正文已修改，以下是修改前的结算结果。',
     messageEdited: '正文已修改', retryCalculation: '重试结算',
     settle: '手动结算', unsettled: '未结算', recompute: '重新结算', skipBefore: '跳过结算',
+    reconcile: '核对并校正这条回复的变量', reviewEntry: 'AI 校正', reviewFocus: '重点核对什么？（选填）',
+    reviewHint: '留空则核对整条回复，例如有没有漏记物品、算错数量。',
+    startReview: '开始核对', reviewing: '正在核对本条回复和已生效的变化…', applyReview: '确认校正',
+    reviewFindings: '核查结果', reviewUnchanged: '本次未修改变量', reviewSaved: '已校正', undoReview: '撤销上一次校正',
+    reviewActions: (names: string[]) => '待执行：' + names.join('、'),
+    reviewFollowUp: (title: string) => '确认后还会执行「' + title + '」。',
+    undoReviewConfirm: '撤销上一次校正，保留原结算和之前的修改？',
     floorButtons: {
-        settle: '结算', recompute: '重算', result: '结果', retryCalculation: '重试', skipBefore: '跳过', retrySave: '保存',
+        settle: '结算', recompute: '重算', reconcile: '校正', result: '结果', retryCalculation: '重试', skipBefore: '跳过', retrySave: '保存',
         cancel: UPDATE_BUTTONS.cancel, settings: UPDATE_BUTTONS.settings,
     },
     sources: AGENT_API_LABELS,
-    undoReply: '撤销结算',
-    manualEdit: '玩家手动修改', undoManual: '撤销上一次手改', manualUndoConfirm: '撤销这次手动修改？',
+    undoReply: '撤销整楼结算',
+    manualEdit: '玩家手动修改',
     floorTotal: '本楼合计', changeLog: '修改明细', cardOperation: '卡片操作', modelOperation: 'AI 结算', scriptOperation: '脚本操作',
     recomputeConfirm: (targets: RollbackTarget[]): string => {
         const floors = targets.map(({ index, current, alternatives }) => {
@@ -91,7 +104,8 @@ export const COPY = {
         });
         return `将撤销${floors.join('、')}的变量变化，包括手动修改。继续吗？`;
     },
-    undoConfirm: '将撤销本条及之后的全部变量变化。继续吗？',
+    undoConfirm: '将清除本楼及之后所有回复版本的结算记录。继续吗？',
+    rollbackChanged: '涉及的楼层或回复记录已变化，请重新确认撤销范围。',
     added: '新增', removed: '删除', annotation: '提交说明',
     previewTitle: '试算结果', empty: '变量没有变化', success: '结算成功', previewLabel: '已试算', previewed: '执行后变量会这样变化：',
     noResult: '还没有结算结果', floorResult: (index: number) => `第 ${index + 1} 楼`,
@@ -109,7 +123,7 @@ export const COPY = {
     phases: {
         received: '收到回复', queued: '排队中', waiting: '等待中', interrupted: '等待重读', capturing: '读取正文', rewinding: '撤销旧结算',
         ready: '', local: '本地结算', preparing: '准备中', requesting: '等 AI', correcting: '纠错中',
-        processing: '处理中', submitted: '检查提交', tool: '执行工具', calculating: '计算中', saving: '保存中',
+        processing: '处理中', submitted: '检查提交', tool: '执行工具', calculating: '计算中', confirming: '待确认', saving: '保存中',
         prepare: '结算前脚本', committed: '结算后脚本',
         success: '已更新', unsaved: '保存待确认', failed: settlementFailed, cancelled: '已取消',
     } as Record<string, string>,
@@ -136,7 +150,7 @@ export const COPY = {
         'invalid-arguments': 'AI 提交的工具参数有误', 'conflicting-operands': 'AI 同时提交了互相矛盾的操作',
         'repeated-handoff': 'AI 重复读取资料，未提交结果',
         'missing-write': 'AI 没有单独提交结算结果', 'truncated': 'AI 回复不完整',
-        'empty-response': 'AI 回复为空', 'missing-no-change-reason': 'AI 未说明无变化的原因',
+        'empty-response': 'AI 回复为空', 'missing-no-change-reason': 'AI 未说明无变化的原因', 'missing-findings': 'AI 未提交核查结果',
         'invalid-json': 'AI 提交的格式有误', 'invalid-shape': 'AI 提交的内容格式不符',
         AGENT_RESPONSE_REFUSED: 'AI 拒绝回复', 'model-submission': 'AI 未提交有效结果',
         function_startup_failed: '计算环境未能启动', function_worker_unresponsive: '计算环境未响应',
@@ -253,8 +267,12 @@ export function providerErrorText(cause: Diagnostic, api?: unknown) {
     const header = [role, status, code].filter(Boolean).join(' · ');
     return [header, cause.message].filter(Boolean).join('\n');
 }
+function rangeChanged(detail: Diagnostic) {
+    return detail.code === 'stale-target' && (detail.reason ?? (detail.details as Diagnostic | undefined)?.reason) === 'rollback-range';
+}
 export function playerErrorText(error: unknown, definition?: Definition): string {
     const detail = error && typeof error === 'object' && 'code' in error ? error as Diagnostic : diagnostic(error);
+    if (rangeChanged(detail)) {return COPY.rollbackChanged;}
     if (detail.code === 'model-submission' && typeof detail.reason === 'string' && Object.hasOwn(COPY.retryReasons, detail.reason)) {
         return COPY.retryReasons[detail.reason];
     }
@@ -310,6 +328,7 @@ export function restorationText(issue: Diagnostic): string {
 }
 export function errorText(error: unknown, definition?: Definition): string {
     const detail = error && typeof error === 'object' && 'code' in error ? error as Diagnostic : diagnostic(error);
+    if (rangeChanged(detail)) {return COPY.rollbackChanged;}
     const path = Array.isArray(detail.blockedPath) && detail.blockedPath.every(part => typeof part === 'string') ? detail.blockedPath : Array.isArray(detail.path) ? detail.path : undefined;
     const name = path ? fieldName(definition?.schema ?? {}, path) : undefined;
     if (detail.code === 'function-syntax' || detail.code === 'function-shape') {

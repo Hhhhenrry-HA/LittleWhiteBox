@@ -19,7 +19,9 @@ function bindJobs(plan: Plan, context: EvaluationContext, creation: Creation) {
     let seeded = false;
     for (const node of plan.computations) {
         const inputs = parameterPaths(node.item.value, context.bundle.definition);
-        for (const binding of instances(context.state, node.scope, cache)) {
+        const members = instances(context.state, node.scope, cache);
+        if (!members.length) {context.watch?.empty(node.origin);}
+        for (const binding of members) {
             const path = [...binding.path, ...node.item.path];
             if (node.init && !needsInitialValue(creation, context.state, binding, path)) {continue;}
             const job: Job = { path, node, binding, reads: [], upstream: [] };
@@ -148,6 +150,7 @@ export function createStabilizer(plan: Plan, context: EvaluationContext, provena
                     : { kind: 'init' as const, id: label(node) };
                 job.refresh = () => origins?.write(path, { ...trace.value(item.value), source: source.kind, origin });
                 if (!verify) {job.refresh();}
+                if (!verify) {context.watch?.write(origin, path, previous, value, source);}
                 if (!equal(value, previous)) {
                     if (verify) {reject('correction-unstable');}
                     setAt(state, path, value);

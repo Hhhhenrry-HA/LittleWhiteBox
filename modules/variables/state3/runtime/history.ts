@@ -1,5 +1,5 @@
 import { clone, contains, equal } from '../engine/data.js';
-import type { History, Json, Path, Receipt, Success, SwipeRecord } from '../types.js';
+import type { History, Json, Path, Receipt, Snapshot, Success, SwipeRecord } from '../types.js';
 import { createIdentifier } from '../../../../shared/common/identifier.js';
 import { difference, applyDifference } from '../engine/difference.js';
 import { displayChanges } from '../engine/delta-view.js';
@@ -10,9 +10,40 @@ export { digest } from '../definition/digest.js';
 
 export const OPENING_SOURCE = 'opening';
 export const PANEL_SOURCE = 'player:panel';
+export const REVIEW_SOURCE = 'model:review';
+export const isReviewReceipt = (receipt: Receipt) => receipt.source === REVIEW_SOURCE;
+export const isLocalEdit = (receipt: Receipt) => isPanelReceipt(receipt) || isReviewReceipt(receipt);
 export const FOLLOW_UP_SOURCE = 'script:committed';
+// run.apply appends consecutive receipts on the same swipe, before control returns.
+export function settlementRange(entries: readonly Receipt[], start: number) {
+    let end = start + 1;
+    while (entries[end]?.source === FOLLOW_UP_SOURCE) {end++;}
+    return { start, end };
+}
+
+export function lastReview(entries?: readonly Receipt[]) {
+    if (!entries?.length) {return;}
+    const start = entries.map(isReviewReceipt).lastIndexOf(true);
+    if (start < 0) {return;}
+    const range = settlementRange(entries, start);
+    return range.end === entries.length ? range : undefined;
+}
+
 export const isOpeningReceipt = (receipt: Receipt) => receipt.source === OPENING_SOURCE;
 export const isPanelReceipt = (receipt: Receipt) => receipt.source === PANEL_SOURCE;
+type HistoryView = Pick<Snapshot, 'records' | 'lastReceiptIndex'>;
+// Only a correction owns its following script receipts. Ordinary writes undo one by one.
+export function undoScope({ records, lastReceiptIndex }: HistoryView, index: number) {
+    const entries = records[index]?.entries ?? [];
+    const tail = entries.at(-1);
+    const review = lastReview(entries);
+    const single = tail && !isOpeningReceipt(tail) && lastReceiptIndex === index
+        ? { start: review?.start ?? entries.length - 1, review: !!review } : undefined;
+    const before = entries.find(entry => entry.beforeUpdate)?.beforeUpdate;
+    const floor = before ? before.outcome !== 'undone' && before.outcome !== 'failed'
+        : entries.some(entry => !isOpeningReceipt(entry) && !isPanelReceipt(entry));
+    return { single, floor };
+}
 export type UpdateScope = 'append' | 'swipe' | 'suffix';
 /**
  * Only a completed settlement or dependent later progress makes this a recomputation.
@@ -26,6 +57,16 @@ export function updateScope(records: SwipeRecord[], index: number, intent: 'sett
     return settled || records.slice(index + 1).some(record => record.entries.length) ? 'suffix' : 'append';
 }
 export const effectiveDelta = (receipt: Receipt) => Object.hasOwn(receipt, 'applied') ? receipt.applied! : receipt.delta;
+
+export function canReview({ records, lastReceiptIndex }: HistoryView, index: number) {
+    return lastReceiptIndex === index && !!records[index]?.entries.some(entry => entry.source === modelSource('after'));
+}
+
+export function reviewEntries(record: SwipeRecord) {
+    return record.entries.map(entry => ({
+        source: entry.source, actions: entry.actions, changes: displayChanges(effectiveDelta(entry)),
+    }));
+}
 
 function applyOpeningSeedChanges(history: History, receipt: Receipt) {
     const { openingSeeds } = receipt;
@@ -93,7 +134,7 @@ export function recordResult(state: Json, records: SwipeRecord[], index: number,
     delete receipt.applied;
     delete receipt.openingSeeds;
     const result = receiptResult(after, receipt);
-    if (entries.some(isPanelReceipt)) {result.breakdown = entries;}
+    if (entries.some(isLocalEdit)) {result.breakdown = entries;}
     return result;
 }
 

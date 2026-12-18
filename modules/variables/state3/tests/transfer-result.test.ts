@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { parseHTML } from 'linkedom';
 import { compileDefinition } from '../definition/compile.js';
 import { settle } from '../engine/settle.js';
+import { verify } from '../verification/runner.js';
 import { showResult } from '../ui/result.js';
 import type { Bundle, Expression, Json } from '../types.js';
 
@@ -86,4 +87,30 @@ test('the transfer result associates each balance with the correct owner', async
         assert.ok(row.querySelector('strong')?.textContent?.includes('余额'));
         assert.deepEqual(row.querySelector('div')?.textContent?.match(/\d+/g)?.map(Number), [before, after]);
     }
+});
+
+test('P03: unchanged totals must not hide no payment, payment to the wrong account, or payment twice', async () => {
+    const card = bank(), state = { accounts: { '甲.一': { balance: 9 }, 乙: { balance: 2 }, 丙: { balance: 4 } }, audit: false };
+    const accounts = Object.keys(state.accounts).map(name => ['accounts', name, 'balance']);
+    const [from, to] = accounts;
+    const payment = (amount: number, target = '乙') => ({
+        stage: 'after', input: [{ action: 'transfer', params: { ...transfer(amount)[0].params, to: target } }],
+    });
+    const expect = { success: [
+        op('eq', { get: from }, op('subtract', { before: from }, literal(3))),
+        op('eq', { get: to }, op('add', { before: to }, literal(3))),
+        op('eq', { get: accounts[2] }, { before: accounts[2] }),
+        op('eq', op('add', ...accounts.map(get => ({ get }))), op('add', ...accounts.map(before => ({ before })))),
+    ] };
+    const report = await verify(card, { cases: [payment(0), payment(3, '丙'), payment(3)].map((batch, i) => ({
+        name: String(i), state, steps: [{ ...batch, expect }, { ...batch, expect: {
+            success: accounts.map(path => op('eq', { get: path }, { before: path })),
+        } }],
+    })) });
+    assert.deepEqual(report.cases.map(c => c.steps.map(s => s.status)), [
+        ['mismatch', 'incomplete'], ['mismatch', 'incomplete'], ['pass', 'mismatch'],
+    ]);
+    assert.ok(report.cases.every(c => c.steps[0].checks?.at(-1)?.status === 'pass'));
+    const binding = report.cases[1].steps[0].evidence!.samples.find(s => s.first.kind === 'action');
+    assert.deepEqual(binding?.first.targets, { from: ['accounts', '甲.一'], to: ['accounts', '丙'] });
 });

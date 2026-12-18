@@ -1,5 +1,6 @@
 import { APIConnectionError as OpenAIConnectionError, APIUserAbortError as OpenAIAbortError } from 'openai/core/error';
 import { APIConnectionError as AnthropicConnectionError, APIUserAbortError as AnthropicAbortError } from '@anthropic-ai/sdk/core/error';
+import { rejectedToolCalls } from './tool-arguments.js';
 
 export const MODEL_RETRY_LIMIT = 3;
 export const REFUSAL_RETRY_LIMIT = 2;
@@ -116,12 +117,15 @@ const pending = new WeakMap();
  */
 export function createModelAttempts(claimFallback, onDispatch) {
     const transport = createModelTransport(claimFallback);
-    let failure;
+    let failure, rejectedCall;
     return {
+        get rejectedCall() { return rejectedCall; },
         bind(input) {
             failure = undefined;
+            rejectedCall = undefined;
             pending.set(input, { transport, onDispatch, failed(error) {
                 failure = modelRetryInfo(error, transport);
+                rejectedCall = rejectedToolCalls.get(error);
             } });
             return input;
         },

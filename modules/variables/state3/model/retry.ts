@@ -1,6 +1,7 @@
 import { createModelRetryBudget, createModelAttempts, modelErrorKind, retryDelayMs, waitForModelRetry } from '../../../agent-core/runtime/model-retry.js';
 import { diagnostic, reject } from '../engine/diagnostics.js';
 import type { Success, Diagnostic } from '../types.js';
+import type { ValidateFunction } from 'ajv';
 
 export type RetryProgress = { attempt: number; limit: number };
 type RetryPhase = 'requesting' | 'correcting' | 'calculating' | 'saving';
@@ -26,6 +27,9 @@ export function createUpdateRetries(signal: AbortSignal, show: (phase: RetryPhas
     }, dispatch);
     return {
         get sends() {return sends;},
+        get rejectedCall(): { name: string; args: Record<string, unknown>; validate: ValidateFunction } | undefined {
+            return attempts.rejectedCall;
+        },
         bind<T extends object>(input: T): T {
             dispatched = false;
             return attempts.bind(input);

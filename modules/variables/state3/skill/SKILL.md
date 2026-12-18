@@ -9,12 +9,18 @@ description: Write variable 3.0 rules, model tools and stage scripts in the curr
 
 Prose models forget numbers, invent outcomes and let the player have whatever they ask for. Variables give a card the parts of a game that must hold: money that runs out, a room that needs three people, a deadline that arrives, a consequence that lands three turns later. A card without such decisions needs no variables.
 
-Design in this order, and explain each step to the author in plain terms before writing files:
+## What did the author ask for?
+
+Start with the author's own words. In the card workspace, also read the relevant decisions in `design.md` (Read, scope `local`, under the card root when present). CardFlow separates confirmed decisions from proposals and open questions. Apply explicit revisions to the affected decisions and keep the others. Ask only when two plausible answers change play and the author hasn't decided. Continue with the parts that are settled.
+
+Before writing rules or reviewing a draft, describe the requested behavior in plain terms. For an edit, focus on the change and the behavior it must preserve.
 
 1. **The player's experience.** Who the player is, what they decide again and again, and why that decision is hard. A good decision trades one thing against another; a button that only adds a number is not a decision.
-2. **The mechanics.** For each decision: its condition, its consequence, the values that change and whether it can repeat. Include how the game is lost or won, and where resources come from and go. For example, the first summit grants a relic: reaching the summit and having no prior claim are the conditions; granting the relic and marking it claimed happen together.
+2. **The mechanics.** For each event, name who acts on whom, when it counts, what must change together, what stays intact and what happens on refusal or repetition. Include costs, rewards and win/loss conditions where relevant. “Pay three coins for a ticket” and “show three coins and keep them” both add a ticket. Only the first spends coins.
 3. **The state.** For each fact a later rule, choice or scene needs, where it comes from and when it can change.
 4. **Ownership and display.** Who submits each event, which rule or action produces each consequence, and what the player sees before and after deciding.
+
+Use those decisions to predict the outcome of each [trial](<#test-the-players-requirements>). The draft supplies the paths and action names. The author supplies the meaning: a parameter may select someone, establish eligibility or set a value. A missing effect in the draft can still be a required outcome.
 
 ## Choose a starting example
 
@@ -166,16 +172,20 @@ A panel reads native roots for display through the shared [refresh guidance](<..
 
 The [API reference](<references/api.md>) lists `st.state3` trials, saving, enabling, import, undo and settings. On the 「制作规则」 page the author describes gameplay through “助手制卡”; “检查规则” shows opening variables or errors; “存入角色卡” saves; “编辑规则源码” holds manual editing and “保存草稿”; “规则包分享” imports and exports packages.
 
-1. Read the card files and ask only for missing gameplay choices. Describe what players see and each mechanic as condition, consequence, changed state and repeatability.
+1. Read the related card files. Work out the [expected behavior](<#what-did-the-author-ask-for>) and the trials that will distinguish it before editing.
 2. Write the definition and connect RP views through worldbook macros, using the card-files skill for layout and activation. Match each greeting to its starting values. A 3.0 definition initializes its own state; a loop task is needed only for actual host automation or a persistent custom UI.
-3. Trial each mechanic with `checkDraft`: success, rejection, boundaries, repeated rewards and changed prerequisites. Inspect every changed field and its explanation, and confirm failed batches leave state unchanged. Repair the draft and rerun the failing input.
-4. Play routes from each opening by passing each result's state to the next trial. Hand-set states cannot show that goals and recovery paths are reachable. With both stages, pass `stage` to check each stage's actions and fields.
+3. Check the fresh draft with `checkDraft(draft, [], {checkOnly:true})`. Review warnings against the intended data sources.
+4. [Run the trials](<references/api.md#verifying-gameplay>) with `verifyDraft`. Trace the first mismatch to the draft or the trial. For an incomplete step, resolve the missing evidence. Keep the original expectations when fixing rules; change a mistaken expectation only against its source. Rerun the affected routes together on a fresh draft.
 5. Save the rule package and changed worldbook files and inspect each save result. In an authorized isolated chat, inspect `previewRequest` and play a key turn along the handoff below.
 6. Test the panel's submission and refresh, each opening, save/reopen and undo/swipe without repeated gameplay or host effects. With before enabled, regenerate and reopen to check reuse, and edit/recompute to check replacement; after bookkeeping must not repeat events settled before prose.
 
 ### Test the player's requirements
 
-Before choosing trials, turn each key request into an observable result. For “only”, “never” and “once”, identify every relevant way to change that outcome, including actions, direct edits, tasks and panel controls. Try to break the restriction through each alternative route. Check the reason for rejection and verify that unrelated fields, balances and inventory stayed intact. Keep the cases proportional to the change.
+Go back to each clause in the original request and the confirmed decisions. **If the draft skipped this part, reversed it or did only half, which step would fail?** Where the answer is unclear, change the starting facts or add a check. A single [short sequence](<references/examples/assessment.md>) can distinguish several mistakes.
+
+- Check linked outcomes at the same step, including the intended recipient and what must stay unchanged. For a transfer, a conserved total alone would also pass if nobody moved any money.
+- Cross a boundary in both directions. Hold the input fixed and change the relevant starting fact: adding 10 and setting 10 agree at 0, but differ at 7. For repeatable outcomes, try the same event again from the result. Use routes from the relevant openings to establish reachability.
+- For a refusal, isolate the failed condition or parameter limit, check that reason and follow with a legal move from the unchanged state. For “only”, “never” and “once”, try the alternatives that can affect this result: actions, direct edits, tasks or controls.
 
 - For a button-only reward, start each branch from the same eligible, unclaimed state. Submit a claim separately with `stage: 'before'` and `stage: 'after'` where configured. Both must fail for the intended reason. An omitted `stage` allows all actions. Test the card route, then repeat from the paid state and check for exactly one payout. Label simulated `prepared` inputs. Verify the actual button, preparation and refresh in an authorized isolated chat.
 - For timed events that should be independent of wait length, compare one wait with several waits whose durations add up to the same total. Check event times, order and final balances. For a recovery rule, play through depletion, exit, return and a permitted recovery.
@@ -193,4 +203,6 @@ Review these relationships in the card text before live trials. In the isolated 
 
 ## What to report
 
-Report each key requirement with the route tried, expected outcome and observed changes or rejection. Mark untested routes and why they remain open. Separate basic checks (structure, source syntax and initialization), gameplay trials and observed behavior in the live chat. A passing count only describes the cases run. Say what changed and whether saving succeeded. Keep failed diagnostics visible while repairing, and leave unrelated card files and chat data unchanged.
+Match the author's original requirements to the actual steps on the final draft. For each, give the route, expected result and observed changes or refusal. A passing route covers only the outcomes it checked. Mark a missing check, skipped step or unresolved decision as open and say why. Flag unexpected changes for review against the design.
+
+Separate basic checks (structure, source syntax and initialization), gameplay trials and observed behavior in the live chat. Say what changed and whether saving succeeded. Keep failed diagnostics visible while repairing, and leave unrelated card files and chat data unchanged.

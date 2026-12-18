@@ -7,7 +7,11 @@ export const TOOL_DIRECTORY = 'variables/tools/';
 export const SCRIPT_DIRECTORY = 'variables/scripts/';
 export const SCRIPT_PHASES = ['prepare', 'calculate', 'committed'] as const;
 
-const path = { type: 'array', minItems: 1, items: { type: 'string' } };
+export const pathSchema = { type: 'array', minItems: 1, items: { type: 'string' } };
+const path = pathSchema;
+export const operators = ['add', 'subtract', 'multiply', 'divide', 'min', 'max', 'eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'and', 'or', 'not', 'if', 'length', 'includes'];
+const arity: Record<string, number> = { subtract: 2, divide: 2, eq: 2, ne: 2, lt: 2, lte: 2, gt: 2, gte: 2, not: 1, if: 3, length: 1, includes: 2 };
+export const validArity = (op: string, count: number) => count > 0 && (!arity[op] || arity[op] === count);
 const expression = { $ref: '#/$defs/expression' };
 const named = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, required: ['id', ...Object.keys(properties)], properties: { id: { type: 'string', minLength: 1 }, ...properties } });
 const effect = { type: 'object', additionalProperties: false, required: ['path', 'value'], properties: { path, value: expression } };
@@ -60,7 +64,7 @@ export const definitionSchema = {
         object({ during: name }), object({ during: name, role: name, of: { enum: ['self', 'parent'] } }, ['during', 'role']),
         { type: 'object', additionalProperties: false, required: ['literal'], properties: { literal: {} } },
         ...['get', 'before', 'param', 'prepared'].map(key => ({ type: 'object', additionalProperties: false, required: [key], properties: { [key]: key === 'get' || key === 'before' ? field : path } })),
-        { type: 'object', additionalProperties: false, required: ['op', 'args'], properties: { op: { enum: ['add', 'subtract', 'multiply', 'divide', 'min', 'max', 'eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'and', 'or', 'not', 'if', 'length', 'includes'] }, args: { type: 'array', items: expression } } },
+        { type: 'object', additionalProperties: false, required: ['op', 'args'], properties: { op: { enum: operators }, args: { type: 'array', items: expression } } },
         { type: 'object', additionalProperties: false, required: ['call', 'args'], properties: { call: { type: 'string' }, args: { type: 'array', items: expression } } },
     ] } },
 };

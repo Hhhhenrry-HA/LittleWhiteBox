@@ -1,3 +1,4 @@
+import { revise, revisionTask } from '../model/revision.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -49,7 +50,7 @@ async function update(bundle: Bundle, submissions: JsonObject[]) {
     const original = host.saved(), counts = host.counts(), requests: AgentChatInput[] = [];
     const factory = runInNewContext(updaterSource + '\ncreateState3Updater', {
         AbortController, structuredClone, setTimeout, correctionTask, handoffReceipt, createUpdateRetries, diagnostic, reject, digest, modelSource,
-        checkOperands, needsModel, SUBMIT_TOOL, TOOL_CALL_LIMIT, activeTools, buildUpdateTask, mergeAbortSignals,
+        checkOperands, revise, revisionTask, needsModel, SUBMIT_TOOL, TOOL_CALL_LIMIT, activeTools, buildUpdateTask, mergeAbortSignals,
         getContext: () => ({ chat }), latestUserIndex: () => -1, beforeFloorOutcome: () => undefined,
         passageText: (text: string) => text, exposeVariableReads: () => () => {}, readSettings: () => ({ source: 'main' }),
         captureContext: async () => ({ messages: [{ role: 'assistant', content: chat[1].mes }] }),

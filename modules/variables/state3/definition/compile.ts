@@ -1,6 +1,6 @@
-import type { Action, Bundle, Compiled, CompiledAction, Expression, Field, Pattern, Schema } from '../types.js';
+import type { Action, Bundle, Compiled, CompiledAction, Expression, Field, Pattern, Schema, Write } from '../types.js';
 import Ajv from 'ajv';
-import { FUNCTION_DIRECTORY, definitionSchema } from './format.js';
+import { FUNCTION_DIRECTORY, definitionSchema, validArity } from './format.js';
 import { getLineInfo, parse } from 'acorn';
 import { assertJson, clone, pathOf } from '../engine/data.js';
 import { diagnostic, reject } from '../engine/diagnostics.js';
@@ -33,8 +33,7 @@ function checkExpression(expression: Expression, env: Environment) {
     for (const ref of [expression.get, expression.before]) {
         if (ref) {checkReference(ref, env);}
     }
-    const arity: Record<string, number> = { subtract: 2, divide: 2, eq: 2, ne: 2, lt: 2, lte: 2, gt: 2, gte: 2, not: 1, if: 3, length: 1, includes: 2 };
-    if (expression.op && ((arity[expression.op] && (expression.args || []).length !== arity[expression.op]) || !(expression.args || []).length)) {reject('expression-arity', { operation: expression.op });}
+    if (expression.op && !validArity(expression.op, expression.args?.length ?? 0)) {reject('expression-arity', { operation: expression.op });}
     for (const item of expression.args || []) {checkExpression(item, env);}
 }
 
@@ -79,7 +78,11 @@ function checkFunctionSources(functions: Bundle['functions']) {
     checkedSources = checked;
 }
 
-export function compileDefinition(input: unknown): Compiled {
+interface Inspection {
+    expression(expression: Expression, env: Environment, origin: string[]): void;
+    effect(effect: Write, paths: Pattern[], env: Environment): void;
+}
+export function compileDefinition(input: unknown, inspection?: Inspection): Compiled {
     assertJson(input);
     const bundle = clone(input) as unknown as Bundle, { definition, functions } = bundle;
     if (Object.keys(bundle).some(key => !['definition', 'functions', 'tools', 'scripts'].includes(key))) {reject('definition-shape');}
@@ -108,6 +111,7 @@ export function compileDefinition(input: unknown): Compiled {
     const declaredActions = new Set<Action>();
     const roles: { expression: Expression; origin: string[] }[] = [];
     function inspectWindow(expression: Expression, env: Environment, origin: string[], converting = false): boolean {
+        inspection?.expression(expression, env, origin);
         if (expression.during) {
             if (converting || (expression.of === 'parent' && !env.scope.parent)) {
                 reject('scope-target', { path: origin, action: expression.during, role: expression.role });
@@ -127,7 +131,11 @@ export function compileDefinition(input: unknown): Compiled {
         for (const ref of refs) {checkReference(ref, env);}
         return refs.flatMap(ref => patterns(env, ref));
     };
-    const writeKey = (env: Environment, field: Field) => !Array.isArray(field) && typeof field.of === 'object' ? reads(env, field.of.key) : [];
+    const writeKey = (env: Environment, field: Field, origin: string[]) => {
+        if (Array.isArray(field) || typeof field.of === 'string') {return [];}
+        inspection?.expression(field.of.key, env, [...origin, 'path', 'of', 'key']);
+        return reads(env, field.of.key);
+    };
     for (const scope of plan.scopes) {
         const local = scope.body;
         if (!local) {continue;}
@@ -166,10 +174,13 @@ export function compileDefinition(input: unknown): Compiled {
             checkPreparedScope(item.when);
             const accessed = reads(env, item.when), writes: Pattern[] = [];
             for (const [i, effect] of item.effects.entries()) {
-                if (effect.value) {inspectWindow(effect.value, env, [...triggerOrigin, 'effects', String(i), 'value']);}
+                const at = [...triggerOrigin, 'effects', String(i)];
+                if (effect.value) {inspectWindow(effect.value, env, [...at, 'value']);}
                 if (!('path' in effect)) {reject('scope-structure', { rule: item.id });}
-                writes.push(...writesOf(env, effect));
-                accessed.push(...writeKey(env, effect.path), ...reads(env, effect.value)); checkPreparedScope(effect.value);
+                const paths = writesOf(env, effect);
+                inspection?.effect(effect, paths, env);
+                writes.push(...paths);
+                accessed.push(...writeKey(env, effect.path, at), ...reads(env, effect.value)); checkPreparedScope(effect.value);
             }
             plan.triggers.push({ item, scope, reads: accessed, writes, origin: [...scope.origin, 'triggers', String(index)] });
         }
@@ -187,12 +198,12 @@ export function compileDefinition(input: unknown): Compiled {
                 accessed.push(...reads(env, expression));
             };
             for (const [i, conversion] of action.conversions.entries()) {
-                inspectWindow(conversion.value, env, [...origin, 'conversions', String(i), 'value'], true);
+                inspectWindow(conversion.value, { plan, scope: plan.root }, [...origin, 'conversions', String(i), 'value'], true);
                 pathOf(conversion.path);
                 inspect({ plan, scope: plan.root }, conversion.value);
             }
             for (const home of homes) {
-                const location = { plan, scope: home, targets };
+                const location = { plan, scope: home, targets, parameters };
                 inspectWindow(action.requires, location, [...origin, 'requires']);
                 inspect(location, action.requires);
                 for (const [i, effect] of action.effects.entries()) {
@@ -200,9 +211,10 @@ export function compileDefinition(input: unknown): Compiled {
                     if (effect.value) {inspectWindow(effect.value, location, [...at, 'value']);}
                     if ('create' in effect && effect.create.key) {inspectWindow(effect.create.key, location, [...at, 'create', 'key']);}
                     const paths = writesOf(location, effect);
+                    inspection?.effect(effect, paths, location);
                     writes.push(...paths);
                     checkCreationPayload(plan, effect, paths, action.id, at);
-                    if ('path' in effect) {accessed.push(...writeKey(location, effect.path));}
+                    if ('path' in effect) {accessed.push(...writeKey(location, effect.path, at));}
                     if ('create' in effect && effect.create.key) {inspect(location, effect.create.key);}
                     if (effect.value) {inspect(location, effect.value);}
                 }

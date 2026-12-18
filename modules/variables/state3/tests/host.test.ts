@@ -1,8 +1,10 @@
+import { revise, revisionTask } from '../model/revision.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { parseHTML } from 'linkedom';
 import { mergeAbortSignals } from '../../../../shared/common/abort-utils.js';
 import { isAgentApiRole } from '../../../agent-core/api-roles.js';
 import { createSettlementService } from '../runtime/service.js';
@@ -15,7 +17,7 @@ import { migrateHistoryV2 } from '../runtime/history-format.js';
 import { clone, equal } from '../engine/data.js';
 import { readVariables, writeVariables, variableRoots } from '../runtime/variables.js';
 import { reject, diagnostic } from '../engine/diagnostics.js';
-import { recordResult, isOpeningReceipt, isPanelReceipt } from '../runtime/history.js';
+import { recordResult, isOpeningReceipt, isPanelReceipt, isReviewReceipt, lastReview } from '../runtime/history.js';
 import { connectPanel, notifyPanel, panelOwner } from '../runtime/panel.js';
 import { digest } from '../definition/digest.js';
 import { modelSource } from '../definition/stages.js';
@@ -28,10 +30,10 @@ import type { State3Api } from '../runtime/api.js';
 import type { Context, ChatMessage, createHostAdapter } from '../runtime/host.js';
 import { accepted } from './fixture.js';
 import { runFunctionInVm } from '../engine/functions-vm.js';
-import type { Bundle, History, JsonObject } from '../types.js';
+import type { Bundle, History, JsonObject, Success } from '../types.js';
 import { activeTools, TOOL_CALL_LIMIT } from '../extensions/definition.js';
 import { createRuleRefresh } from '../definition/refresh.js';
-import type { FloorResult, ResultHistory } from '../ui/result-dialog.js';
+import { createResultDialog, type FloorResult, type ResultHistory } from '../ui/result-dialog.js';
 import { resultLabel, resultStage } from '../ui/result.js';
 import { COPY, playerErrorText } from '../ui/copy.js';
 import { captureReplyVersion, leaveReplyVersion, trackSwipeDeletion } from '../../shared/reply-version.js';
@@ -81,16 +83,18 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
     const started = new Promise<void>(resolve => { requested = resolve; });
     const response = new Promise((resolve, reject) => { finish = resolve; fail = reject; });
     const answers: unknown[] = [], captures: number[] = [], requestStates: JsonObject[] = [];
-    let interrupted = false;
+    let interruptions = 0;
+    const captureLimits: boolean[] = [];
     const agentWindow = { xiaobaixAgent: { openSession: async () => ({ chat: async () => { requests++; requested(); return answers.length ? answers.shift() : response; }, dispose() {} }) } };
     const { createState3Updater } = runInNewContext(source('model/updater.ts') + '\n({createState3Updater})', {
-        getContext: () => h.ctx, exposeVariableReads: () => () => {}, captureContext: async (_ctx: unknown, target: { floor: number }) => {
+        getContext: () => h.ctx, exposeVariableReads: () => () => {}, captureContext: async (_ctx: unknown, target: { floor: number; throughFloor?: boolean }) => {
             captures.push(target.floor);
-            if (interrupted) {interrupted = false; reject('context-busy');}
+            captureLimits.push(Boolean(target.throughFloor));
+            if (interruptions) {interruptions--; reject('context-busy');}
             return {};
         }, passageText: (text: string) => text,
         compileDefinition, buildUpdateTask: (_compiled: unknown, state: JsonObject) => {requestStates.push(state); return {};},
-        SUBMIT_TOOL: 'write', ...settings, reject, diagnostic, activeTools, TOOL_CALL_LIMIT, createUpdateRetries, needsModel, checkOperands, TOOL_ARGUMENTS_INVALID,
+        SUBMIT_TOOL: 'write', ...settings, reject, diagnostic, activeTools, TOOL_CALL_LIMIT, createUpdateRetries, needsModel, checkOperands, revise, revisionTask, TOOL_ARGUMENTS_INVALID,
         digest, modelSource, beforeReceipt, beforeOutcome, beforeFloorOutcome, mergeAbortSignals, latestUserIndex: h.exports.latestUserIndex,
         AbortController, structuredClone, window: agentWindow, correctionTask() { throw new Error('unexpected correction'); }, handoffReceipt: () => undefined,
     });
@@ -114,7 +118,7 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
         ...settings, createModuleEvents, event_types, trackSwipeDeletion, captureReplyVersion, createReplyTasks,
         observeBackgroundTask: beforeHost.observeBackgroundTask,
         isGenerating: () => generating, waitForAfterAiReady: ready, createSettlementService,
-        ...h.exports, getContext: () => h.ctx, compileDefinition, diagnostic, reject, recordResult, isOpeningReceipt, isPanelReceipt, connectPanel, notifyPanel, CHAT_KEY, CARD_EXTENSION, digest,
+        ...h.exports, getContext: () => h.ctx, compileDefinition, diagnostic, reject, recordResult, isOpeningReceipt, isPanelReceipt, isReviewReceipt, lastReview, connectPanel, notifyPanel, CHAT_KEY, CARD_EXTENSION, digest,
         exportRules() {}, prepareRuleImport() {}, importRules() {}, onRulesSaved: () => () => {},
         createRuleRefresh, currentCard: () => h.ctx.characters[h.ctx.characterId], readCharacter: async () => structuredClone(remoteCard),
         createState3Macros: () => ({ clear() {macroVersions.length = 0;}, set(compiled: ReturnType<typeof compileDefinition>) { macroVersions.push(digest(compiled.bundle)); if (disposed) {lateMacros++;} }, dispose() {} }),
@@ -123,13 +127,13 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
             status: updater.status, cancel: updater.cancel, changed: updater.cancel, dispose: updater.cancel,
             async resume(index: number) { resumed.push(index); },
         })),
-        createState3Page: (_api: State3Api, targets: typeof rollbackTargets) => {
-            rollbackTargets = targets;
+        createState3Page: (_api: State3Api, plan: (index: number) => { targets: unknown[] }) => {
+            rollbackTargets = index => plan(index).targets;
             return { mountControl(index: number, results: FloorResult[], options: Omit<NonNullable<typeof rendered>, 'index' | 'results'>) {
                 rendered = { index, results, ...options }; controls = true; if (disposed) {lateControls++;}
             }, targetChanged() {}, dispose() { disposed = true; } };
         },
-        notifyError(error: Error) { throw error; }, openDraft() {}, saveDraft() {}, checkDraft() {}, saveCardDraft() {},
+        notifyError(error: Error) { throw error; }, openDraft() {}, saveDraft() {}, checkDraft() {}, verifyDraft() {}, saveCardDraft() {},
         AbortController, structuredClone, mergeAbortSignals, CustomEvent: class { constructor(public type: string, public options: { detail: { state: unknown } }) {} },
         MutationObserver: class { observe() {} disconnect() {} },
         document: { getElementById: () => ({ querySelector: () => ({}) }), querySelectorAll: () => controls ? [{ remove() { controls = false; } }] : [], dispatchEvent(event: { options: { detail: { state: unknown } } }) { emitted.push(event.options.detail); } },
@@ -137,7 +141,7 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
     };
     const runtime = runInNewContext(source('index.ts') + '\ninitState3(); ({cleanupState3})', env);
     return { ...h, api: env.window.LWB_StateV3, handlers, preferences, selector, started, finish, fail, emitted, resumed, macroVersions,
-        answers, captures, requestStates, rollbackTargets, interruptCapture() {interrupted = true;}, generating(value: boolean) {generating = value;},
+        answers, captures, captureLimits, requestStates, rollbackTargets, interruptCapture(count = 1) {interruptions = count;}, generating(value: boolean) {generating = value;},
         setRemote(card: typeof remoteCard) {remoteCard = structuredClone(card);},
         cleanup: () => runtime.cleanupState3(), late: () => ({ controls: lateControls, macros: lateMacros }), controls: () => controls, rendered: () => rendered, requests: () => requests,
         async prepare(type = 'normal') {
@@ -290,6 +294,124 @@ test('Q2: a new player action waits for the preceding paid reply before resuming
     assert.deepEqual(h.captures, [1, 2]);
     assert.equal((accepted(await h.api.inspect()).state as { hero: { health: number } }).hero.health, 78);
     assert.deepEqual(h.resumed, [2]);
+});
+
+function handoffCard() {
+    const bundle = equipmentExample(); bundle.definition.updates = ['before', 'after'];
+    for (const item of [...bundle.definition.actions, ...bundle.definition.access.filter(entry => entry.direct)]) {
+        item.stages = ['before', 'after'];
+    }
+    return bundle;
+}
+function deferred<T = void>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>(finish => {resolve = finish;});
+    return { promise, resolve };
+}
+
+// A new turn must observe the last committed balance exactly once, whether it
+// arrived during manual calculation, a correction decision or its save (cost / lost turn).
+test('player handoff waits for manual work and published reviews, cancels pending reviews', async t => {
+    for (const mode of ['manual', 'recompute', 'review', 'saving', 'greeting', 'cancel-request', 'cancel-save'] as const) {
+        await t.test(mode, async t => {
+            const h = runtimeHarness(handoffCard(), '3.0', async () => true, true);
+            t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+            if (mode !== 'greeting') {h.ctx.chat.push({ mes: 'First reply.' });}
+            if (['recompute', 'review', 'saving'].includes(mode)) {h.answers.push(takeDamage(2)); accepted(await h.api.update());}
+            let release!: () => void, ready!: () => void, cancelled = false;
+            const gate = new Promise<void>(resolve => {release = resolve;});
+            const started = new Promise<void>(resolve => {ready = resolve;});
+            const review = mode === 'review' || mode === 'saving';
+            if (mode === 'saving' || mode === 'cancel-save') {h.ctx.saveChat = async () => {ready(); await gate;};}
+            if (review) {h.answers.push(takeDamage(5, 'Missed damage.'));}
+            else if (mode === 'cancel-save') {h.answers.push(takeDamage(3));}
+            else {h.answers.push({ then(resolve: (response: unknown) => void) {ready(); return gate.then(() => resolve(takeDamage(3)));} });}
+            const first = review ? h.rendered()!.results.find(item => item.index === 1)!.review!({
+                request: '', confirm: async (_preview, _findings, signal) => {
+                    if (mode === 'saving') {return true;}
+                    ready();
+                    signal.addEventListener('abort', () => {cancelled = true; release();}, { once: true });
+                    await gate; return false;
+                },
+            }, new AbortController().signal) : h.api.update();
+            await started;
+            const requests = h.requests();
+            h.answers.push(takeDamage(1));
+            await h.handlers.get('GENERATION_STARTED')!('regenerate', {}, false);
+            await h.handlers.get('GENERATION_AFTER_COMMANDS')!('regenerate', {}, false);
+            h.ctx.chat.push({ mes: 'Next turn.', is_user: true });
+            assert.equal((await h.prepare('regenerate')).aborted, true);
+            await new Promise(resolve => setImmediate(resolve));
+            if (mode !== 'review') {assert.equal(h.requests(), requests);}
+            if (mode === 'cancel-request' || mode === 'cancel-save') {h.rendered()!.cancelTask(1);}
+            release();
+            const previous = await first;
+            await h.drain();
+            assert.equal(cancelled, mode === 'review');
+            if (mode === 'cancel-request') {assert.equal(previous.diagnostics[0].code, 'cancelled');}
+            else if (mode !== 'review') {assert.equal(accepted(previous).saved, true);}
+            const expected = mode === 'review' ? 78 : mode === 'saving' ? 73 : mode === 'cancel-request' ? 80 : 77;
+            assert.equal((h.requestStates.at(-1)!.hero as JsonObject).health, expected);
+            assert.equal(currentHealth(h), expected - 1);
+            assert.equal(h.requests(), requests + 1);
+            assert.deepEqual(h.resumed, [h.ctx.chat.length - 1]);
+            assert.equal(h.api.updateStatus().busy, false);
+            await reloadProgress(h); assert.equal(currentHealth(h), expected - 1);
+        });
+    }
+});
+
+// Interruptions between the rewind and the first request must not erase the
+// purchase, buy it twice, or expose the next turn to the previous update.
+test('manual rewind hands the next turn its result even if capture is interrupted', async t => {
+    for (const mode of ['idle', 'busy', 'interrupted', 'cancel', 'rules', 'chat'] as const) {
+        await t.test(mode, async t => {
+            const saved = deferred(), releaseSave = deferred();
+            const waiting = deferred(), idle = deferred<boolean>();
+            const h = runtimeHarness(handoffCard(), '3.0', async (_id, signal) => {
+                signal.addEventListener('abort', () => idle.resolve(false), { once: true });
+                waiting.resolve(); return idle.promise;
+            }, true);
+            t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+            h.ctx.chat.push({ mes: 'Buy.' }); h.answers.push(takeDamage(2), takeDamage(3), takeDamage(1));
+            accepted(await h.api.update());
+            const before = (h.ctx.chatMetadata[CHAT_KEY] as History).revision;
+            h.ctx.saveChat = async () => {saved.resolve(); await releaseSave.promise;};
+            const running = h.api.update(); await saved.promise;
+            assert.equal(currentHealth(h), 80);
+            const blocked = mode !== 'idle' && mode !== 'interrupted';
+            if (mode === 'interrupted') {h.interruptCapture(2);}
+            if (!['chat', 'rules', 'cancel'].includes(mode)) {
+                await h.handlers.get('GENERATION_STARTED')!('regenerate', {}, false);
+                await h.handlers.get('GENERATION_AFTER_COMMANDS')!('regenerate', {}, false);
+                h.ctx.chat.push({ mes: 'Next turn.', is_user: true });
+                assert.equal((await h.prepare('regenerate')).aborted, true);
+            }
+            if (blocked) {h.generating(true);}
+            releaseSave.resolve();
+            if (mode !== 'idle') {
+                await Promise.race([waiting.promise, running]);
+                assert.equal(h.requests(), 1);
+                if (mode === 'cancel') {h.rendered()!.cancelTask(1);}
+                if (mode === 'chat') {h.ctx.chatId = 'another'; await h.handlers.get('CHAT_CHANGED')!();}
+                if (mode === 'rules') {h.ctx.characters[0].data!.extensions![CARD_EXTENSION] = JSON.stringify(equipmentExample());}
+            }
+            h.generating(false); idle.resolve(true);
+            const result = await running; await h.drain();
+            assert.equal(h.api.updateStatus().busy, false);
+            if (['cancel', 'rules', 'chat'].includes(mode)) {
+                assert.equal(result.diagnostics[0]?.code, mode === 'rules' ? 'stale-target' : 'cancelled');
+                assert.equal(h.requests(), 1); assert.equal(currentHealth(h), 80);
+                return;
+            }
+            assert.equal(accepted(result).saved, true);
+            assert.equal(h.requests(), 3); assert.deepEqual(h.resumed, [2]);
+            assert.equal((h.requestStates.at(-1)!.hero as JsonObject).health, 77);
+            assert.equal(h.captureLimits.at(-2), true);
+            assert.equal((h.ctx.chatMetadata[CHAT_KEY] as History).revision, before + 3);
+            await reloadProgress(h); assert.equal(currentHealth(h), 76);
+        });
+    }
 });
 
 // Q3: reconcile missing events once. Cancelling or switching a queued branch
@@ -972,8 +1094,8 @@ test('before settlement keeps the player edit, and undoing a later panel edit re
 });
 
 const healthPath = ['hero', 'health'];
-const takeDamage = (amount: number) => ({ completion: 'complete', toolCalls: [{ name: 'write',
-    arguments: JSON.stringify({ state: [{ op: 'inc', path: healthPath, delta: -amount }] }) }] });
+const takeDamage = (amount: number, findings?: string) => ({ completion: 'complete', toolCalls: [{ name: 'write',
+    arguments: JSON.stringify({ findings, state: [{ op: 'inc', path: healthPath, delta: -amount }] }) }] });
 const currentHealth = (h: ReturnType<typeof runtimeHarness>) =>
     (readVariables(h.ctx.chatMetadata.variables as JsonObject).hero as JsonObject).health;
 async function reloadProgress(h: ReturnType<typeof runtimeHarness>) {
@@ -986,6 +1108,50 @@ async function selectSwipe(h: ReturnType<typeof runtimeHarness>, floor: number, 
     message.swipe_id = swipe; message.mes = message.swipes![swipe]; message.extra = clone(message.swipe_info![swipe]!.extra!);
     await h.handlers.get('MESSAGE_SWIPED')!(floor); await h.drain();
 }
+
+// A single undo never discards another version or later progress, even when only
+// an unselected branch holds receipts (silent loss after a save and reload).
+test('single undo preserves sibling receipts across reload and selection', async t => {
+    const h = runtimeHarness(); t.after(() => h.cleanup());
+    await h.drain(); accepted(await h.api.enable());
+    h.ctx.chat.push({ mes: 'A', extra: {}, swipe_id: 0, swipes: ['A', 'B'], swipe_info: [{ extra: {} }, { extra: {} }] });
+    const set = (value: number) => h.api.apply([{ op: 'set', path: healthPath, value }]);
+    accepted(await set(47));
+    const staleUndo = h.rendered()!.results.find(item => item.index === 1)!.undoFloor!;
+    const sibling = clone(h.ctx.chat[1].swipe_info![0]);
+    await selectSwipe(h, 1, 1);
+    accepted(await set(63)); accepted(await set(19));
+    await assert.rejects(async () => staleUndo(), { code: 'stale-target' });
+    accepted(await h.api.undo({ index: 1 }));
+    await reloadProgress(h);
+    assert.equal(currentHealth(h), 63);
+    assert.deepEqual(h.ctx.chat[1].swipe_info![0], sibling);
+    await selectSwipe(h, 1, 0); assert.equal(currentHealth(h), 47);
+    await selectSwipe(h, 1, 1); assert.equal(currentHealth(h), 63);
+});
+
+test('a later receipt blocks single undo through the API even on a hidden swipe', async t => {
+    const h = runtimeHarness(); t.after(() => h.cleanup());
+    await h.drain(); accepted(await h.api.enable());
+    h.ctx.chat.push({ is_user: true, mes: 'move', extra: {} });
+    await panelOwner()!.edit([{ path: healthPath, value: 62 }]);
+    const manual = h.rendered()!.results.find(item => item.index === 1)!;
+    assert.equal(manual.result.breakdown?.length, 1);
+    assert.equal(manual.undoFloor, undefined);
+    h.ctx.chat.push({ mes: 'A', extra: {}, swipe_id: 0, swipes: ['A', 'B'], swipe_info: [{ extra: {} }, { extra: {} }] });
+    h.answers.push(takeDamage(4)); accepted(await h.api.update());
+    for (const swipe of [0, 1]) {
+        if (swipe) {await selectSwipe(h, 2, swipe);}
+        const saved = () => JSON.stringify([h.ctx.chat, h.ctx.chatMetadata, h.saves()]);
+        const before = saved();
+        const rejected = await h.api.undo({ index: 1 });
+        assert.equal(rejected.ok, false);
+        assert.equal(rejected.diagnostics[0].code, 'stale-target');
+        assert.equal(saved(), before);
+        await reloadProgress(h); assert.equal(currentHealth(h), swipe ? 62 : 58);
+    }
+    await selectSwipe(h, 2, 0); assert.equal(currentHealth(h), 58);
+});
 
 test('older results follow the selected swipe after a manual edit, another settlement and reload', async t => {
     const h = runtimeHarness(); t.after(() => h.cleanup());
@@ -1054,6 +1220,120 @@ test('a manual save stays retryable across a model failure and a turn awaiting h
     assert.equal(previous().saved, true);
     assert.deepEqual(previous().breakdown, pending.breakdown);
     assert.equal(attempts, 2); assert.equal(h.requests(), 3); assert.equal(currentHealth(h), 39);
+});
+
+// An approved correction belongs to one reply. Cancellation, stale proposals and undo
+// must never rewind the settled reply or erase the player's other branch.
+test('review uses current progress and preserves manual edits and siblings across reload and undo', async t => {
+    const h = runtimeHarness(); t.after(() => h.cleanup());
+    await h.drain(); accepted(await h.api.enable());
+    h.ctx.chat.push({ mes: 'A', extra: {}, swipe_id: 0, swipes: ['A', 'B'], swipe_info: [{ extra: {} }, { extra: {} }] });
+    const select = (index: number) => selectSwipe(h, 1, index);
+    const review = (confirm: (preview: Success) => Promise<boolean>) =>
+        h.rendered()!.results.find(row => row.index === 1)!.review!({request:'HP', confirm}, new AbortController().signal);
+    h.answers.push(takeDamage(2), takeDamage(5));
+    accepted(await h.api.update());
+    await select(1); accepted(await h.api.update());
+    await panelOwner()!.edit([{ path: healthPath, value: 70 }]);
+    await reloadProgress(h);
+    const before = h.saves();
+    h.answers.push(...[4, 3, 1, 6].map(amount => takeDamage(amount, `The recorded damage is short by ${amount} HP.`)));
+    const cancelled = await review(async candidate => {
+        assert.equal(currentHealth(h), 70);
+        assert.equal(candidate.changes.find(change => equal(change.path, healthPath))?.after, 66);
+        return false;
+    });
+    assert.ok(cancelled.ok && !cancelled.committed);
+    assert.equal(h.saves(), before);
+    accepted(await review(async () => true));
+    assert.equal(h.saves(), before + 1);
+    assert.equal(currentHealth(h), 67);
+    await reloadProgress(h);
+    accepted(await review(async () => true));
+    assert.equal(currentHealth(h), 66);
+    const tail = () => accepted(h.rendered()!.results.find(item => item.index === 1)!.result).breakdown!;
+    assert.equal(tail().length, 4);
+    await reloadProgress(h);
+    accepted(await h.api.undo({ index: 1 }));
+    assert.equal(currentHealth(h), 67);
+    await select(0); assert.equal(currentHealth(h), 78);
+    await select(1); assert.equal(currentHealth(h), 67);
+    accepted(await h.api.undo({ index: 1 }));
+    assert.equal(currentHealth(h), 70);
+    assert.ok(isPanelReceipt(tail().at(-1)!));
+    const stale = await review(async () => {await select(0); return true;});
+    assert.equal(stale.ok, false);
+    assert.equal(currentHealth(h), 78);
+    await select(1); assert.equal(currentHealth(h), 70);
+});
+
+// An empty following message must not force a whole-floor undo. Once that
+// message owns progress, an old undo action must not take it away.
+test('undo review follows actual receipts across an unsettled message, reload and later edits', async t => {
+    const card = equipmentExample();
+    card.definition.updates = ['before', 'after'];
+    for (const item of [...card.definition.actions, ...card.definition.access.filter(entry => entry.direct)]) {
+        item.stages = ['before', 'after'];
+    }
+    const h = runtimeHarness(card);
+    const previous = globalThis.document, confirm = globalThis.confirm;
+    const { document } = parseHTML('<html><body></body></html>');
+    globalThis.document = document; globalThis.confirm = () => true;
+    const view = createResultDialog(h.api, () => true);
+    const dialog = document.querySelector('dialog')!;
+    dialog.showModal = () => {dialog.open = true;};
+    t.after(() => {view.dispose(); globalThis.document = previous; globalThis.confirm = confirm; h.cleanup();});
+    await h.drain(); accepted(await h.api.enable());
+    h.ctx.chat.push({ mes: 'reply', extra: {} });
+    h.answers.push(takeDamage(1), takeDamage(2, 'Missed damage.'), takeDamage(3, 'Second wound.'));
+    accepted(await h.api.update());
+    const reply = () => h.rendered()!.results.find(row => row.index === 1)!;
+    const correct = () => reply().review!({ request: '', confirm: async () => true }, new AbortController().signal);
+    accepted(await correct());
+    h.ctx.chat.push({ mes: 'next', is_user: true, extra: {} });
+    await reloadProgress(h);
+    accepted(await correct());
+    await reloadProgress(h);
+    view.sync(h.rendered()!.results, 1, h.api.updateStatus(), 2, card.definition);
+    view.open(1);
+    const undo = [...dialog.querySelectorAll('button')].find(button => button.textContent === COPY.undoReview);
+    assert.ok(undo);
+    undo.click();
+    await new Promise(resolve => setImmediate(resolve));
+    await reloadProgress(h);
+    assert.equal(currentHealth(h), 77);
+    const staleUndo = reply().undoReview!;
+    assert.ok(staleUndo);
+    await panelOwner()!.edit([{ path: healthPath, value: 40 }]);
+    assert.equal(reply().undoReview, undefined);
+    await assert.rejects(async () => staleUndo(), { code: 'stale-target' });
+    await reloadProgress(h);
+    assert.equal(currentHealth(h), 40);
+    assert.equal(h.requests(), 3);
+});
+
+// Reapplying later progress can conflict with the corrected swipe. Hiding the
+// conflict would present a broken save as a successful correction.
+test('a historical correction retains restoration diagnostics alongside the selected receipts', async t => {
+    const h = runtimeHarness(); t.after(() => h.cleanup());
+    await h.drain(); accepted(await h.api.enable());
+    h.ctx.chat.push({ mes: 'A', extra: {}, swipe_id: 0, swipes: ['A', 'B'], swipe_info: [{ extra: {} }, { extra: {} }] });
+    h.answers.push(takeDamage(1), { completion: 'complete', toolCalls: [{ name:'write', arguments:JSON.stringify({
+        findings:'Missing unequip.', state:[{action:'unequip',params:{}}],
+    }) }] }, takeDamage(1), takeDamage(-11));
+    accepted(await h.api.update());
+    accepted(await h.rendered()!.results.find(row => row.index === 1)!.review!({request:'',confirm:async () => true}, new AbortController().signal));
+    await selectSwipe(h, 1, 1);
+    accepted(await h.api.update());
+    h.ctx.chat.push({ mes: 'heal', extra: {} });
+    accepted(await h.api.update());
+    await reloadProgress(h);
+    await selectSwipe(h, 1, 0);
+    const { history, results } = h.rendered()!;
+    const result = accepted(history.result(1, results.find(row => row.index === 1)?.result)!);
+    assert.equal(result.restoration?.[0].rule, 'health-valid');
+    assert.equal(result.changes.find(change => equal(change.path, healthPath))?.after, 60);
+    assert.equal(currentHealth(h), 90);
 });
 
 // First settlement on B must never invalidate A. Cost: silent loss of another saved branch.
@@ -1200,7 +1480,7 @@ test('K14/K13: native silent swipe recovery restores values and controls without
         createModuleEvents: () => ({ on: (key: string, fn: (...args: unknown[]) => unknown) => handlers.set(key, fn), cleanup: () => handlers.clear() }), event_types,
         observeBackgroundTask(p: Promise<unknown>) { pending.add(p); p.then(() => pending.delete(p), () => pending.delete(p)); },
         isGenerating: () => false, waitForAfterAiReady: async () => true, createSettlementService, captureReplyVersion, trackSwipeDeletion, createReplyTasks,
-        ...h.exports, getContext: () => h.ctx, compileDefinition, diagnostic, reject, recordResult, isOpeningReceipt, isPanelReceipt, connectPanel, notifyPanel, CHAT_KEY, CARD_EXTENSION, digest,
+        ...h.exports, getContext: () => h.ctx, compileDefinition, diagnostic, reject, recordResult, isOpeningReceipt, isPanelReceipt, isReviewReceipt, lastReview, connectPanel, notifyPanel, CHAT_KEY, CARD_EXTENSION, digest,
         createBeforeGeneration: () => ({ status: () => ({ phase: 'ready', busy: false }), cancel() {}, changed() {}, dispose() {} }),
         exportRules() {}, prepareRuleImport() {}, importRules() {}, onRulesSaved: () => () => {}, state3Selected: () => true, selectState3() {},
         createRuleRefresh, currentCard: () => h.ctx.characters[0], readCharacter: async () => structuredClone(h.ctx.characters[0]),
@@ -1210,7 +1490,7 @@ test('K14/K13: native silent swipe recovery restores values and controls without
             updaterCalls++; return { ok: true, state: {}, changes: [], provenance: [], actions: [], diagnostics: [] };
         } }),
         createState3Page: () => ({ mountControl() { controls = 1; }, targetChanged() {}, dispose() {} }),
-        notifyError(error: Error) { throw error; }, openDraft() {}, saveDraft() {}, checkDraft() {}, saveCardDraft() {},
+        notifyError(error: Error) { throw error; }, openDraft() {}, saveDraft() {}, checkDraft() {}, verifyDraft() {}, saveCardDraft() {},
         AbortController, structuredClone, mergeAbortSignals, CustomEvent: class {},
         MutationObserver: class {
             record: { callback(): void; active: boolean };
@@ -1313,21 +1593,92 @@ test('K7: only the latest USER and latest AI accept explicit mutations; rejected
     assert.deepEqual(h.ctx.chatMetadata, current); assert.deepEqual(h.ctx.chat, reordered); assert.equal(h.saves(), saved);
 });
 
+// A replacement owns the message the caller chose, even when waiting for
+// authorization. Reusing a moved floor number would erase another receipt.
+test('recomputation never rolls back a different message moved into the target floor', async t => {
+    for (const mode of ['model', 'api'] as const) {
+        let move: (() => void) | undefined;
+        const h = runtimeHarness(equipmentExample(), '3.0', async () => true, true, async () => {move?.(); move = undefined;});
+        t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+        for (const mes of ['First reply.', 'Second reply.']) {
+            h.ctx.chat.push({ mes, extra: {} });
+            h.answers.push(takeDamage(1)); accepted(await h.api.update());
+        }
+        const metadata = clone(h.ctx.chatMetadata), saves = h.saves(), requests = h.requests();
+        const [opening, first, second] = clone(h.ctx.chat);
+        move = () => {h.ctx.chat.splice(1, 2, h.ctx.chat[2], h.ctx.chat[1]);};
+        h.answers.push(takeDamage(3));
+        const result = mode === 'model' ? await h.api.update() : await h.api.apply([], { replace: true });
+        assert.equal(result.ok, false);
+        assert.equal(result.diagnostics[0].code, 'stale-target');
+        assert.deepEqual(h.ctx.chat, [opening, second, first]);
+        assert.deepEqual(h.ctx.chatMetadata, metadata);
+        assert.equal(h.requests(), requests); assert.equal(h.saves(), saves);
+    }
+});
+
+// Keeping the target in place must not authorize deletion of newly included
+// receipts. A hidden branch is progress too, even if the live state is unchanged.
+test('replacement scope is fixed before authorization and before a staged wait', async t => {
+    for (const mode of ['model', 'api', 'stage', 'hidden', 'offset', 'empty tail'] as const) {
+        await t.test(mode, async t => {
+            let move: (() => void) | undefined;
+            const h = runtimeHarness(handoffCard(), '3.0', async () => true, true, async () => {move?.(); move = undefined;});
+            t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+            const original: ChatMessage = { mes: 'Buy', swipe_id: 0, swipes: ['Buy', 'Pass'], swipe_info: [{}, {}] };
+            h.ctx.chat.push(original); h.answers.push(takeDamage(2), takeDamage(1), takeDamage(3));
+            accepted(await h.api.update());
+            if (mode === 'hidden') {await selectSwipe(h, 1, 1);}
+            if (mode === 'offset') {accepted(await h.api.apply([{ op: 'inc', path: healthPath, delta: 2 }]));}
+            h.ctx.chat.push({ mes: 'Run', is_user: true });
+            accepted((await h.api.recomputeBefore(2))!);
+            h.ctx.chat.push({ mes: 'Later' });
+            const metadata = clone(h.ctx.chatMetadata), saves = h.saves(), requests = h.requests();
+            const originalReceipt = clone(original.swipe_info![0].extra![CHAT_KEY]);
+            const swap = () => { [h.ctx.chat[1], h.ctx.chat[3]] = [h.ctx.chat[3], h.ctx.chat[1]]; };
+            const staged = mode === 'stage' ? await h.api.stage({ index: 2, replace: true }) : undefined;
+            if (staged) {swap();}
+            else {move = mode === 'empty tail' ? () => {h.ctx.chat.push({ mes: 'No receipt', is_system: true });} : swap;}
+            if (staged) {
+                await assert.rejects(staged.run([], { preview: false }), (error: unknown) => {
+                    const issue = diagnostic(error);
+                    return issue.code === 'stale-target' && issue.reason === 'rollback-range';
+                });
+            } else {
+                const result = mode === 'api' ? await h.api.apply([], { index: 2, replace: true }) : (await h.api.recomputeBefore(2))!;
+                if (mode === 'empty tail') {
+                    accepted(result); assert.equal(h.requests(), requests + 1);
+                } else {
+                    assert.equal(result.ok, false);
+                    assert.equal(result.diagnostics[0].code, 'stale-target');
+                    assert.equal(result.diagnostics[0].reason, 'rollback-range');
+                }
+            }
+            if (mode !== 'empty tail') {
+                assert.equal(h.saves(), saves); assert.equal(h.requests(), requests);
+                assert.deepEqual(h.ctx.chatMetadata, metadata);
+            }
+            await reloadProgress(h);
+            assert.deepEqual(h.ctx.chat[mode === 'empty tail' ? 1 : 3].swipe_info![0].extra![CHAT_KEY], originalReceipt);
+        });
+    }
+});
+
 // K5: Only a real settlement requires consent; losing a saved effect on any swipe is irreversible.
 test('rollback confirmation counts individual edits even when their total is zero, but skips empty settlements', async () => {
     const h = harness(), adapter = h.exports.createHostAdapter(), service = createSettlementService(adapter);
     accepted(await service.enable());
-    assert.equal(adapter.rollbackTargets(0).length, 0);
+    assert.equal(adapter.capture(0, [], 'replace').rollback!.targets.length, 0);
     accepted(await service.apply([]));
     assert.equal(adapter.capture().lastReceiptIndex, 0);
-    assert.equal(adapter.rollbackTargets(0).length, 0);
+    assert.equal(adapter.capture(0, [], 'replace').rollback!.targets.length, 0);
     h.ctx.chat.push({ mes: 'reply', extra: {} });
     const setHealth = (value: number) => service.apply([{ op: 'set', path: ['hero', 'health'], value }]);
     const original = (accepted(await service.inspect()).state as { hero: { health: number } }).hero.health;
     accepted(await setHealth(30));
-    assert.deepEqual(clone(adapter.rollbackTargets(0)), [{ index: 1, current: true, alternatives: false }]);
+    assert.deepEqual(clone(adapter.capture(0, [], 'replace').rollback!.targets), [{ index: 1, current: true, alternatives: false }]);
     accepted(await setHealth(original));
-    assert.deepEqual(clone(adapter.rollbackTargets(0)), [{ index: 1, current: true, alternatives: false }]);
+    assert.deepEqual(clone(adapter.capture(0, [], 'replace').rollback!.targets), [{ index: 1, current: true, alternatives: false }]);
 });
 
 test('K5: USER rollback invalidates every later swipe receipt so selecting an old AI alternative cannot revive it', async () => {
@@ -1340,7 +1691,7 @@ test('K5: USER rollback invalidates every later swipe receipt so selecting an ol
     h.ctx.chat.push(reply);
     accepted(await service.apply([{ op: 'set', path: ['hero', 'health'], value: 30 }], { index: 1 }));
     reply.swipe_info![1].extra = { ...clone(reply.swipe_info![0].extra), neighbor: 'keep' };
-    assert.deepEqual(clone(adapter.rollbackTargets(0)), [
+    assert.deepEqual(clone(adapter.capture(0, [], 'replace').rollback!.targets), [
         { index: 0, current: true, alternatives: false }, { index: 1, current: true, alternatives: true },
     ]);
     const result = accepted(await service.rollback({ index: 0 }));
@@ -1368,7 +1719,7 @@ test('K5: USER rollback invalidates every later swipe receipt so selecting an ol
     assert.ok(adapter.capture(0).records.every(record => record.entries.length === 0));
     assert.equal(adapter.capture(0).lastReceiptIndex, 1);
     for (const index of [0, 1]) {
-        assert.deepEqual(clone(adapter.rollbackTargets(index)), [{ index: 1, current: false, alternatives: true }]);
+        assert.deepEqual(clone(adapter.capture(index, [], 'replace').rollback!.targets), [{ index: 1, current: false, alternatives: true }]);
     }
     const saves = h.saves();
     accepted(await service.rollback({ index: 0 }));
