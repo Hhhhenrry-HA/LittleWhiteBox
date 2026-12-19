@@ -1,5 +1,6 @@
 import type { Expression, Path, EvaluationContext, Json, Schema, Condition, ConditionValue, Comparison } from '../types.js';
 import { functionRead } from '../definition/references.js';
+import { operation, sequence } from '../definition/operators.js';
 import { fieldName } from '../definition/schema-fields.js';
 import { assertJson, equal, getAt } from './data.js';
 import { diagnostic, reject } from './diagnostics.js';
@@ -41,7 +42,7 @@ async function evaluateNode(expression: Expression, context: EvaluationContext, 
         const value = getAt(ref.before ? context.before : context.state, path);
         context.watch?.read(at, context.binding?.path, ref.before ? 'before' : 'get', path, value);
         if (length) {
-            if (Array.isArray(value) || typeof value === 'string') {return value.length;}
+            if (sequence(value)) {return value.length;}
             reject('expression-type', { operator: 'length', operand: 0, path, actual: value, expected: 'string-or-array',
                 actualType: value === null ? 'null' : typeof value });
         }
@@ -63,14 +64,15 @@ async function evaluateNode(expression: Expression, context: EvaluationContext, 
     const args = expression.args || [];
     const child = (index: number) => evaluate(args[index], context, [...expressionPath, 'args', String(index)]);
     // Branches are lazy: inactive rules need not read absent optional state.
-    if (expression.op === 'if') {
+    const contract = operation(expression.op);
+    if (contract?.mode === 'branch') {
         const choice = await child(0) ? 1 : 2;
         context.watch?.branch(expressionPath, context.binding?.path, 0, choice === 1);
         context.trace?.branch(expression, args[choice]);
         return child(choice);
     }
-    if (expression.op === 'and' || expression.op === 'or') {
-        const stop = expression.op === 'or';
+    if (contract?.mode === 'short') {
+        const stop = contract.stop;
         for (let index = 0; index < args.length; index++) {
             const truth = Boolean(await child(index));
             context.watch?.branch(expressionPath, context.binding?.path, index, truth);
@@ -78,7 +80,7 @@ async function evaluateNode(expression: Expression, context: EvaluationContext, 
         }
         return !stop;
     }
-    const values = [];
+    const values: (Json | undefined)[] = [];
     for (let index = 0; index < args.length; index++) {values.push(await child(index));}
     if (expression.call) {
         const name = expression.call;
@@ -93,32 +95,15 @@ async function evaluateNode(expression: Expression, context: EvaluationContext, 
                 beforeState: context.before, signal: context.signal });
         } finally { if (!context.functions) {runner.dispose();} }
     }
-    const [a, b] = values;
-    const operand = (value: unknown, index: number) => ({ operator: expression.op, operand: index,
-        actualType: Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value,
-        ...(value === undefined ? {} : { actual: typeof value === 'number' && !Number.isFinite(value) ? String(value) : value }) });
-    const number = (value: unknown, index: number): number => {
-        if (typeof value !== 'number' || !Number.isFinite(value)) {reject('expression-type', { ...operand(value, index), expected: 'finite-number' });}
-        return value;
-    };
-    switch (expression.op) {
-        case 'add': return values.reduce<number>((sum, value, index) => sum + number(value, index), 0);
-        case 'subtract': return number(a, 0) - number(b, 1);
-        case 'multiply': return values.reduce<number>((product, value, index) => product * number(value, index), 1);
-        case 'divide': if (number(b, 1) === 0) {reject('division-zero', operand(b, 1));} return number(a, 0) / number(b, 1);
-        case 'min': return Math.min(...values.map(number));
-        case 'max': return Math.max(...values.map(number));
-        case 'eq': return equal(a, b);
-        case 'ne': return !equal(a, b);
-        case 'lt': return number(a, 0) < number(b, 1);
-        case 'lte': return number(a, 0) <= number(b, 1);
-        case 'gt': return number(a, 0) > number(b, 1);
-        case 'gte': return number(a, 0) >= number(b, 1);
-        case 'not': return !a;
-        case 'length': if (!Array.isArray(a) && typeof a !== 'string') {reject('expression-type', { ...operand(a, 0), expected: 'string-or-array' });} return a.length;
-        case 'includes': if (!Array.isArray(a) && typeof a !== 'string') {reject('expression-type', { ...operand(a, 0), expected: 'string-or-array' });} return typeof a === 'string' ? a.includes(String(b)) : a.some(item => equal(item, b));
-        default: reject('expression-operation', { operation: expression.op });
-    }
+    if (!contract) {reject('expression-operation', { operation: expression.op });}
+    return contract.run(values, (index, reason) => {
+        const value = values[index];
+        const detail = { operator: expression.op, operand: index,
+            actualType: Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value,
+            ...(value === undefined ? {} : { actual: typeof value === 'number' && !Number.isFinite(value) ? String(value) : value }) };
+        if (reason === 'zero') {reject('division-zero', detail);}
+        return reject('expression-type', { ...detail, expected: reason === 'number' ? 'finite-number' : 'string-or-array' });
+    });
 }
 
 const inverse: Record<Comparison, Comparison> = { eq: 'ne', ne: 'eq', lt: 'gte', lte: 'gt', gt: 'lte', gte: 'lt' };

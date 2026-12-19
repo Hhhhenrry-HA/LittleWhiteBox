@@ -3,6 +3,7 @@ import { assertJson, clone, getAt, pathOf, setAt } from './data.js';
 import { diagnostic, reject } from './diagnostics.js';
 import { checkAction, checkDirectWrite } from './permissions.js';
 import { parameterIssues } from '../definition/schema-fields.js';
+import { schemaCause } from './schema-causes.js';
 import { contributors, responsibility, type ValueOrigins } from './value-origins.js';
 
 interface DirectInput {
@@ -46,9 +47,9 @@ export function applyDirectInput(state: Json, operation: JsonObject) {
 
 export function validateActionParameters(action: CompiledAction, params: JsonObject, origins?: ValueOrigins) {
     if (action.validate(params)) {return;}
-    const errors = clone(action.validate.errors), parameters = parameterIssues(action.parameters, errors ?? []);
-    const sources = origins && parameters.map(issue => contributors(origins.read(issue.path), false));
-    const detail = sources ? responsibility(sources.every(paths => paths.length) ? sources.flat() : []) : { blame: 'input' };
+    const errors = clone(action.validate.errors ?? []), parameters = parameterIssues(action.parameters, errors);
+    const cause = origins && schemaCause(action.parameters, errors, i => contributors(origins.read(parameters[i].path), false));
+    const detail = cause ? responsibility(cause.inputs) : { blame: 'input' };
     reject('action-parameters', { action: action.id, actionTitle: action.title, origin: [...action.origin, 'parameters'], errors, parameters, ...detail });
 }
 

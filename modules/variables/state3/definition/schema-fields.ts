@@ -1,96 +1,76 @@
 import type { ErrorObject } from 'ajv';
-import type { ParameterIssue, Path, Pattern, Schema } from '../types.js';
+import type { ParameterIssue, Path, Schema } from '../types.js';
+import { indexSchemaResources } from '../../../../shared/json-schema-resources.js';
 
 export const pointerPath = (pointer: string): Path => pointer.split('/').slice(1).map(key => key.replaceAll('~1', '/').replaceAll('~0', '~'));
-const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+type Node = Record<string, unknown>;
+const object = (value: unknown): value is Node => !!value && typeof value === 'object' && !Array.isArray(value);
 
-function resolve(schema: Schema, value: unknown): Record<string, unknown> | undefined {
-    if (!object(value)) {return;}
-    const seen = new Set<string>();
-    let result = value;
-    while (typeof result.$ref === 'string' && result.$ref.startsWith('#/')) {
-        if (seen.has(result.$ref)) {return result;}
-        seen.add(result.$ref);
-        let target: unknown = schema;
-        for (const key of pointerPath(result.$ref.slice(1))) {target = object(target) ? target[key] : undefined;}
-        if (!object(target)) {return result;}
-        const { $ref: _reference, ...siblings } = result;
-        result = { ...target, ...siblings };
-    }
-    return result;
+// Resolve from the original node, never from a merged copy carrying another
+// resource's $id. No index is needed until the first reference in this query.
+export function schemaReferences(schema: Schema) {
+    let index: ReturnType<typeof indexSchemaResources> | undefined;
+    return (node: Node): unknown => {
+        if (typeof node.$ref !== 'string') {return;}
+        index ??= indexSchemaResources(schema);
+        return index.resolve(node.$ref, node)?.schema;
+    };
 }
 
-/** Resolve field metadata, not validation: ambiguous schemas keep their literal path label. */
-export function schemaField(schema: Schema, path: Path): Record<string, unknown> | undefined {
-    let current = resolve(schema, schema);
-    for (const key of path) {
-        if (!current) {return;}
-        const child = object(current.properties) && Object.hasOwn(current.properties, key) ? current.properties[key]
-            : current.type === 'array' ? (Array.isArray(current.items) ? current.items[Number(key)] : current.items)
-                : current.additionalProperties;
-        current = resolve(schema, child);
+// Only unconditional declarations apply together. A pointer may select an
+// array element directly, but a failing anyOf/oneOf branch is not a requirement.
+export function declarationPath(schema: Schema, path: Path, root: unknown = schema) {
+    const reference = schemaReferences(schema);
+    function expand(nodes: unknown[]) {
+        const declarations = new Set<Node>();
+        function visit(node: unknown) {
+            if (!object(node) || declarations.has(node)) {return;}
+            declarations.add(node);
+            visit(reference(node));
+            if (Array.isArray(node.allOf)) {node.allOf.forEach(visit);}
+        }
+        nodes.forEach(visit);
+        return [...declarations];
     }
-    return current;
+    let nodes = expand([root]);
+    const levels = [nodes];
+    for (const key of path) {
+        nodes = expand(nodes.map(node => {
+            if (object(node.properties) && Object.hasOwn(node.properties, key)) {return node.properties[key];}
+            if (node.type === 'array') {
+                return Array.isArray(node.items) ? node.items[Number(key)] ?? node.additionalItems : node.items;
+            }
+            if (!node.patternProperties) {return node.additionalProperties;}
+        }));
+        levels.push(nodes);
+    }
+    return levels;
+}
+
+export function fieldDeclarations(schema: Schema, path: Path) {
+    return declarationPath(schema, path)[path.length];
+}
+
+export function fieldTitle(schema: Schema, path: Path) {
+    for (const { title } of fieldDeclarations(schema, path)) {
+        if (typeof title === 'string' && title) {return title;}
+    }
 }
 
 export function fieldName(schema: Schema, path: Path): string {
-    const title = schemaField(schema, path)?.title;
-    return typeof title === 'string' && title ? title : path.join(' → ');
+    return fieldTitle(schema, path) ?? path.join(' → ');
+}
+
+export function schemaErrorPath(error: ErrorObject) {
+    const path = pointerPath(error.instancePath);
+    if ('missingProperty' in error.params) {path.push(String(error.params.missingProperty));}
+    if ('additionalProperty' in error.params) {path.push(String(error.params.additionalProperty));}
+    return path;
 }
 
 export function parameterIssues(schema: Schema, errors: ErrorObject[]): ParameterIssue[] {
     return errors.map(error => {
-        const path = pointerPath(error.instancePath);
-        if (error.keyword === 'required') {path.push(String(error.params.missingProperty));}
-        if (error.keyword === 'additionalProperties') {path.push(String(error.params.additionalProperty));}
+        const path = schemaErrorPath(error);
         return { keyword: error.keyword, path, name: fieldName(schema, path), params: structuredClone(error.params) };
     });
-}
-
-type FieldEvidence = { kind: 'unknown' } | { kind: 'allowed'; type?: string } | { kind: 'excluded'; candidates: string[] };
-const unknown: FieldEvidence = { kind: 'unknown' };
-
-/** Only a closed, understood shape can exclude a reference. Never invent a sample dictionary key. */
-export function fieldEvidence(schema: Schema, path: Pattern): FieldEvidence {
-    const seen = new Map<unknown, Map<number, FieldEvidence>>();
-    function visit(value: unknown, depth: number): FieldEvidence {
-        const cached = seen.get(value)?.get(depth);
-        if (cached) {return cached;}
-        const result = inspect(value, depth);
-        if (!seen.has(value)) {seen.set(value, new Map());}
-        seen.get(value)!.set(depth, result);
-        return result;
-    }
-    function inspect(value: unknown, depth: number): FieldEvidence {
-        const node = resolve(schema, value);
-        if (!node || ['$ref', 'anyOf', 'oneOf', 'allOf', 'if', 'not'].some(key => Object.hasOwn(node, key))) {return unknown;}
-        if (depth === path.length) {
-            return { kind: 'allowed', type: typeof node.type === 'string' ? node.type : undefined };
-        }
-        const part = path[depth];
-        if (node.type === 'array') {
-            if (part === 'length' && depth === path.length - 1) {return { kind: 'allowed', type: 'integer' };}
-            if (typeof part === 'string' && !/^(0|[1-9]\d*)$/.test(part)) {return unknown;}
-            return Array.isArray(node.items) ? unknown : visit(node.items, depth + 1);
-        }
-        if (node.type !== 'object') {return unknown;}
-        const fields = object(node.properties) ? node.properties : {};
-        if (typeof part === 'string') {
-            if (Object.hasOwn(fields, part)) {return visit(fields[part], depth + 1);}
-            if (node.patternProperties) {return unknown;}
-            return node.additionalProperties === false ? { kind: 'excluded', candidates: Object.keys(fields) }
-                : visit(node.additionalProperties, depth + 1);
-        }
-        if (node.patternProperties) {return unknown;}
-        const choices = Object.values(fields);
-        if (node.additionalProperties !== false) {choices.push(node.additionalProperties);}
-        if (!choices.length) {return unknown;}
-        const options = choices.map(choice => visit(choice, depth + 1));
-        if (options.every(option => option.kind === 'excluded')) {
-            return { kind: 'excluded', candidates: [...new Set(options.flatMap(option => option.candidates))] };
-        }
-        return options.every(option => option.kind === 'allowed' && options[0].kind === 'allowed' && option.type === options[0].type)
-            ? options[0] : unknown;
-    }
-    return visit(schema, 0);
 }

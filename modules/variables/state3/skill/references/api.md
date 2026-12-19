@@ -37,6 +37,18 @@ For a chat already using saved rules, preview uses that chat's real rules and hi
 return await st.state3.preview([{action:'unequip',params:{}}]);
 ```
 
+## Reading rule checks
+
+Basic checks and `verifyDraft` return static findings in `warnings`, separate from execution failures in `diagnostics`. A passing route covers the inputs it exercised. A warning can point to a different route.
+
+Start at `origin` in the definition. Indices, including `operand`, start at zero. For a suspect reference, compare `path` and any `candidates` with the intended source. For a typed finding, use `evidence` to trace the value and `conditions` to find the branch. A `phase` of `correction-review` means the rule reads the state again after writing its result.
+
+For a write, `constraint` identifies a specific rejected value or shape (`keyword`, `params` and, when known, `actual`; for `minItems` this is the item count). A failed conversion is checked against the parameter contract before effects can run. A state write may still be repaired later in the batch.
+
+- `finding: "error"`: reaching the indicated operation violates its input requirements. Repair the source or expression and exercise that branch.
+- `finding: "conflict"`: the write disagrees with the destination declaration. For a deliberate temporary value, check when it is repaired relative to the first use and the end of the batch.
+- `finding: "risk"`: test both the vulnerable and the valid input against the author's requirement. For an optional amount, omission and an explicit zero can have different meanings.
+
 ## Verifying gameplay
 
 `verifyDraft(draft, {cases, details?})` checks independent routes without saving, calling a model or running host scripts. Each case has a `name` and nonempty `steps`. Start at `opening` (default 0) or supply a complete continuation `state`. Only routes from an opening demonstrate reachability. Each step specifies `stage`, one batch of `input`, any simulated `prepared` data and one `expect`. Two actions in one input share a batch; two steps settle separately. Rule functions and the calculate script run as in a trial.
@@ -67,7 +79,7 @@ return {ok:report.ok, version:report.version, warnings:report.warnings, diagnost
 - For “health must be at least 1”, use `{reject:[{code:'action-parameters',action:'heal',operation:0,parameters:[{path:['health'],keyword:'minimum',params:{limit:1}}]}]}`. A different limit or an extra missing recipient fails this check. Use `errors` with `keyword`, `instancePath` and relevant `params` for state schema errors. Reason lists, including nested `condition:{kind:'any',conditions:[...]}`, match one-to-one in any order. Match only the distinguishing fields of a diagnostic; the game data inside `value` must match exactly, including object keys and array order. A code alone covers only the rejection category. Pair refusals with a nearby legal case.
 - For field operands in a refusal, specify `before:false` for current state or `before:true` for batch-start state. Omit it to ignore timing. Parameters and literals have no state time.
 - Without an enabled preparation script, omit `prepared` or supply `null`. Any other value makes the step incomplete before execution (`verification-prepared-unavailable`). With preparation enabled, supply each step's simulation from the intended scenario. A missing path actually read by a rule makes that step incomplete, even if the score matches. Short-circuited reads need no data. If execution reaches the calculation script, explicitly supply its simulated input (including `null` when intended). Only the script boundary is observed. Check the simulation against the intended host result; a trial never calls the host to fill gaps.
-- Review `warnings` from basic checks and verification by `origin`. They flag suspect references, contexts and types without blocking a valid draft. Use `steps[].checks` for expected and actual outcomes and `evidence.samples` for reads, branches and writes (first, last, count; `omitted` counts unsampled events). Sampling favors the asserted paths, their writers and related decisions. Use event `order` for chronology. `coverage` summarizes observed sites independently of sampling. An unseen branch needs a targeted case. Use `details:true` for full settlement results and more samples on a narrow route.
+- Use `steps[].checks` for expected and actual outcomes and `evidence.samples` for reads, branches and writes (first, last, count; `omitted` counts unsampled events). Sampling favors the asserted paths, their writers and related decisions. Use event `order` for chronology. `coverage` summarizes observed sites independently of sampling. Target unseen branches that legal inputs can reach. Use `details:true` for full settlement results and more samples on a narrow route.
 - Read each coverage site's `byPhase` to distinguish `opening`, `success`, `rejected` and `incomplete` observations. Absent entries mean zero. Use `byPhase.success` to check branches in successful settlements; the totals include other phases. An expected refusal counts as rejected execution even when the check passes.
 - Report `pass`, `mismatch` and `incomplete` separately, including skipped steps. Keep cases outside the card. Compare versions after editing and rerun affected cases together on the same snapshot.
 

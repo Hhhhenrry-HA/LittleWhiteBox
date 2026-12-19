@@ -30,7 +30,7 @@ export interface State3Api {
     revokeExtensionTrust(): void;
     extensionTrust(): 'unused' | 'allowed' | 'required';
     authorizeExtensions(options?: RunOptions): Promise<void>;
-    openAssistant(options?: { path?: string; message?: string; context?: string; reveal?: boolean }): Promise<void>;
+    openAssistant(options?: { path?: string; message?: string; context?: string; reveal?: boolean; assertDraft?: (draft: DraftForTest) => void }): Promise<void>;
 }
 type DraftForTest = Awaited<ReturnType<typeof openDraft>>;
 declare global { interface Window { LWB_StateV3?: State3Api } }

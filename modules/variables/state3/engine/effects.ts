@@ -7,6 +7,7 @@ import { evaluate } from './expressions.js';
 import { findScope } from '../definition/scopes.js';
 import { applyDirectInput } from './input.js';
 import { contributors, responsibility, type Evidence, type InputRef, type ValueOrigins } from './value-origins.js';
+import { inputKey } from './input-domain.js';
 import { authorize } from './permissions.js';
 
 interface Edit {
@@ -94,9 +95,8 @@ function writesOverlap(a: Edit, b: Edit, shifted: Path[], otherShifted: Path[]) 
 }
 
 const repairableConflict = (a: Edit, b: Edit) => {
-    const key = ({ operation, path }: InputRef) => JSON.stringify([operation, path]);
-    const left = new Set(a.addressInputs?.map(key));
-    const right = new Set(b.addressInputs?.map(key));
+    const left = new Set(a.addressInputs?.map(inputKey));
+    const right = new Set(b.addressInputs?.map(inputKey));
     return [...left].some(input => !right.has(input)) || [...right].some(input => !left.has(input));
 };
 

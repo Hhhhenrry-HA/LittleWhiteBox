@@ -3239,8 +3239,11 @@ export async function syncAssistantWorkspaceDirectory(fromPath, toPath) {
     });
 }
 
-/** @param {{ variables?: boolean, version?: string, path?: string, message?: string, context?: string, reveal?: boolean }} [options] */
-export async function openCardWorkspace({ variables = false, version, path, message, context, reveal = false } = {}) {
+/**
+ * @param {{ variables?: boolean, version?: string, path?: string, message?: string, context?: string, reveal?: boolean,
+ * assertWorkspace?: (card: {root:string, avatar:string, name:string}, files: ReturnType<typeof kernelGetLocalSourceFiles>) => void }} [options]
+ */
+export async function openCardWorkspace({ variables = false, version, path, message, context, reveal = false, assertWorkspace } = {}) {
     if (!window.xiaobaixAssistant) await initAssistant();
     const card = await executeToolCall(TOOL_NAMES.CARD_FILES, { action: 'open' });
     if (card.warnings?.length) toastr.warning(card.warnings.map(item => item.message).join('\n'), '', { escapeHtml: true });
@@ -3253,12 +3256,16 @@ export async function openCardWorkspace({ variables = false, version, path, mess
         request.designPath && `Card design: ${readableCardWorkspacePath(request.designPath)}`,
         context,
     ].filter(Boolean).join('\n');
-    setAssistantEditorContext({ source: 'card-files', note });
     const workspace = await workspaceRepository.readWorkspace();
+    assertWorkspace?.(card, kernelGetLocalSourceFiles(workspace.localSources));
     await workspaceRepository.saveWorkspaceUiState({ ...workspace, isWorkspaceOpen: reveal || shouldAutoRevealWorkspace(), workspacePanelMode: 'workspace',
         selectedFilePath: request.selectedFilePath,
         fileSearchQuery: '', showModifiedOnly: false });
-    pendingCardWorkspace = { path: request.selectedFilePath, reveal, localSources: workspace.localSources };
+    // Guard the exact files handed off, including edits made while saving the UI selection.
+    const { localSources } = assertWorkspace ? await workspaceRepository.readWorkspace() : workspace;
+    assertWorkspace?.(card, kernelGetLocalSourceFiles(localSources));
+    setAssistantEditorContext({ source: 'card-files', note });
+    pendingCardWorkspace = { path: request.selectedFilePath, reveal, localSources };
     openAssistant({ draftMessage: request.draftMessage });
     revealCardWorkspace();
     return card;

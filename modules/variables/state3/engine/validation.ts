@@ -1,5 +1,6 @@
 import type { Binding, Scope, Compiled, Diagnostic, Path, EvaluationContext, Json, JsonObject } from '../types.js';
-import type { ErrorObject } from 'ajv';
+import { schemaErrorPath } from '../definition/schema-fields.js';
+import { schemaCause } from './schema-causes.js';
 import { clone } from './data.js';
 import { EvaluationReads, observeState, type StateRead } from './evaluation-reads.js';
 import { InputDomains } from './input-domain.js';
@@ -13,11 +14,6 @@ export function assertOwnedRoots(state: Json, roots: string[]) {
     for (const root of Object.keys(state as JsonObject)) {
         if (!roots.includes(root)) {reject('unowned-root', { path: [root] });}
     }
-}
-
-export function schemaErrorPath(error: ErrorObject) {
-    return [...error.instancePath.split('/').slice(1).map(part => part.replaceAll('~1', '/').replaceAll('~0', '~')),
-        ...('missingProperty' in error.params ? [String(error.params.missingProperty)] : 'additionalProperty' in error.params ? [String(error.params.additionalProperty)] : [])];
 }
 
 interface ValidationFailure { issue: Diagnostic; reads: StateRead[] }
@@ -54,19 +50,18 @@ async function checkState(compiled: Compiled, context: EvaluationContext): Promi
     context.signal?.throwIfAborted();
     const domains = new InputDomains();
     if (!compiled.validate(context.state)) {
-        const errors = clone(compiled.validate.errors);
-        const paths = (errors ?? []).map(schemaErrorPath);
+        const errors = clone(compiled.validate.errors ?? []);
+        const paths = errors.map(schemaErrorPath);
         const issue: Diagnostic = { code: 'state-schema', errors };
-        if (context.origins) {
-            const causes = paths.map((path, i) => {
-                const owner = context.origins!.read(path);
-                if (owner.input) {domains.observeField(compiled.definition.schema, path, owner.input, issue);}
-                const inputs = errors![i].keyword === 'additionalProperties' && owner.key ? owner.key : contributors(owner);
-                return { owner, inputs };
+        const { origins } = context;
+        if (origins) {
+            const cause = schemaCause(compiled.definition.schema, errors, i => {
+                const owner = origins.read(paths[i]);
+                if (owner.input) {domains.observeFields(compiled.definition.schema, origins, owner.input, issue);}
+                return errors[i].keyword === 'additionalProperties' && owner.key ? owner.key : contributors(owner);
             });
-            const fixed = causes.find(cause => !cause.inputs.length);
-            const owner = (fixed ?? causes[0])?.owner;
-            Object.assign(issue, responsibility(fixed ? [] : causes.flatMap(cause => cause.inputs)));
+            const owner = origins.read(paths[cause.index]);
+            Object.assign(issue, responsibility(cause.inputs));
             if (owner?.source) {issue.source = owner.source;}
             if (owner?.origin) {issue.origin = owner.origin;}
         }
@@ -93,7 +88,7 @@ async function checkState(compiled: Compiled, context: EvaluationContext): Promi
             if (context.before === undefined && issue && ['before-unavailable', 'function_before_unavailable'].includes(issue.code)) {continue;}
             const field = trace.reads.length === 1 ? trace.reads[0] : undefined;
             const direct = field && !field.before && !field.aspect && !field.opaque && !field.parameter
-                ? context.origins?.read(field.path).input : undefined;
+                ? context.origins?.direct(field.path) : undefined;
             if (issue) {
                 if (!issue.blame && context.origins) {Object.assign(issue, responsibility(contributors(trace.value(constraint.test))));}
                 Object.assign(issue, { rule: constraint.id, description: constraint.description, source: 'constraint', origin: issue.origin ?? origin,

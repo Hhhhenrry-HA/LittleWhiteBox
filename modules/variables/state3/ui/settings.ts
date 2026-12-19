@@ -3,7 +3,7 @@ import styleText from './styles.css?inline';
 import controlsCss from '../../shared/update-controls.css?inline';
 import { COPY, errorText } from './copy.js';
 import { element, resultLabel, resultStage, showDiagnostics } from './result.js';
-import { createResultDialog, type FloorResult, type ResultHistory } from './result-dialog.js';
+import { createResultDialog, DraftChanged, type FloorResult, type ResultHistory } from './result-dialog.js';
 import { notifyInfo } from './notifications.js';
 import { makePlan } from '../definition/scopes.js';
 import { DEFINITION_FILE } from '../definition/format.js';
@@ -79,9 +79,13 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
         if (retained) {
             ({ draft, working, selectedFile } = retained); editing.delete(opened.avatar); return;
         }
+        installDraft(opened);
+    }
+    function installDraft(opened: Draft) {
         draft = opened; working = new Map(draft.files.map(file => [file.path, file.content]));
-        selectedFile = draft.root + DEFINITION_FILE;
-        if (!working.has(selectedFile)) {working.set(selectedFile, '');}
+        const definition = draft.root + DEFINITION_FILE;
+        if (!working.has(definition)) {working.set(definition, '');}
+        if (!working.has(selectedFile)) {selectedFile = definition;}
     }
     async function saveWorking() {
         const baseline = currentDraftBaseline(), submitted = new Map(working);
@@ -95,11 +99,32 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
         }
         draft = saved; working = next;
     }
-    async function syncDraft() {
-        if (!draft) {return;}
-        if (!hasEdits()) {await loadDraft();}
+    async function syncDraft(signal?: AbortSignal) {
+        if (!draft || hasEdits()) {return;}
+        const baseline = draft, opened = await api.openDraft();
+        signal?.throwIfAborted();
+        if (baseline !== draft || hasEdits()) {return;}
+        if (opened.avatar !== baseline.avatar || opened.root !== baseline.root) {throw new DraftChanged();}
+        if (!matches(opened)) {installDraft(opened); return true;}
     }
-    const hasEdits = () => Boolean(draft && (working.size !== draft.files.length || draft.files.some(file => working.get(file.path) !== file.content)));
+    const matches = (snapshot: Draft) => draft?.avatar === snapshot.avatar && draft.root === snapshot.root &&
+        working.size === snapshot.files.length && snapshot.files.every(file => working.get(file.path) === file.content);
+    const hasEdits = () => Boolean(draft && !matches(draft));
+    async function checkWorking(signal: AbortSignal) {
+        const checked = currentDraft();
+        const assertDraft = (snapshot: Draft) => {
+            if (signal.aborted || !matches(checked) || !matches(snapshot)) {throw new DraftChanged();}
+        };
+        const result = await api.checkDraft(checked, [], { signal, checkOnly: true });
+        signal.throwIfAborted();
+        if (!matches(checked)) {return;}
+        return { result, assertDraft, close: () => dialog.close(), async handoff() {
+            assertDraft(checked);
+            await saveWorking();
+            assertDraft(currentDraftBaseline());
+            return currentDraftBaseline();
+        } };
+    }
     const authorExtensions = createAuthorExtensions({ draft: currentDraft,
         update(path, content) { if (content === undefined) {working.delete(path);} else {working.set(path, content);} }, button,
         async assistant(path, message) {
@@ -129,8 +154,11 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
             await saveWorking();
             await api.openAssistant(); dialog.close();
         }), button(COPY.check, async signal => {
-            resultDialog.showCheck(await api.checkDraft(currentDraft(), [], { signal, checkOnly: true }),
-                () => api.checkDraft(currentDraft(), [], { checkOnly: true }), async () => { await saveWorking(); dialog.close(); return currentDraftBaseline(); });
+            resultDialog.showCheck(await checkWorking(signal), async () => {
+                if (await syncDraft(signal)) {await render();}
+                signal.throwIfAborted();
+                return checkWorking(signal);
+            });
         }),
             button(COPY.saveCard, async () => {
                 await saveWorking();

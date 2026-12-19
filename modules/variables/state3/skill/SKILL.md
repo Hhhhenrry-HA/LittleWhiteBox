@@ -174,7 +174,7 @@ The [API reference](<references/api.md>) lists `st.state3` trials, saving, enabl
 
 1. Read the related card files. Work out the [expected behavior](<#what-did-the-author-ask-for>) and the trials that will distinguish it before editing.
 2. Write the definition and connect RP views through worldbook macros, using the card-files skill for layout and activation. Match each greeting to its starting values. A 3.0 definition initializes its own state; a loop task is needed only for actual host automation or a persistent custom UI.
-3. Check the fresh draft with `checkDraft(draft, [], {checkOnly:true})`. Review warnings against the intended data sources.
+3. Check the fresh draft with `checkDraft(draft, [], {checkOnly:true})`. [Review the findings](<references/api.md#reading-rule-checks>) even when `ok` is true. If the files changed since a check or handoff, check the new draft before using the findings.
 4. [Run the trials](<references/api.md#verifying-gameplay>) with `verifyDraft`. Trace the first mismatch to the draft or the trial. For an incomplete step, resolve the missing evidence. Keep the original expectations when fixing rules; change a mistaken expectation only against its source. Rerun the affected routes together on a fresh draft.
 5. Save the rule package and changed worldbook files and inspect each save result. In an authorized isolated chat, inspect `previewRequest` and play a key turn along the handoff below.
 6. Test the panel's submission and refresh, each opening, save/reopen and undo/swipe without repeated gameplay or host effects. With before enabled, regenerate and reopen to check reuse, and edit/recompute to check replacement; after bookkeeping must not repeat events settled before prose.

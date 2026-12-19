@@ -14,12 +14,14 @@ import { trySettlement } from '../engine/settle.js';
 import { checkRules, unavailable, verify } from '../verification/runner.js';
 import { diagnostic, reject } from '../engine/diagnostics.js';
 
+export function workspaceDraft(card: Omit<Draft, 'files'>, files: Awaited<ReturnType<typeof readFiles>>): Draft {
+    return { ...card, files: files.filter(file => file.kind !== 'image').filter(file => file.path.startsWith(`${card.root}variables/`)) };
+}
+
 export async function openDraft(): Promise<Draft> {
     const opened = await runCardFiles({ action: 'open' });
     if (!('root' in opened)) {reject('definition-missing');}
-    const files = (await readFiles()).filter(file => file.kind !== 'image')
-        .filter(file => file.path.startsWith(`${opened.root}variables/`));
-    return { ...opened, files };
+    return workspaceDraft(opened, await readFiles());
 }
 
 export async function saveDraft(draft: Draft, updates: CardFile[]): Promise<Draft> {

@@ -93,6 +93,20 @@ export type Condition = { kind: 'comparison'; operator: Comparison; left: Condit
     | { kind: 'value'; operand: ConditionValue; expected: boolean };
 export interface ParameterIssue { keyword: string; path: Path; name: string; params: Record<string, unknown> }
 export interface Diagnostic { code: string; message?: string; path?: unknown; rule?: string; actionTitle?: string; condition?: Condition; parameters?: ParameterIssue[]; [key: string]: unknown }
+/** Only emitted by authoring checks. References into the definition, never saved world values. */
+export interface Finding {
+    finding: 'error' | 'conflict' | 'risk';
+    constraint?: Pick<ParameterIssue, 'keyword' | 'params'> & { actual?: Json; otherActuals?: Json[] };
+    expected?: string[];
+    operand?: number;
+    operator?: string;
+    binding?: Pattern;
+    bindings?: Pattern[];
+    phase?: 'correction-review';
+    conditions?: { origin: Path; truth: boolean }[];
+    evidence: { origin: Path; types: string[]; parameter?: Path; sources: Path[] }[];
+}
+export interface RuleWarning extends Diagnostic, Partial<Finding> { origin: Path }
 /** Per-attempt checks only; never saved in receipts or history. */
 export interface SubmissionItem {
     item: unknown;
@@ -115,7 +129,7 @@ export interface Success extends FloorHistory {
     annotations?: { index: number; path?: Path; action?: string; fields: [string, unknown][] }[];
     extensions?: ExtensionDetails;
 }
-export type Result = (Success | Failure) & { warnings?: Diagnostic[] };
+export type Result = (Success | Failure) & { warnings?: RuleWarning[] };
 export interface RunOptions { signal?: AbortSignal; stage?: UpdateStage; prepared?: Json; initialize?: boolean }
 export interface ActionWindow { id: string; params: JsonObject; roles: Map<string, Path>; parameters: ValueOrigins }
 /** Synchronous, read-only observations of the original execution. Never a source of dependencies. */

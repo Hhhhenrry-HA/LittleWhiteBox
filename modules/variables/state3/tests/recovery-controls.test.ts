@@ -7,7 +7,7 @@ import ts from 'typescript';
 import { COPY } from '../ui/copy.js';
 import { isPanelReceipt, PANEL_SOURCE } from '../runtime/history.js';
 import { element, resultLabel, resultStage } from '../ui/result.js';
-import { createResultDialog } from '../ui/result-dialog.js';
+import { createResultDialog, DraftChanged } from '../ui/result-dialog.js';
 import type { State3Api } from '../runtime/api.js';
 import type { createState3Page } from '../ui/settings.js';
 import type { RollbackTarget } from '../runtime/host.js';
@@ -22,7 +22,7 @@ function createPage(api: State3Api, document: Document, tasks: Promise<unknown>[
         compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
     }).outputText.replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '').replaceAll('import.meta.url', "'controls-test'");
     const create = runInNewContext(source + '\ncreateState3Page', { document, AbortController, COPY, element, resultLabel, resultStage, isPanelReceipt, confirm, createAuthorExtensions, EC, DEFINITION_FILE,
-        errorText: String, notifyInfo() {},
+        errorText: String, DraftChanged, notifyInfo() {},
         createResultDialog: (...args: Parameters<typeof createResultDialog>) => {
             const view = createResultDialog(...args);
             return { ...view, sync(...args: Parameters<typeof view.sync>) { syncs.push(args[1]); view.sync(...args); } };
@@ -214,6 +214,81 @@ test('invalid draft can be checked and handed to assistant without dropping edit
     await click(document.querySelector('.lwb-state3-result-dialog')!,EC.repair);
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(saved,1); assert.deepEqual(handed,checked);
+});
+
+
+test('S05: only hand over the files actually checked, even across async edits and draft saving', async t => {
+    const { document } = parseHTML('<html><head></head><body></body></html>');
+    const previous = globalThis.document; globalThis.document = document; t.after(() => {globalThis.document = previous;});
+    const proto = Object.getPrototypeOf(document.createElement('dialog'));
+    proto.showModal = function() {this.open = true;};
+    proto.close = function() {this.open = false;};
+    const assistant = readFileSync(new URL('../../../assistant/assistant.js', import.meta.url), 'utf8');
+    const open = assistant.slice(assistant.indexOf('export async function openCardWorkspace'), assistant.indexOf('function revealCardWorkspace()')).replace('export ', '');
+    for (const when of ['unchanged', 'pending', 'returned', 'saving', 'switch-card', 'workspace-edit', 'external-fix']) {
+        const root = 'local/cards/test.png/', path = root + DEFINITION_FILE;
+        const original = JSON.stringify({op:'add', args:[{literal:1},{literal:true}]}), fixed = original.replace('true', '1');
+        let stored: Draft = { root, avatar: 'test.png', name:'test', files:[{ path, content:original }] };
+        const tasks: Promise<unknown>[] = [], sent: string[] = [], checked: string[] = [], notes: string[] = [];
+        const openWorkspace = runInNewContext(open + '\nopenCardWorkspace', {
+            window: { xiaobaixAssistant: {} }, TOOL_NAMES: {}, extensionsModule: {},
+            executeToolCall: async () => when === 'switch-card' ? { ...stored, root: 'local/cards/other.png/', avatar: 'other.png' } : stored,
+            workspaceRepository: {
+                readWorkspace: async () => ({ localSources: structuredClone(stored.files) }),
+                async saveWorkspaceUiState() {if (when === 'workspace-edit') {stored.files[0].content = fixed;}},
+            },
+            kernelGetLocalSourceFiles: (files: Draft['files']) => files,
+            cardWorkspaceRequest: () => ({selectedFilePath: path}), readableCardWorkspacePath: String, shouldAutoRevealWorkspace: () => false,
+            setAssistantEditorContext: ({ note }: { note: string }) => notes.push(note),
+            openAssistant: () => sent.push(stored.files[0].content), revealCardWorkspace() {},
+        });
+        let finishCheck!: () => void, finishSave!: () => void;
+        const check = new Promise<void>(resolve => {finishCheck = resolve;});
+        const save = new Promise<void>(resolve => {finishSave = resolve;});
+        const api = {
+            openDraft: async () => structuredClone(stored), cancel() {}, lastResult: () => undefined,
+            async saveDraft(_draft: Draft, files: Draft['files']) {
+                await save;
+                stored = { ...stored, files: structuredClone(files) };
+                return structuredClone(stored);
+            },
+            async checkDraft(draft: Draft) {
+                const content = draft.files[0].content;
+                checked.push(content);
+                await check;
+                return { ok: true, diagnostics: [], state:{}, warnings: content === original ?
+                    [{ code:'operand-types', origin:['actions','0'], types:['number','boolean'], operator:'add' }] : [] };
+            },
+            async openAssistant(data: {context: string; assertDraft: (d: Draft) => void}) {
+                await openWorkspace({ ...data, assertWorkspace: (card: Draft, files: Draft['files']) => data.assertDraft({ ...card, files }) });
+            },
+        } as unknown as State3Api;
+        const page = createPage(api, document, tasks, () => true);
+        await page.open('author');
+        const editor = document.querySelector('textarea')!;
+        const edit = () => {editor.value = fixed; editor.dispatchEvent(new document.defaultView!.Event('input'));};
+        const button = (name: string) => [...document.querySelectorAll('button')].find(b => b.textContent === name);
+        button(COPY.check)!.click();
+        if (when === 'pending') {edit();}
+        finishCheck(); await Promise.all(tasks.splice(0));
+        if (when === 'returned') {edit();}
+        if (when === 'external-fix') {stored.files[0].content = fixed;}
+        else {button(COPY.review)?.click();}
+        if (when === 'saving') {edit();}
+        finishSave(); await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(sent, when === 'unchanged' ? [original] : []);
+        assert.equal(notes.length, sent.length);
+        if (when === 'switch-card' || when === 'workspace-edit') {assert.equal(button(COPY.review), undefined);}
+        if (when === 'unchanged') {assert.equal(JSON.parse(notes[0].split('\n').at(-1)!).warnings[0].operator, 'add');}
+        else if (when !== 'switch-card') {
+            button(EC.again)!.click();
+            await new Promise(resolve => setImmediate(resolve));
+            assert.deepEqual(checked, [original, fixed]);
+            assert.equal(document.querySelector('textarea')!.value, fixed);
+            assert.equal(button(COPY.review), undefined);
+        }
+        page.dispose();
+    }
 });
 
 // Historical receipts and busy indices never grant settlement actions; retained buttons must

@@ -1,6 +1,7 @@
-import type { CompiledAction, Path, Source } from '../types.js';
-import { rawField } from '../definition/action-input.js';
-import { contains } from './data.js';
+import type { CompiledAction, Path, Pattern, Source } from '../types.js';
+import { intersects } from '../definition/references.js';
+import { fixedInput, inputKey } from './input-domain.js';
+import { contains, equal } from './data.js';
 import { PathIndex } from './dependencies.js';
 
 export interface InputRef { operation: number; path: Path; action?: CompiledAction }
@@ -17,16 +18,13 @@ interface Entry extends Part { path: Path }
 export interface Evidence extends Part { children?: Entry[] }
 
 function uniqueInputs(inputs: InputRef[]) {
-    return [...new Map(inputs.map(input => [JSON.stringify([input.operation, input.path]), input])).values()];
+    return [...new Map(inputs.map(input => [inputKey(input), input])).values()];
 }
 
 export function contributors(value: Evidence, filter = true): InputRef[] {
     const sources = [value, ...value.children ?? []].flatMap(part => part.input ? [part.input] : part.computed ?? []);
     if (!filter) {return uniqueInputs(sources);}
-    return uniqueInputs(sources.filter(({ action, path }) => {
-        const schema = action && rawField(action, path);
-        return !(schema && (Object.hasOwn(schema, 'const') || Array.isArray(schema.enum) && schema.enum.length === 1));
-    }));
+    return uniqueInputs(sources.filter(ref => !fixedInput(ref)));
 }
 
 /** Keep compiled definitions private. Feedback addresses the original batch, not a derived field. */
@@ -40,6 +38,32 @@ export function responsibility(inputs: InputRef[]) {
 
 export class ValueOrigins {
     private index = new PathIndex<Entry>();
+    private conditional?: Set<Pattern>;
+
+    // An input-dependent trigger skipped this time can replace a direct copy
+    // on resubmission. Its target's final bounds need not hold for the input.
+    skipped(writes: Pattern[]) {
+        this.conditional ??= new Set();
+        for (const write of writes) {this.conditional.add(write);}
+    }
+
+    direct(path: Path) {
+        for (const write of this.conditional ?? []) {
+            if (intersects(write, path)) {return;}
+        }
+        return this.read(path).input;
+    }
+
+    // Only surviving copies of this exact submitted operand share its bounds.
+    // A copied parent may have handed one child off to a later writer.
+    *copiesOf(ref: InputRef) {
+        for (const { path, input } of this.index.overlap([])) {
+            if (!input || input.operation !== ref.operation || !contains(input.path, ref.path)) {continue;}
+            const child = [...path, ...ref.path.slice(input.path.length)];
+            const owner = this.direct(child);
+            if (owner?.operation === ref.operation && equal(owner.path, ref.path)) {yield child;}
+        }
+    }
 
     write(path: Path, { children, ...base }: Evidence) {
         for (const old of [...this.index.overlap(path)]) {

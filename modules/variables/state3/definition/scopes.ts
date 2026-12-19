@@ -44,8 +44,10 @@ export function findScope(plan: Plan, name: string, parent = plan.root) {
     return scope;
 }
 
+export const isCollectionIndex = (key: Json | undefined) => typeof key === 'number' && Number.isSafeInteger(key) && key >= 0;
+
 export function collectionKey(scope: Scope, key: Json | undefined, path: Path = []): string {
-    if (scope.kind === 'each' ? typeof key !== 'string' : scope.kind !== 'items' || typeof key !== 'number' || !Number.isSafeInteger(key) || key < 0) {
+    if (scope.kind === 'each' ? typeof key !== 'string' : scope.kind !== 'items' || !isCollectionIndex(key)) {
         reject('scope-target', { path, scope: scope.name, actual: key });
     }
     const [part] = pathOf([String(key)]);

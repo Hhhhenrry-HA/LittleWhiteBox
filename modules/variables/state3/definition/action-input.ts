@@ -1,6 +1,5 @@
-import type { Action, CompiledAction, Definition, Path, Target } from '../types.js';
+import type { Action, Definition, Path, Target } from '../types.js';
 import { contains, overlaps } from '../engine/data.js';
-import { schemaField } from './schema-fields.js';
 import { parameterPaths } from './references.js';
 
 // A later read of a value supplied by an earlier step is internal to the action.
@@ -26,9 +25,4 @@ export function compileInputs(action: Action, definition: Definition, targets: T
         selectors.set(name, paths);
     }
     return { steps, selectors };
-}
-
-// A conversion's output schema must not constrain its pre-conversion operand.
-export function rawField(action: CompiledAction, path: Path) {
-    if (!action.input.steps.some(step => contains(step.path, path))) {return schemaField(action.parameters, path);}
 }

@@ -106,7 +106,8 @@ test('P02: empty collections and every fixed candidate use declared structure; u
     d.schema = object({ a: text, b: member });
     assert.deepEqual(inspectDefinition(card).warnings, []);
     d.initial.b = { health: '40' }; d.schema = object({ a: text, b: text });
-    assert.deepEqual(inspectDefinition(card).warnings.map(issue => issue.code), ['operand-types']);
+    // Comparison is legal even if the two domains never intersect.
+    assert.deepEqual(inspectDefinition(card).warnings, []);
 });
 
 test('P03: an assignment only passes at zero; use the same delta for a nonzero world', async () => {
@@ -127,7 +128,7 @@ test('P03: an assignment only passes at zero; use the same delta for a nonzero w
     assert.ok(!fixed.coverage.some(site => site.at.includes('triggers')));
 });
 
-test('P01/P02: removal and known member payloads cannot hide a typo; real temporary sources can', () => {
+test('P01/P02: a supplied temporary key resolves the read but must be removed before validation', async () => {
     for (const array of [false, true]) {
         const card = reward(), d = card.definition, member = object({ health: number });
         const collection = array ? { type: 'array', items: member } : { type: 'object', additionalProperties: member };
@@ -143,7 +144,9 @@ test('P01/P02: removal and known member payloads cannot hide a typo; real tempor
         const warning = ['unresolved-field'];
         assert.deepEqual(inspect([{ remove: { of: 'who' } }], object({ who: { target: ['person'] } })), warning);
         assert.deepEqual(inspect([{ create, value: literal({ health: 40 }) }]), warning);
-        assert.deepEqual(inspect([{ create, value: literal({ health: 40, heath: 1 }) }]), []);
+        assert.deepEqual(inspect([{ create, value: literal({ health: 40, heath: 1 }) }]), ['assignment-constraint']);
+        const result = await trySettlement(compileDefinition(card), [{ action: base.id, params: {} }], { stage: 'after' });
+        assert.equal(result.diagnostics[0].code, 'state-schema');
         assert.deepEqual(inspect([{ create, value: { param: ['new'] } }], object({ new: member })), warning);
         assert.deepEqual(inspect([{ create, value: { param: ['new'] } }], object({ new: { type: 'object' } })), []);
     }
@@ -151,9 +154,15 @@ test('P01/P02: removal and known member payloads cannot hide a typo; real tempor
     effects[0] = { path: ['hero'], value: literal({ health: 40 }) };
     assert.equal(inspectDefinition(card).warnings.length, 1);
     effects[0].value = literal({ health: 40, heath: 1 });
-    assert.deepEqual(inspectDefinition(card).warnings, []);
+    assert.deepEqual(inspectDefinition(card).warnings.map(i => [i.constraint?.keyword, i.path]), [['additionalProperties', ['hero', 'heath']]]);
     card.definition.triggers![0].when = op('eq', { before: ['hero', 'heath'] }, literal(40));
-    assert.equal(inspectDefinition(card).warnings.length, 1);
+    assert.deepEqual(inspectDefinition(card).warnings.map(i => i.code), ['assignment-constraint', 'unresolved-field']);
+    effects[0].value = literal({ health: 40, heath: 40 });
+    card.definition.triggers![0].when = op('eq', { get: ['hero', 'heath'] }, literal(40));
+    card.definition.triggers![0].effects.push({ path: ['hero'], value: literal({ health: 40 }) });
+    const repaired = await verify(card, { cases: [{ name: 'scratch', steps: [step(40, op('eq', score, literal(10)))] }] });
+    assert.equal(repaired.status, 'pass');
+    assert.deepEqual(repaired.warnings, []);
 });
 
 // A later writer cannot rescue an earlier misspelling (silent missed rewards).

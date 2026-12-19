@@ -1,9 +1,9 @@
-import type { Result, Definition, Diagnostic, Source, Change, UpdateStage } from '../types.js';
+import type { Result, Definition, Diagnostic, Pattern, Source, Change, UpdateStage } from '../types.js';
 import type { ErrorObject } from 'ajv';
 import { COPY, diagnosticHelp, diagnosticLocation, errorText, playerErrorText, parameterIssueText, restorationLabel, restorationText } from './copy.js';
 import { PathIndex } from '../engine/dependencies.js';
 import { getAt, overlaps } from '../engine/data.js';
-import { parameterIssues, schemaField } from '../definition/schema-fields.js';
+import { fieldTitle, parameterIssues } from '../definition/schema-fields.js';
 import { changeTree, type ChangeTree } from './change-tree.js';
 import { effectiveDelta, isOpeningReceipt, isPanelReceipt, isReviewReceipt, lastReview } from '../runtime/history.js';
 import { displayChanges } from '../engine/delta-view.js';
@@ -67,19 +67,48 @@ export function showDiagnostics(root: HTMLElement, diagnostics: Diagnostic[], de
 export function showCheck(root: HTMLElement, result: Result) {
     root.replaceChildren();
     const warnings = result.warnings ?? [];
-    const title = !result.ok ? COPY.checkFailed : warnings.length ? COPY.reviewCount(warnings.length) : COPY.checkPassed;
+    const errors = warnings.filter(item => item.finding === 'error').length;
+    const title = !result.ok ? COPY.checkFailed : errors ? COPY.reviewErrors(errors) :
+        warnings.length ? COPY.reviewCount(warnings.length) : COPY.checkPassed;
     root.append(element('p', title, 'lwb-state3-status'));
     if (!result.ok) {showDiagnostics(root, result.diagnostics, undefined, true);}
+    const location = (parts: Pattern) => parts.map(p => typeof p === 'string' ? p : '[' + p.scope + ']').join(' → ');
     for (const issue of warnings) {
-        const path = Array.isArray(issue.path) ? issue.path.map(p => typeof p === 'string' ? p : '[' + p.scope + ']').join(' → ') : '';
+        const path = Array.isArray(issue.path) ? location(issue.path) : '';
         const types = Array.isArray(issue.types) ? issue.types.map(t => COPY.parameterTypes[t] || t || '?').join('、') : '';
-        const description = issue.code === 'unresolved-field' ? COPY.reviewField(path, issue.candidates as string[])
+        let description = issue.code === 'function-missing' ? COPY.checkFunction :
+            issue.code === 'unresolved-field' ? COPY.reviewField(path, issue.candidates as string[])
             : issue.code === 'operand-types' ? COPY.reviewTypes(String(issue.operator), types) : COPY.reviewContext;
         const entry = element('section', undefined, 'lwb-state3-extension');
-        if (issue.rule) {entry.append(element('strong', COPY.diagnosticRule(issue.rule)));}
+        const { origin, finding, evidence } = issue;
+        const heading = [issue.rule && COPY.diagnosticRule(issue.rule)];
+        if (typeof issue.action === 'string' && issue.action !== issue.rule) {heading.unshift(COPY.checkAction(issue.action));}
+        if (finding) {heading.unshift(COPY.finding[finding]);}
+        if (finding && evidence) {
+            const labels = (keys: string[]) => keys.map(k => COPY.parameterTypes[k] ?? COPY.checkTypes[k] ?? k).join(COPY.typeChoice);
+            const where = issue.operator ? COPY.checkOperand(String(issue.operator), Number(issue.operand) + 1) : path || COPY.checkValue;
+            description = issue.code === 'division-zero' ? COPY.checkDivision :
+                issue.constraint ? COPY.checkConstraint(where, issue.constraint) :
+                COPY.checkMismatch(where, labels(evidence[0].types), labels(issue.expected ?? []));
+            if (issue.phase === 'correction-review') {description = COPY.checkReview + description;}
+            if (issue.finding === 'conflict') {description += COPY.checkConflict;}
+            const index = origin.lastIndexOf('effects');
+            if (index >= 0) {heading.push(COPY.checkEffect(Number(origin[index + 1]) + 1));}
+        }
+        if (heading.some(Boolean)) {entry.append(element('strong', heading.filter(Boolean).join(' · ')));}
         entry.append(element('p', description, 'lwb-state3-source-description'));
+        if (issue.binding) {entry.append(element('p', COPY.checkBinding((issue.bindings ?? [issue.binding]).map(location).join('、'))));}
+        const parameter = evidence?.[0].parameter;
+        if (parameter) {entry.append(element('p', COPY.checkParameter(location(parameter))));}
         const details = element('details');
-        details.append(element('summary', COPY.reviewLocation), element('pre', (issue.origin as string[]).join(' → ')));
+        details.append(element('summary', COPY.reviewLocation), element('pre', location(origin)));
+        for (const use of evidence?.slice(1) ?? []) {details.append(element('pre', COPY.checkUse(location(use.origin))));}
+        for (const source of new Set(evidence?.flatMap(item => item.sources.map(location)))) {
+            details.append(element('pre', COPY.checkSource(source)));
+        }
+        for (const condition of issue.conditions ?? []) {
+            details.append(element('pre', COPY.checkBranch(location(condition.origin), condition.truth)));
+        }
         entry.append(details); root.append(entry);
     }
     if (!result.ok) {return;}
@@ -92,8 +121,8 @@ export function showResult(root: HTMLElement, result: Result, definition?: Defin
     root.replaceChildren();
     // Keep the concrete owner visible when schema metadata gives every member the same field title.
     const changeName = (path: Change['path']) => {
-        const title = schemaField(definition?.schema ?? {}, path)?.title;
-        return (typeof title === 'string' && title ? [...path.slice(0, -1), title] : path).join(' → ');
+        const title = fieldTitle(definition?.schema ?? {}, path);
+        return (title ? [...path.slice(0, -1), title] : path).join(' → ');
     };
     const changeLine = (change: Change) => {
         const line = element('div', undefined, 'lwb-state3-change');

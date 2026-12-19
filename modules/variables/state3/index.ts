@@ -12,7 +12,7 @@ import { trySettlement } from './engine/settle.js';
 import { diagnostic, reject } from './engine/diagnostics.js';
 import { recordResult, isOpeningReceipt, isPanelReceipt, isReviewReceipt } from './runtime/history.js';
 import { connectPanel, notifyPanel } from './runtime/panel.js';
-import { openDraft, saveDraft, checkDraft, verifyDraft, saveCardDraft, exportRules, prepareRuleImport, importRules } from './definition/authoring.js';
+import { openDraft, workspaceDraft, saveDraft, checkDraft, verifyDraft, saveCardDraft, exportRules, prepareRuleImport, importRules } from './definition/authoring.js';
 import { onRulesSaved } from './definition/card-host.js';
 import { createRuleRefresh } from './definition/refresh.js';
 import { currentCard, readCharacter } from '../../card-workspace/host.js';
@@ -213,9 +213,14 @@ export function initState3() {
             if (test.kind !== 'calculate' && !globalThis.confirm(EXTENSION_COPY.liveConfirm)) {return { ok: false, diagnostics: [{ code: 'cancelled' }] };}
             return testDraftExtension(draft, test, owned(options), { ...extensionHost, authorize: async () => {} }, assertCurrent);
         },
-        async openAssistant(options) {
+        async openAssistant({ assertDraft, ...options } = {}) {
             const { openCardWorkspace } = await import('../../assistant/assistant.js');
-            await openCardWorkspace({ variables: true, version: '3.0', ...options });
+            await openCardWorkspace({ variables: true, version: '3.0', ...options,
+                assertWorkspace: assertDraft && ((card, files) => {
+                    if (currentCard().avatar !== card.avatar) {reject('stale-target');}
+                    assertDraft(workspaceDraft(card, files));
+                }),
+            });
         },
     };
     const disconnectPanel = connectPanel({

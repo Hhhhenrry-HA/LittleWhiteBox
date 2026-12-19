@@ -21,6 +21,11 @@ export interface ResultHistory {
     stage(index: number): UpdateStage | undefined;
     result(index: number, feedback?: Result): Result | undefined;
 }
+interface DraftSource { handoff: () => Promise<Draft>; assertDraft?: (draft: Draft) => void; close?: () => void }
+interface CheckedDraft extends DraftSource { result: Result }
+export class DraftChanged extends Error {
+    constructor() {super(COPY.changedDraft);}
+}
 
 /** The selected floor's current swipe, projected by the runtime; never a second history. */
 export function createResultDialog(api: State3Api, confirmReplacement: (index: number, wholeFloor?: boolean) => boolean) {
@@ -31,11 +36,11 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
     let busyIndex = -1, phase = '', beforeIndex = -1, latestIndex = -1, retryIndex = -1;
     let tasks = new Map<number, Timeline>(), history: ResultHistory | undefined;
     let clock: ReturnType<typeof setInterval> | undefined;
-    let recheck: (() => Promise<Result>) | undefined;
+    let recheck: (() => Promise<CheckedDraft | undefined>) | undefined;
     let author = false;
     let closeReview: (() => void) | undefined;
-    let checkedDraft: (() => Promise<Draft>) | undefined;
-    const editableDraft = () => author && checkedDraft ? checkedDraft() : api.openDraft();
+    let checkedDraft: DraftSource | undefined;
+    const editableDraft = () => author && checkedDraft ? checkedDraft.handoff() : api.openDraft();
     const isLatest = (index: number | undefined, stage?: UpdateStage) => index === undefined || index >= 0 && index === (stage === 'before' ? beforeIndex : latestIndex);
     const current = (index: number | undefined, stage?: UpdateStage) => dialog.open && selected === index && isLatest(index, stage);
     const button = (label: string, action: () => unknown | Promise<unknown>) => {
@@ -44,7 +49,11 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
             if (!node.isConnected) {return;}
             node.disabled = true; notice.textContent = '';
             try { await action(); }
-            catch (error) { notice.textContent = (author ? errorText : playerErrorText)(error); }
+            catch (error) {
+                if (error instanceof DraftChanged) {
+                    if (check && dialog.open && node.isConnected) {standalone = undefined; checkedDraft = undefined; render();}
+                } else {notice.textContent = (author ? errorText : playerErrorText)(error);}
+            }
             finally { node.disabled = false; }
         })(), { source: import.meta.url, operation: 'resultAction' }));
         return node;
@@ -64,7 +73,17 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
         title.textContent = selected !== undefined ? [COPY.floorResult(selected), displayedStage && COPY.stageNames[displayedStage], COPY.result].filter(Boolean).join(' · ') : check ? COPY.checkTitle : result?.ok && !result.committed ? COPY.previewTitle : COPY.result;
         if (task && !task.finished) {clock = showProgress(main, task, undefined, definition); return;}
         if (!task && selected === busyIndex) {main.append(element('p', phase, 'lwb-state3-status'));}
-        if (!result) { main.append(element('p', COPY.noResult)); return; }
+        const again = check && recheck && button(EXTENSION_COPY.again, async () => {
+            const run = recheck;
+            const next = await run?.();
+            if (!dialog.open || !check || run !== recheck) {return;}
+            standalone = next?.result; checkedDraft = next; notice.textContent = ''; render();
+        });
+        if (!result) {
+            if (again) {main.append(element('p', COPY.changedDraft), again);}
+            else {main.append(element('p', COPY.noResult));}
+            return;
+        }
         if (item?.edited || task?.edited) {main.append(element('p', COPY.beforeEdited));}
         const output = element('section');
         if (check) {showCheck(output, result);} else {showResult(output, result, definition, author, task);}
@@ -77,7 +96,7 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
         const issues = recordedFailure?.diagnostics ?? result.diagnostics;
         const review = check && result.ok && !!result.warnings?.length;
         if (author && (review || !result.ok || recordedFailure || issues.some(issue => issue.code === 'extension-after-failed'))) {
-            if (check && recheck) {actions.append(button(EXTENSION_COPY.again, async () => { standalone = await recheck!(); render(); }));}
+            if (again) {actions.append(again);}
             const failed = result.extensions?.calls.find(call => call.error);
             if (failed) {actions.append(button(EXTENSION_COPY.retest, async () => {
                 const tested = await api.testExtension(await editableDraft(), replayExtension(failed));
@@ -87,18 +106,22 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
                 else {retest.append(element('pre', JSON.stringify(tested.output, null, 2)));}
                 showExtensionDetails(retest, tested.extensions); main.append(retest);
             }));}
-            actions.append(button(EXTENSION_COPY.open, async () => {
+            const open = async (reveal: boolean) => {
+                const source = checkedDraft;
                 const draft = await editableDraft();
                 const path = issues.find(issue => typeof issue.path === 'string')?.path;
-                await api.openAssistant({ path: draft.root + (typeof path === 'string' ? path : DEFINITION_FILE), reveal: true }); dialog.close();
-            }));
-            actions.append(button(review ? COPY.review : EXTENSION_COPY.repair, async () => {
-                const draft = await editableDraft();
-                const path = issues.find(issue => typeof issue.path === 'string')?.path;
-                await api.openAssistant({ path: typeof path === 'string' ? draft.root + path : review ? draft.root + DEFINITION_FILE : undefined,
-                    message: review ? COPY.reviewRequest : EXTENSION_COPY.repairRequest,
-                    context: JSON.stringify(review ? { warnings: result.warnings } : result) }); dialog.close();
-            }));
+                await api.openAssistant({ path: typeof path === 'string' ? draft.root + path : reveal || review ? draft.root + DEFINITION_FILE : undefined,
+                    assertDraft: source?.assertDraft && (snapshot => {
+                        if (!dialog.open || !check || checkedDraft !== source) {throw new DraftChanged();}
+                        source.assertDraft!(snapshot);
+                    }),
+                    ...reveal ? { reveal } : { message: review ? COPY.reviewRequest : EXTENSION_COPY.repairRequest,
+                        context: JSON.stringify(review ? { warnings: result.warnings } : result) },
+                });
+                source?.close?.(); dialog.close();
+            };
+            actions.append(button(EXTENSION_COPY.open, () => open(true)));
+            actions.append(button(review ? COPY.review : EXTENSION_COPY.repair, () => open(false)));
         }
         const index = selected;
         const idle = !author && ![...tasks.values()].some(entry => !entry.finished);
@@ -141,7 +164,9 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
     }
     header.append(title, button(COPY.close, () => dialog.close()));
     dialog.append(header, main, notice); document.body.append(dialog);
-    dialog.addEventListener('close', () => { if (!dialog.open) {clearInterval(clock); main.replaceChildren(); standalone = undefined;} });
+    dialog.addEventListener('close', () => {
+        if (!dialog.open) {clearInterval(clock); main.replaceChildren(); standalone = undefined; recheck = undefined; checkedDraft = undefined;}
+    });
     return {
         sync(next: FloorResult[], index: number, status: ReturnType<State3Api['updateStatus']>, userIndex = -1, rules?: Definition,
             timelines = new Map<number, Timeline>(), recorded?: ResultHistory) {
@@ -161,14 +186,14 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
             selected = undefined; standalone = result; definition = rules; check = author = false; notice.textContent = ''; render();
             if (!dialog.open) {dialog.showModal();}
         },
-        showCheck(result: Result, retry?: () => Promise<Result>, draft?: () => Promise<Draft>) {
+        showCheck(checked: CheckedDraft | undefined, retry: () => Promise<CheckedDraft | undefined>) {
             author = true;
-            recheck = retry; checkedDraft = draft;
-            selected = undefined; standalone = result; definition = undefined; check = true; notice.textContent = ''; render();
+            recheck = retry; checkedDraft = checked;
+            selected = undefined; standalone = checked?.result; definition = undefined; check = true; notice.textContent = ''; render();
             if (!dialog.open) {dialog.showModal();}
         },
         showAuthor(result: Result, draft: () => Promise<Draft>) {
-            selected = undefined; standalone = result; author = true; check = false; checkedDraft = draft; recheck = undefined;
+            selected = undefined; standalone = result; author = true; check = false; checkedDraft = { handoff: draft }; recheck = undefined;
             notice.textContent = ''; render(); if (!dialog.open) {dialog.showModal();}
         },
         clear() { closeReview?.(); clearInterval(clock); tasks.clear(); history = undefined; results = []; selected = undefined; standalone = undefined; definition = undefined; recheck = undefined; checkedDraft = undefined; main.replaceChildren(); if (dialog.open) {dialog.close();} },

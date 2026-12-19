@@ -7,7 +7,7 @@ import { displayChanges } from './delta-view.js';
 import { digest } from '../definition/digest.js';
 import { EvaluationReads, observeState, type StateRead } from './evaluation-reads.js';
 import { inputFields, inspectInput, validateActionParameters } from './input.js';
-import { ValueOrigins } from './value-origins.js';
+import { contributors, ValueOrigins } from './value-origins.js';
 import { assertOwnedRoots, validationFailures } from './validation.js';
 import { advanceRoles, bindAction, instances } from './bindings.js';
 import { createStabilizer } from './stabilization.js';
@@ -71,14 +71,17 @@ export async function settle(compiled: Compiled, start: Json, input: unknown, { 
                 visited.add(key);
                 watch?.point(timing + '-trigger', operationIndex, rounds);
                 let changed = false;
-                for (const { item: rule, scope, origin } of selected) {
+                for (const { item: rule, scope, origin, writes } of selected) {
                     ruleId = rule.id;
                     const members = instances(state, scope);
                     if (!members.length) {watch?.empty(origin);}
                     for (const binding of members) {
                         attribution = { source: 'trigger', origin, member: binding.path, blame: 'definition' };
                         const local = { ...context, binding, window, trace: new EvaluationReads(context) };
-                        if (await evaluate(rule.when, local, [...origin, 'when']) !== true) {continue;}
+                        if (await evaluate(rule.when, local, [...origin, 'when']) !== true) {
+                            if (contributors(local.trace.value(rule.when)).length) {origins.skipped(writes);}
+                            continue;
+                        }
                         const edits = await writer.effects(rule.effects, local,
                             { kind: 'trigger', id: rule.id, description: rule.description }, [...origin, 'effects']);
                         if (!edits.changed.length) {continue;}

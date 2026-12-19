@@ -1,3 +1,5 @@
+import { operations } from './operators.js';
+
 export const FORMAT = 1;
 export const CARD_EXTENSION = 'lwb-state3';
 export const CHAT_KEY = 'lwb-state3';
@@ -9,9 +11,11 @@ export const SCRIPT_PHASES = ['prepare', 'calculate', 'committed'] as const;
 
 export const pathSchema = { type: 'array', minItems: 1, items: { type: 'string' } };
 const path = pathSchema;
-export const operators = ['add', 'subtract', 'multiply', 'divide', 'min', 'max', 'eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'and', 'or', 'not', 'if', 'length', 'includes'];
-const arity: Record<string, number> = { subtract: 2, divide: 2, eq: 2, ne: 2, lt: 2, lte: 2, gt: 2, gte: 2, not: 1, if: 3, length: 1, includes: 2 };
-export const validArity = (op: string, count: number) => count > 0 && (!arity[op] || arity[op] === count);
+export const operators = Object.keys(operations);
+export const validArity = (op: string, count: number) => {
+    const arity = operations[op as keyof typeof operations]?.arity;
+    return count > 0 && (arity === 0 || arity === count);
+};
 const expression = { $ref: '#/$defs/expression' };
 const named = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, required: ['id', ...Object.keys(properties)], properties: { id: { type: 'string', minLength: 1 }, ...properties } });
 const effect = { type: 'object', additionalProperties: false, required: ['path', 'value'], properties: { path, value: expression } };

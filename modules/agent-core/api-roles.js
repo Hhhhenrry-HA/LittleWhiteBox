@@ -8,9 +8,11 @@ export const AGENT_API_COPY = Object.freeze({
     execution: '执行 API', configure: '配置 API', unassigned: '选择预设',
     invalidRole: '执行 API 选择无效。',
     missing: role => `请先配置${AGENT_API_LABELS[role]}。`,
-    deletePreset: '删除闲置预设',
-    noUnused: '所有预设都在使用中',
-    inUse: labels => `${labels.join('、')}正在使用该预设，请先切换预设。`,
+    deletePreset: '删除当前预设',
+    deleteTitle: name => `删除预设“${name}”？`,
+    deleteEffect: (roles, next) => `${roles.map(role => AGENT_API_LABELS[role]).join('、')} 将改用“${next}”。`,
+    cancel: '取消',
+    remove: '删除',
 });
 
 export function isAgentApiRole(value) { return typeof value === 'string' && Object.hasOwn(AGENT_API_LABELS, value); }

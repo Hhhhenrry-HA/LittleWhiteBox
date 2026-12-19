@@ -6,7 +6,7 @@ import { EXTENSION_COPY } from '../extensions/copy.js';
 import { fieldName } from '../definition/schema-fields.js';
 import type { RollbackTarget } from '../runtime/host.js';
 import type { RetryProgress } from '../model/retry.js';
-import type { Condition, ConditionValue, Definition, Diagnostic, Json, ParameterIssue, Path, Success, UpdateStage } from '../types.js';
+import type { Condition, ConditionValue, Definition, Diagnostic, Finding, Json, ParameterIssue, Path, Success, UpdateStage } from '../types.js';
 const settlementFailed = '结算失败';
 export const COPY = {
     ...UPDATE_BUTTONS,
@@ -17,6 +17,31 @@ export const COPY = {
     draft: '规则草稿', saveDraft: '保存草稿', savedDraft: '草稿已保存', check: '检查规则',
     checkTitle: '检查规则', checkPassed: '规则基础检查通过', checkFailed: '规则还不能使用：',
     reviewCount: (count: number) => `基础检查通过 · 有 ${count} 处需要核对`,
+    changedDraft: '草稿已修改，请重新检查。',
+    reviewErrors: (count: number) => `规则中有 ${count} 处确定错误，请查看下方原因。`,
+    finding: { error: '确定错误', conflict: '写入冲突', risk: '条件风险' },
+    checkOperand: (operation: string, n: number) => `${operation} 的第 ${n} 项`,
+    checkMismatch: (where: string, actual: string, expected: string) => `${where}需要${expected}，这里可能得到${actual}。`,
+    checkConstraint: (where: string, { keyword, params, actual, otherActuals }: NonNullable<Finding['constraint']>): string => {
+        if (keyword === 'additionalProperties') {return `写入的对象不允许包含「${where}」。`;}
+        const expected = COPY.parameterErrors[keyword](where, params);
+        const values = [actual, ...otherActuals ?? []].map(displayValue).join(COPY.typeChoice);
+        return `${expected}，这里可能得到 ${values}${keyword === 'minItems' || keyword === 'maxItems' ? ' 项' : ''}。`;
+    },
+    checkDivision: '除数为 0，无法计算。',
+    checkFunction: '这里缺少要调用的函数名称。',
+    checkValue: '这里',
+    checkReview: '修正写回后再次检查时：',
+    checkAction: (id: string) => `动作「${id}」`,
+    checkEffect: (index: number) => `第 ${index} 个效果`,
+    checkParameter: (path: string) => `动作参数：${path}`,
+    checkSource: (path: string) => `来源：${path}`,
+    checkUse: (path: string) => `同一个值还用在：${path}`,
+    checkBinding: (path: string) => `适用对象：${path}`,
+    checkBranch: (path: string, truth: boolean) => `条件：${path} ${truth ? '成立' : '不成立'}`,
+    checkConflict: '请核对这个值在使用前是否会修复。',
+    checkTypes: { missing: '缺失值', unknown: '未知类型', json: '有效的值' } as Record<string, string>,
+    typeChoice: '或',
     review: '请助手核对', reviewRequest: '请根据玩法要求核对这些疑点，用独立预期试算。保留有意的写法，修正确认的错误后用原场景复验。',
     reviewField: (field: string, names: string[]) => `没有找到「${field}」的定义或写入来源。${names.length ? '可核对的字段：' + names.join('、') : ''}`,
     reviewContext: '这里直接读取动作参数会得到空值。请核对判断条件。',

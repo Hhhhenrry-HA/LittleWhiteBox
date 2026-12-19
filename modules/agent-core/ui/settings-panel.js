@@ -7,7 +7,7 @@ import {
     normalizeAgentPreset,
 } from '../config.js';
 import { AGENT_API_ROLES, AGENT_API_COPY, AGENT_API_LABELS, rolePresetName, rolePreset, executionApi } from '../api-roles.js';
-import { applyPresetLibraryEdit, presetUsers } from '../preset-library.js';
+import { applyPresetLibraryEdit, planPresetDeletion } from '../preset-library.js';
 import { normalizeSavedModels } from '../model-catalog.js';
 import {
     resolveAgentPreset,
@@ -35,7 +35,7 @@ import { normalizeSampling } from '../sampling.js';
 import { readSamplingForm, syncSamplingForm, bindSamplingSettings, validateSamplingForm } from './sampling-settings.js';
 import { normalizeVertexConfig, vertexRuntimeFields, VERTEX_PROVIDER } from '../vertex-config.js';
 import { readVertexSettings, syncVertexSettings, bindVertexSettings, guardVertexImport } from './vertex-settings.js';
-import { MANUAL_MODEL_LABEL, syncHostedProviderHint } from './settings-markup.js';
+import { MANUAL_MODEL_LABEL, syncHostedProviderHint, syncPresetActions } from './settings-markup.js';
 
 function refillSelect(select, options, placeholderLabel = '') {
     select.replaceChildren();
@@ -427,7 +427,6 @@ export function createAgentSettingsPanel(deps = {}) {
         const presetNameInput = root.querySelector('#xb-assistant-preset-name');
         if ((!presetSelect && !isListLayout) || !presetNameInput) return;
         const presetOptions = getPresetNames().map(name => ({ value: name, label: name }));
-        const unused = presetOptions.filter(option => !presetUsers(state.config, option.value).length);
         presetNameInput.value = draft.currentPresetName;
         if (isListLayout) syncPresetList();
         for (const { value: scope } of AGENT_API_ROLES) {
@@ -439,14 +438,7 @@ export function createAgentSettingsPanel(deps = {}) {
             if (select) {
                 refillSelect(select, presetOptions, name ? '' : AGENT_API_COPY.unassigned);
                 select.value = name;
-                field('rename-preset').disabled = !name;
-                const remove = field('delete-preset');
-                refillSelect(remove, unused, AGENT_API_COPY.deletePreset);
-                remove.options[0].disabled = true;
-                remove.value = '';
-                remove.disabled = !unused.length;
-                remove.parentElement.title = unused.length ? AGENT_API_COPY.deletePreset : AGENT_API_COPY.noUnused;
-                remove.parentElement.style.opacity = unused.length ? '' : '0.45';
+                syncPresetActions(field, state.isBusy || state.configSave?.status === 'saving');
             }
             const preset = formPreset(scope, draft);
             const { provider } = preset;
@@ -500,12 +492,6 @@ export function createAgentSettingsPanel(deps = {}) {
         if (!pendingPresetSave && state.configSave?.status !== 'saving') return false;
         showToast?.('正在保存，请稍后再试');
         return true;
-    }
-
-    function confirmAction(message) {
-        return typeof window !== 'undefined' && typeof window.confirm === 'function'
-            ? window.confirm(message)
-            : true;
     }
 
     /**
@@ -576,8 +562,17 @@ export function createAgentSettingsPanel(deps = {}) {
 
     function deletePreset(root, name) {
         if (guardPresetBusy() || !name) return;
-        if (!confirmAction(`确定删除预设“${name}”？`)) return;
-        commitPresetChange(root, { type: 'delete', source: name });
+        let edit;
+        try { edit = planPresetDeletion(getSavedConfig(), name); }
+        catch (error) { showToast?.(describeError(error)); return; }
+        const dialog = root.querySelector('.xb-agent-preset-delete');
+        dialog.querySelector('h2').textContent = AGENT_API_COPY.deleteTitle(name);
+        dialog.querySelector('p').textContent = edit.roles.length ? AGENT_API_COPY.deleteEffect(edit.roles, edit.replacement) : '';
+        dialog.returnValue = '';
+        dialog.showModal();
+        dialog.addEventListener('close', () => {
+            if (dialog.returnValue === 'delete' && !guardPresetBusy()) commitPresetChange(root, edit);
+        }, { once: true });
     }
 
     function bindPresetList(root) {
@@ -839,18 +834,21 @@ export function createAgentSettingsPanel(deps = {}) {
             });
         });
 
+        const deletion = root.querySelector('.xb-agent-preset-delete');
+        // Let the native dialog cancel without dismissing the settings popover underneath.
+        deletion.addEventListener('keydown', event => {
+            if (event.key === 'Escape') event.stopPropagation();
+        });
+        for (const button of deletion.querySelectorAll('button')) {
+            button.addEventListener('click', () => deletion.close(button.getAttribute('value')));
+        }
         for (const { value: role } of AGENT_API_ROLES) {
             const button = action => root.querySelector(`#${connectionFieldPrefix(role)}-${action}`);
             button('preset-select')?.addEventListener('change', event => switchPreset(root, role, event.currentTarget.value));
             button('save')?.addEventListener('click', () => saveForm(root, role));
             button('new-preset')?.addEventListener('click', () => saveForm(root, role, true));
             button('rename-preset')?.addEventListener('click', () => renamePreset(root, scopedName(role)));
-            button('delete-preset')?.addEventListener('change', event => {
-                const select = event.currentTarget;
-                const name = select.value;
-                select.value = '';
-                deletePreset(root, name);
-            });
+            button('delete-preset')?.addEventListener('click', () => deletePreset(root, scopedName(role)));
         }
     }
 

@@ -5,6 +5,8 @@ import { connectionFieldPrefix } from './connection-fields.js';
 import { getDirectProvider, getProviderLabel, PROVIDER_OPTIONS } from '../provider-resolution.js';
 import { AGENT_IMAGE_INPUT_COPY, AGENT_PERMISSION_MODE_LABEL, LOGISTICS_API_LABEL } from '../config.js';
 import { AGENT_API_COPY, AGENT_API_ROLES } from '../api-roles.js';
+import { PRESET_LIBRARY_COPY } from '../preset-library.js';
+import { extensionFolderPath } from '../../../core/constants.js';
 
 export function agentApiOptionsMarkup() {
     return AGENT_API_ROLES.map(({ value, label }) => `<option value="${value}">${label}</option>`).join('');
@@ -195,6 +197,17 @@ export function syncConfigSaveButton(button, configSave, { className = 'xb-assis
     button.innerHTML = buildPresetActionIcon(getAgentConfigSaveIconName(configSave));
 }
 
+export function syncPresetActions(field, busy) {
+    const select = field('preset-select');
+    if (!select) return;
+    const hasSelection = !!select.value;
+    field('rename-preset').disabled = busy || !hasSelection;
+    const remove = field('delete-preset');
+    const last = hasSelection && select.options.length === 1;
+    remove.disabled = busy || !hasSelection || last;
+    remove.title = last ? PRESET_LIBRARY_COPY.last : AGENT_API_COPY.deletePreset;
+}
+
 export function syncAgentSettingsPanelFeedback(root, options = {}) {
     if (!root?.querySelector) return;
     const {
@@ -218,9 +231,7 @@ export function syncAgentSettingsPanelFeedback(root, options = {}) {
         for (const action of ['preset-select', 'new-preset', 'pull-models']) {
             field(action)?.toggleAttribute('disabled', isBusy);
         }
-        field('rename-preset')?.toggleAttribute('disabled', isBusy || !field('preset-select').value);
-        const remove = field('delete-preset');
-        remove?.toggleAttribute('disabled', isBusy || remove.options.length <= 1);
+        syncPresetActions(field, saveDisabled);
     }
     const toast = root.querySelector('#xb-assistant-toast');
     if (toast) toast.textContent = normalizedLoadError || String(inlineToastText || '');
@@ -250,7 +261,6 @@ export function buildAgentSettingsPanelMarkup(options = {}) {
     const normalizedLoadError = String(configLoadError || '').trim();
     const saveButton = getAgentConfigSaveButtonState(configSave);
     const saveDisabled = isBusy || !!normalizedLoadError || String(configSave?.status || '') === 'saving' ? 'disabled' : '';
-    const deleteDisabled = isBusy ? 'disabled' : '';
     const normalizedPage = showLogisticsSettings && activePage === 'logistics' ? 'logistics' : showDelegateSettings && activePage === 'delegate' ? 'delegate' : 'main';
     const mainActive = normalizedPage === 'main';
     const delegateActive = normalizedPage === 'delegate';
@@ -308,10 +318,7 @@ export function buildAgentSettingsPanelMarkup(options = {}) {
                 <button id="${id}-new-preset" type="button" class="xb-assistant-icon-button" title="新增预设" aria-label="新增预设" ${isBusy ? 'disabled' : ''}>${buildPresetActionIcon('add')}</button>
                 <button id="${id}-rename-preset" type="button" class="xb-assistant-icon-button" title="重命名预设" aria-label="重命名预设" ${isBusy ? 'disabled' : ''}>${buildPresetActionIcon('rename')}</button>
                 ${saveIcon(id)}
-                <span class="xb-assistant-icon-button" style="position:relative" title="${AGENT_API_COPY.deletePreset}">
-                    ${buildPresetActionIcon('delete')}
-                    <select id="${id}-delete-preset" aria-label="${AGENT_API_COPY.deletePreset}" style="position:absolute;inset:0;width:100%;height:100%;min-width:0;min-height:0;opacity:0;cursor:pointer" ${deleteDisabled}></select>
-                </span>
+                <button id="${id}-delete-preset" type="button" class="xb-assistant-icon-button" title="${AGENT_API_COPY.deletePreset}" aria-label="${AGENT_API_COPY.deletePreset}" aria-haspopup="dialog" disabled>${buildPresetActionIcon('delete')}</button>
             </div>
         </div>`;
     };
@@ -328,6 +335,15 @@ export function buildAgentSettingsPanelMarkup(options = {}) {
 
     return `
         <section class="xb-assistant-config">
+            <link rel="stylesheet" href="/${encodeURI(extensionFolderPath)}/modules/agent-core/ui/preset-delete.css">
+            <dialog class="xb-agent-preset-delete" aria-labelledby="xb-agent-preset-delete-title" aria-describedby="xb-agent-preset-delete-effect">
+                <h2 id="xb-agent-preset-delete-title"></h2>
+                <p id="xb-agent-preset-delete-effect"></p>
+                <div>
+                    <button type="button" value="cancel" autofocus>${AGENT_API_COPY.cancel}</button>
+                    <button type="button" value="delete">${AGENT_API_COPY.remove}</button>
+                </div>
+            </dialog>
             <fieldset class="xb-assistant-config-fields" data-xb-agent-config-fields ${normalizedLoadError || configSave?.status === 'saving' ? 'disabled' : ''}>
             ${executionScope ? `<div class="xb-agent-execution">
                 <label class="xb-agent-execution-choice"><span>${AGENT_API_COPY.execution}</span><select data-agent-execution="${escapeHtml(executionScope)}">${agentApiOptionsMarkup()}</select></label>

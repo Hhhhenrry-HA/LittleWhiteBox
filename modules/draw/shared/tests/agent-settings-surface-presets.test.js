@@ -5,6 +5,7 @@ import { parseHTML } from 'linkedom';
 import { buildDrawAgentSettingsSurfaceMarkup, createDrawAgentSettingsSurface } from '../agent-settings-surface.js';
 import { buildAgentSettingsPanelMarkup } from '../../../agent-core/ui/settings-markup.js';
 import { mergeSharedAgentSettings } from '../../../agent-core/settings-repository.js';
+import { installPresetDialog } from '../../../agent-core/tests/helpers/preset-dialog.js';
 
 // Product contract from 4bec3cc5: drawing uses the repository-wide Agent API
 // dropdown and actions, not the drawable parameter presets' sortable list.
@@ -41,7 +42,6 @@ for (const [operation, editing] of [
         const originals = Object.fromEntries(['document', 'window', 'CustomEvent'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
         Object.assign(globalThis, { document, window, CustomEvent: window.CustomEvent });
         window.prompt = () => 'C';
-        window.confirm = () => true;
         let stored = { currentPresetName: 'A', presets: {
             A: { provider: 'openai-compatible', model: 'saved' },
             B: {},
@@ -78,9 +78,13 @@ for (const [operation, editing] of [
         assert.deepEqual(Array.from(root.querySelectorAll('#xb-assistant-preset-select option')).map(option => option.value).filter(Boolean), ['A', 'B']);
         assert.equal(root.querySelector('#xb-assistant-preset-list'), null);
         if (operation === 'delete') {
-            const remove = root.querySelector('#xb-assistant-delete-preset');
-            remove.value = 'B';
-            remove.dispatchEvent(new window.Event('change'));
+            const dialog = installPresetDialog(root, window);
+            click('#xb-assistant-delete-preset');
+            assert.equal(dialog.open, true);
+            assert.equal(submitted, undefined);
+            click('.xb-agent-preset-delete [value="delete"]');
+            assert.equal(submitted.currentPresetName, 'B');
+            assert.deepEqual(Object.keys(submitted.presets), ['B']);
         } else click({
             rename: '#xb-assistant-rename-preset',
             create: '#xb-assistant-new-preset',

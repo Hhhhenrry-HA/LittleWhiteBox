@@ -6,6 +6,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { parseHTML } from 'linkedom';
 import { compileDefinition } from '../definition/compile.js';
+import { inspectDefinition } from '../definition/inspection.js';
 import { digest } from '../definition/digest.js';
 import { modelSource } from '../definition/stages.js';
 import { diagnostic, reject } from '../engine/diagnostics.js';
@@ -362,6 +363,123 @@ test('copied inputs keep the original operand through a sibling conversion and l
         const good = await settle(compiled, d.initial, [ops[0], submit(4), ...ops.slice(2)], { stage: 'after', full });
         assert.deepEqual(accepted(good).state, { ...d.initial, record: { score: 4, level: 1 }, pending: { score: 2, level: 1 } });
     }
+});
+
+// 21A: only the resource declaring a field can determine whether retrying it can help.
+// Confusing it with a namesake can lose a valid correction or spend the entire retry budget.
+test('input and destination keep their own declaration across a reference', async t => {
+    const box = (field: object) => ({ type: 'object', properties: { n: field }, required: ['n'] });
+    const root = (field: object) => ({ type: 'object', properties: { box: field }, required: ['box'] });
+    const choices = (canFix: boolean) => ({ type: 'integer', enum: canFix ? [7, 8] : [8] });
+    const bound = (canFix: boolean) => ({ type: 'integer', maximum: canFix ? 7 : 5 });
+    const submit = (n: number) => ({ box: { n } });
+    for (const input of [true, false]) {
+        for (const sibling of [true, false]) {
+            for (const canFix of [true, false]) {
+                await t.test([input ? 'input' : 'destination', sibling ? 'sibling' : 'inner', canFix ? 'correct' : 'stop'].join(' '), async () => {
+                    const bundle = card(false), d = bundle.definition, action = d.actions[0];
+                    const field = input ? choices : bound;
+                    const declaration = box({ $ref: '#/$defs/limit' });
+                    const inner = { ...(sibling ? { type: 'object' } : declaration),
+                        $id: 'https://example.test/inner', $defs: { limit: field(sibling ? !canFix : canFix) } };
+                    const schema = { ...root({ ...(sibling ? declaration : {}), $ref: '#/$defs/inner' }),
+                        $defs: { inner, limit: field(sibling ? canFix : !canFix) } };
+                    d.schema = input ? root(box(bound(true))) : schema;
+                    d.initial = submit(5);
+                    d.scopes = {};
+                    action.parameters = input ? schema : root(box(choices(true)));
+                    action.effects = [{ path: ['box', 'n'], value: { param: ['box', 'n'] } }];
+                    const compiled = compileDefinition(bundle);
+                    const trial = (n: number) => settle(compiled, d.initial, [{ action: action.id, params: submit(n) }], { stage: 'after' });
+                    const issue = (await trial(8)).diagnostics[0];
+                    assert.equal((await trial(7)).ok, canFix);
+                    assert.equal(issue.code, 'state-schema');
+                    assert.equal(issue.blame, canFix ? 'input' : 'definition');
+                    assert.deepEqual(issue.parameterInputs, canFix ? [['box', 'n']] : undefined);
+                    for (const inspect of [false, true]) {
+                        if (inspect) {inspectDefinition(bundle);}
+                        const run = await update(bundle, [submit(8), submit(7)]);
+                        assert.equal(run.requests.length, canFix ? 2 : 1);
+                        assert.equal(run.after.saves - run.counts.saves, canFix ? 1 : 0);
+                        if (canFix) {
+                            const feedback = JSON.parse(String(run.requests[1].messages.at(-1)?.content).split('\n\n').at(-1)!);
+                            assert.deepEqual(feedback.errors[0].diagnostics[0].inputs, [{ operation: 0, path: ['params', 'box', 'n'] }]);
+                            assert.deepEqual(accepted(run.result).state, submit(7));
+                            assert.deepEqual(run.saved.state, submit(7));
+                            assert.equal(run.saved.records[1].entries.length, 1);
+                        } else {assert.deepEqual(run.saved, run.original);}
+                    }
+                });
+            }
+        }
+    }
+});
+
+// 21A: only simultaneous, still-effective restrictions may stop a correction.
+// Confusing an alternative, a replaced value or a second live copy wastes requests or loses a valid save.
+test('schema repair follows the failing branch and the surviving copies of the same input', async t => {
+    const integer = { type: 'integer' }, upper = { ...integer, maximum: 6 };
+    const low = { type: 'object', properties: { x: { $ref: '#/$defs/upper' } } };
+    const other = { type: 'object', properties: { y: { const: 9 } } };
+    const q = { param: ['q'] };
+    const common = { type: 'object', $defs: { upper, other }, properties: { x: integer, y: integer, z: { const: 1 } } };
+    for (const mode of ['alternative', 'independent', 'shared', 'replaced', 'conditional', 'inactive']) {
+        await t.test(mode, async () => {
+            const bundle = card(false), d = bundle.definition, action = d.actions[0];
+            d.initial = { x: 6, y: 9, z: 1 };
+            d.scopes = {};
+            action.parameters = { type: 'object', properties: { q: { enum: [7, 6] }, extra: integer }, required: ['q'] };
+            action.effects = [{ path: ['x'], value: q },
+                { path: ['z'], value: mode === 'independent' ? { literal: 0 } : { param: ['extra'] } }];
+            if (mode === 'alternative' || mode === 'independent') {
+                d.schema = { ...common, anyOf: [low, { $ref: '#/$defs/other' }] };
+                action.effects.push({ path: ['y'], value: { literal: 0 } });
+            } else {
+                d.schema = { type: 'object', properties: { x: upper, y: { ...integer, minimum: 7 } } };
+                action.effects.push({ path: ['y'], value: q });
+                if (mode !== 'shared') {
+                    const when = mode === 'conditional' ? { op: 'eq' as const, args: [{ get: ['x'] }, { literal: 6 }] }
+                        : { literal: mode === 'replaced' };
+                    d.triggers = [{ id: 'repair', description: 'repair', timing: 'batch', when,
+                        effects: [{ path: ['y'], value: { literal: 9 } }] }];
+                }
+            }
+            const canFix = ['alternative', 'replaced', 'conditional'].includes(mode);
+            const run = await update(bundle, [{ q: 7, extra: 1 }, { q: 6, extra: 1 }]);
+            assert.equal(run.requests.length, canFix ? 2 : 1);
+            assert.equal(run.after.saves - run.counts.saves, canFix ? 1 : 0);
+            if (canFix) {
+                const feedback = JSON.parse(String(run.requests[1].messages.at(-1)?.content).split('\n\n').at(-1)!);
+                assert.deepEqual(feedback.errors[0].diagnostics[0].inputs, [{ operation: 0, path: ['params', 'q'] }]);
+                assert.deepEqual(accepted(run.result).state, { x: 6, y: mode === 'alternative' ? 0 : 9, z: 1 });
+            } else {
+                assert.equal(run.result.diagnostics[0].blame, 'definition');
+                assert.deepEqual(run.saved, run.original);
+            }
+        });
+    }
+});
+
+// S01: a same-named outer bound must not discard an input correction or charge for a second save.
+test('nested resources leave the updater a valid correction for the inner maximum', async () => {
+    const bundle = card(false), d = bundle.definition, action = d.actions[0];
+    const limits = (maximum: number) => ({ limit: { anyOf: [{ type: 'integer', maximum }] } });
+    d.schema = { type: 'object', $defs: limits(5), properties: {
+        box: { $id: 'https://example.test/inner', type: 'object', $defs: limits(7),
+            properties: { n: { $ref: '#/$defs/limit/anyOf/0' } } },
+    } };
+    d.initial = { box: { n: 5 } }; d.scopes = {};
+    action.parameters = { type: 'object', properties: { q: { type: 'integer', enum: [7, 8] } }, required: ['q'] };
+    action.effects = [{ path: ['box', 'n'], value: { param: ['q'] } }];
+    assert.deepEqual(inspectDefinition(bundle).warnings.map(i => [i.finding, i.constraint]), [
+        ['risk', { keyword: 'maximum', params: { limit: 7 }, actual: 8 }],
+    ]);
+    const run = await update(bundle, [{ q: 8 }, { q: 7 }]);
+    assert.equal(run.requests.length, 2);
+    const feedback = JSON.parse(String(run.requests[1].messages.at(-1)?.content).split('\n\n').at(-1)!);
+    assert.deepEqual(feedback.errors[0].diagnostics[0].inputs, [{ operation: 0, path: ['params', 'q'] }]);
+    assert.equal(run.after.saves - run.counts.saves, 1);
+    assert.deepEqual(accepted(run.result).state, { box: { n: 7 } });
 });
 
 test('all blocking constraints decide together, including admissible values from the same raw input', async () => {
