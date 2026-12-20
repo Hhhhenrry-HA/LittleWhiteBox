@@ -12677,7 +12677,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/tavern/tests/session-db.test.ts",
       "relativePath": "modules/tavern/tests/session-db.test.ts",
       "extension": ".ts",
-      "sizeBytes": 392795
+      "sizeBytes": 393179
     },
     {
       "source": "littlewhitebox",
@@ -24290,7 +24290,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/tests/summary-completion.test.js",
       "relativePath": "modules/xiaobai-os/tests/summary-completion.test.js",
       "extension": ".js",
-      "sizeBytes": 7616
+      "sizeBytes": 8107
     },
     {
       "source": "littlewhitebox",
