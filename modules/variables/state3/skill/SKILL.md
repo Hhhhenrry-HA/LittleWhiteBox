@@ -75,6 +75,14 @@ Each consequence takes effect in one place, including with [tools and scripts](<
 
 `access[].direct` governs direct edits, and `stages` limits what a stage can submit; neither recognizes two submissions as the same event. For a once-only outcome, check a lasting fact in `requires` or the trigger's `when` and update it with the outcome.
 
+### What does the updater need to supply?
+
+Design actions that a small update model can call reliably every turn. Resolve complexity when authoring the rules so the updater can recognize an event and submit it without knowing how the action works internally.
+
+Shape each action around an event the player would name. One call supplies only the facts and choices the rules cannot determine from state. The card's rules and the engine handle calculations, validation, permission checks, linked changes and bookkeeping.
+
+For each parameter, ask what two possible events it distinguishes given the same state and other inputs. Keep the distinction when it matters to play. If the rules already determine the answer, compute it there. In the [equipment starter](<../definition/example.ts>), `unequip` needs no parameters: the rules check the slot, lower the health limit and cap current health.
+
 ### When each result becomes known
 
 The required `updates` array declares `before`, `after`, or both. Decide with the author which outcomes prose must already know and which need the completed reply.
@@ -201,6 +209,7 @@ For each managed fact this work affects, trace what the RP model receives → wh
 - **Knowledge:** required information the passage leaves unknown needs a representation the schema allows. Initial values need an author-defined basis. Keep setting facts distinct from what each character has learned, following the [card's knowledge scope](<../../../card-workspace/skill/references/prompt-organization.md#give-rules-and-knowledge-an-explicit-scope>).
 - **Coverage:** separate conditions the definition enforces from judgements left to the updater; a valid submission can still record the wrong story fact.
 - **Can the updater construct the action?** From the stage's request alone, identify the action, variant, exact nested keys, ID sources, units and required values. Compare that input with what the rule consumes, including functions. Put missing input details in the parameter schema and explain when to use each variant. Test the reconstructed input. In an authorized preview, check what actually reaches the updater, including the offered tool format.
+- **Could the call be simpler?** Walk through a routine turn from the passage to the submission. If the updater must navigate unrelated options, rebuild a stored object or coordinate several writes for one event, simplify the [action inputs](<#what-does-the-updater-need-to-supply>) and rerun the same gameplay trials.
 - **Mixed events:** try one passage that recalls a settled event, completes a new one and discusses a third. Check exactly which event was submitted, what changed and what the next reply receives.
 
 Review these relationships in the card text before live trials. In the isolated turn, inspect the actual inputs, reply, submission, settled state and the next RP request. Compare a passage that establishes a transition with one that leaves it pending, and repeat the route after a correction.

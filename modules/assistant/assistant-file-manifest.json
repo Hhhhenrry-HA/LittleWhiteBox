@@ -196,7 +196,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/SUMMARY.md",
       "relativePath": "docs/user/SUMMARY.md",
       "extension": ".md",
-      "sizeBytes": 961
+      "sizeBytes": 973
     },
     {
       "source": "littlewhitebox",
@@ -252,7 +252,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/index.md",
       "relativePath": "docs/user/index.md",
       "extension": ".md",
-      "sizeBytes": 4175
+      "sizeBytes": 4166
     },
     {
       "source": "littlewhitebox",
@@ -343,21 +343,21 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/variables-v3-external.md",
       "relativePath": "docs/user/variables-v3-external.md",
       "extension": ".md",
-      "sizeBytes": 10750
+      "sizeBytes": 15709
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/variables-v3.md",
       "relativePath": "docs/user/variables-v3.md",
       "extension": ".md",
-      "sizeBytes": 35039
+      "sizeBytes": 43935
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/variables.md",
       "relativePath": "docs/user/variables.md",
       "extension": ".md",
-      "sizeBytes": 17211
+      "sizeBytes": 17214
     },
     {
       "source": "littlewhitebox",
@@ -14189,7 +14189,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/skill/SKILL.md",
       "relativePath": "modules/variables/state3/skill/SKILL.md",
       "extension": ".md",
-      "sizeBytes": 26385
+      "sizeBytes": 27595
     },
     {
       "source": "littlewhitebox",
