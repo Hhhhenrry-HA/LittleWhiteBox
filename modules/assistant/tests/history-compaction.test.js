@@ -1,3 +1,4 @@
+import { normalizeAgentConfig } from '../../agent-core/config.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHistoryCompactionController } from '../app-src/runtime/history-compaction.js';
@@ -16,14 +17,14 @@ import { createAssistantRuntime } from '../app-src/runtime.js';
 // (lost work / invalid provider requests); use one visible operation even for chunked summaries.
 const message = (role, content) => ({ role, content });
 const batch = id => [{ role: 'assistant', toolCalls: [{ id, name: 'Write', arguments: '{}' }] }, { role: 'tool', toolCallId: id, content: 'ok' }];
-test('raw history never exceeds 15% or the remaining input capacity, even by one token', () => {
+test('one crossing batch survives intact within the ceiling and the available room', () => {
     const user = message('user', '开始写我的卡');
     const older = message('user', 'Previous');
     const big = batch('large');
     const recent = ['a', 'b', 'c'].flatMap(batch);
     const messages = [older, user, ...big, ...recent];
     // The three recent pairs cost 100. The pinned user is already in the fixed request.
-    for (const [cost, capacity, kept] of [[50, 200, true], [51, 200, false], [50, 149, false]]) {
+    for (const [cost, capacity, kept] of [[50, 200, true], [51, 200, true], [150, 300, true], [151, 300, false], [50, 149, false]]) {
         const { archived, retained } = selectCompactionRange(messages, [1, 900, cost - 1, 1, 20, 10, 20, 10, 30, 10], 1000, capacity);
         assert.deepEqual(archived, kept ? [older] : [older, ...big]);
         assert.deepEqual(retained, [user, ...(kept ? big : []), ...recent]);
@@ -37,7 +38,7 @@ test('raw history never exceeds 15% or the remaining input capacity, even by one
 test('recent raw evidence crosses the latest user only when newer batches leave room', () => {
     const earlier = message('user', 'Original task'), current = message('user', '开始干活');
     const before = batch('before-user'), after = batch('after-user');
-    for (const [newer, cost, keepBefore] of [[[], [], true], [after, [20, 60], true], [after, [20, 61], false], [after, [20, 130], false]]) {
+    for (const [newer, cost, keepBefore] of [[[], [], true], [after, [20, 60], true], [after, [20, 61], true], [after, [20, 130], false]]) {
         const { archived, retained, priorCount } = selectCompactionRange(
             [earlier, ...before, current, ...newer], [1000, 10, 60, 500, ...cost], 1000);
         assert.deepEqual(retained, [...(keepBefore ? before : []), current, ...newer]);
@@ -65,6 +66,57 @@ function harness(respond, options = {}) {
     const adapter = { chat: async request => { requests.push(request); return respond(request, requests.length); } };
     return { state, requests, stages, adapter, run: (signal, options) => controller.ensureContextBudget(adapter, signal, options), saves: () => saves };
 }
+
+// Pruning unseen results can repeat expensive tools; pinning the whole turn can block a retry.
+test('only the outstanding parallel batch stays mandatory through repeated preparation', async () => {
+    const h = harness(() => summaryResult('combined'));
+    const user = message('user', 'continue');
+    const [oldCall, oldResult] = batch('seen');
+    oldResult.content = 'already reviewed '.repeat(400);
+    const [call, first] = batch('left');
+    const [other, second] = batch('right');
+    call.toolCalls.push(...other.toolCalls);
+    first.content = 'left '.repeat(500);
+    second.content = 'right '.repeat(500);
+    const outstanding = [call, first, second];
+    h.state.messages = [user, oldCall, oldResult, ...outstanding];
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const prepared = await h.run(undefined, { unseenBatchSize: outstanding.length });
+        assert.deepEqual(prepared.slice(-2).map(m => m.content), [first.content, second.content]);
+        assert.deepEqual(h.state.messages, [user, ...outstanding]);
+    }
+    assert.equal(h.saves(), 1);
+});
+
+// An unsendable packet must not spend a summary request or discard evidence.
+test('disabled compaction and an oversized outstanding batch both preserve the original history', async () => {
+    for (const disabled of [true, false]) {
+        const h = harness(() => assert.fail(), { compactionThreshold: () => disabled ? null : 3000 });
+        if (!disabled) h.state.messages.at(-1).content = 'large receipt '.repeat(4000);
+        const original = structuredClone(h.state.messages);
+        await assert.rejects(h.run(undefined, { unseenBatchSize: 2 }), { code: 'assistant_context_over_budget' });
+        assert.deepEqual(h.state.messages, original);
+        assert.equal(h.requests.length, 0);
+        assert.equal(h.saves(), 0);
+    }
+});
+
+// Losing a delivered answer among tool arguments drops the basis of later comparisons.
+test('completed answers reach the summary once, alongside evidence from the same batch', async () => {
+    const h = harness(() => summaryResult('combined'));
+    const answer = 'first-topic-conclusion';
+    const [request, result] = batch('other');
+    result.content = 'parallel-evidence';
+    request.toolCalls.push({ id: 'reply', name: 'deliver_response', arguments: JSON.stringify({ body: answer }) });
+    h.state.messages = [message('user', 'first topic'), request, result,
+        { role: 'tool', toolName: 'deliver_response', toolCallId: 'reply', content: JSON.stringify({ ok: true }) },
+        message('user', 'next topic')];
+    await h.run(undefined, { manual: true });
+    const source = summarySource(h.requests[0]);
+    assert.equal(source.split(answer).length, 2);
+    assert.ok(source.includes('parallel-evidence'));
+    assert.ok(!source.includes('deliver_response'));
+});
 
 test('a later receipt updates a chunked handoff once and is still replayed verbatim', async () => {
     const h = harness(request => summaryResult(summarySource(request).includes('check-passed') ? 'verified' : 'pending'));
@@ -104,7 +156,7 @@ for (const fits of [true, false]) test(`auto compaction reuses a paid archive wh
     const memory = '字'.repeat(fits ? 100 : 800);
     const h = harness((_, n) => summaryResult(n === 1 ? memory : 'verified'), {
         getActiveProviderConfig: () => ({ provider: 'openai-compatible', maxTokens: 1000 }),
-        compactionThreshold: () => 3500, requestInputLimit: preset => preset ? 4000 : 16000,
+        compactionThreshold: () => 3500, requestInputLimit: preset => preset ? 4000 : 13000,
     });
     const old = batch('old'), latest = batch('latest');
     old[1].content = 'earlier '.repeat(650);
@@ -240,14 +292,15 @@ test('manual compression takes one logistics snapshot per run; an unavailable lo
     let resolutions = 0, chunks = 0;
     const cheap = { provider: 'openai-compatible', model: 'Cheap', maxTokens: 1000, temperature: 0.65,
         reasoning: { mode: 'off' }, sampling: { topP: { enabled: true, value: 0.8 } } };
-    const config = { currentPresetName: 'main', presets: { main: { model: 'Main' }, cheap }, logisticsPresetName: 'cheap', compactionApi: 'logistics' };
+    const config = normalizeAgentConfig({ currentPresetName: 'main', presets: { main: { model: 'Main' }, cheap }, logisticsPresetName: 'cheap', compactionApi: 'logistics' });
+    const id = config.selections.compaction;
     const options = {
         getCompactionProviderConfig() { resolutions++; return resolveCompactionProviderConfig(config); },
         createAdapter(selected) {
             assert.equal(selected.model, 'Cheap');
             assert.deepEqual(selected.sampling, cheap.sampling);
             return { async chat(request) {
-                chunks++; config.logisticsPresetName = '';
+                chunks++; config.selections.compaction = '';
                 assert.equal(request.temperature, 0.65);
                 assert.equal(request.reasoning.mode, 'off');
                 return summaryResult('supplied by Cheap');
@@ -259,15 +312,15 @@ test('manual compression takes one logistics snapshot per run; an unavailable lo
     assert.ok(chunks > 1);
     assert.equal(resolutions, 1);
     assert.equal(currentHistorySummary(h.state), 'supplied by Cheap');
-    for (const name of ['', 'cheap']) {
-        config.logisticsPresetName = name;
+    for (const name of ['', id]) {
+        config.selections.compaction = name;
         const broken = harness(assert.fail, { ...options, createAdapter: () => ({ async chat() { throw new Error('unavailable'); } }) });
         const original = structuredClone(broken.state.messages);
-        await assert.rejects(broken.run(new AbortController().signal, { manual: true }), name ? /unavailable/ : /后勤 API/);
+        await assert.rejects(broken.run(new AbortController().signal, { manual: true }), name ? /unavailable/ : Error);
         assert.deepEqual(broken.state.messages, original);
         assert.equal(currentHistorySummary(broken.state), 'original memory');
     }
-    assert.equal(resolveCompactionProviderConfig({ ...config, compactionApi: 'main' }), null);
+    assert.equal(resolveCompactionProviderConfig({ ...config, selections: {} }), null);
 });
 
 // Manual action contracts (paid requests / lost conversation): below the threshold,

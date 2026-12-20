@@ -14,6 +14,7 @@ import { preserveToolThinking, replayAfterPrefixChange } from '../../../agent-co
 import { summaryRecordLines } from '../../../agent-core/runtime/summary-chunks.js';
 import { estimateConversationTokens, estimateMessageTokenCosts } from '../../../agent-core/runtime/context-tokens.js';
 import { projectModelHistory } from '../state/message-history.js';
+import { projectDeliveredAnswers } from '../../plugins/delivery/history.js';
 import { TOOL_RESULT_READ } from '../../../agent-core/runtime/tool-result-contract.js';
 
 export function splitMessagesIntoTurns(messages = []) {
@@ -99,10 +100,10 @@ export function createHistoryCompactionController(deps) {
     }
 
     function summaryRecords(messages) {
-        return projectModelHistory(messages).filter(message =>
+        return projectDeliveredAnswers(projectModelHistory(messages)).filter(message =>
             (message.role !== 'tool' || message.toolName !== PLAN_WRITE)
-            && (message.role !== 'assistant' || message.content?.trim() || !message.toolCalls?.length
-                || message.toolCalls.some(call => call.name !== PLAN_WRITE)));
+            && (message.role !== 'assistant' || message.content?.trim()
+                || message.toolCalls?.some(call => call.name !== PLAN_WRITE)));
     }
 
     async function submitSummary({ adapter, providerConfig }, { request, tokens }, signal) {
@@ -225,12 +226,15 @@ export function createHistoryCompactionController(deps) {
         const tools = options.requestTools ?? getToolDefinitions();
         updateContextStats(original, tools);
         const before = state.contextStats.usedTokens;
-        if (!options.manual && before <= compactionThreshold()) return original;
-
         const limit = requestInputLimit();
         const checkLimit = used => {
             if (used > limit) throw Object.assign(new Error(ACTIVITY_COPY.contextFull(used, limit)), { code: 'assistant_context_over_budget' });
         };
+        const threshold = compactionThreshold();
+        if (!options.manual && (threshold === null || before <= threshold)) {
+            checkLimit(before);
+            return original;
+        }
         const providerConfig = getActiveProviderConfig();
         // DeepSeek Messages requires the whole tool turn even after a summary.
         // Use the same projection for the tail budget and the saved checkpoint.
@@ -238,8 +242,10 @@ export function createHistoryCompactionController(deps) {
         const count = messages => estimateConversationTokens({ messages, tools, providerConfig });
         const userIndex = context.findLastIndex(message => message.role === 'user');
         const pinned = context[userIndex];
-        const pinnedMessages = options.pinnedMessages ?? [];
-        const fixed = count(toProviderMessages([...(pinned ? [pinned] : []), ...pinnedMessages], { ...options, historySummary: '', estimateImages: true }));
+        const pinnedMessages = [...(options.pinnedMessages ?? [])];
+        if (options.unseenBatchSize) pinnedMessages.push(...context.slice(-options.unseenBatchSize));
+        const required = afterSummary(pinned ? [pinned, ...pinnedMessages] : pinnedMessages);
+        const fixed = count(toProviderMessages(required, { ...options, historySummary: '', estimateImages: true }));
         checkLimit(fixed);
         function autoRange() {
             // A summary can share the first user's wire message; only raw history spends the tail allowance.
@@ -289,7 +295,7 @@ export function createHistoryCompactionController(deps) {
                 // A sendable original can simply skip an unhelpful summary. Manual mode never prunes the current turn.
                 if (after <= limit || before <= limit || !selectRange || !range.retainedTokens) break;
                 // When the mandatory input and handoff fit below the trigger, don't pay again on the next short turn.
-                const trigger = compactionThreshold();
+                const trigger = threshold ?? limit;
                 const target = after - range.retainedTokens <= trigger ? Math.min(limit, trigger) : limit;
                 const smaller = selectRange(Math.max(0, range.retainedTokens - (after - target)));
                 if (smaller.archived.length <= range.archived.length) break;

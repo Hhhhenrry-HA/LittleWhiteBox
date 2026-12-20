@@ -32,6 +32,7 @@ export function state3JsApiNamespace(api: unknown, signal?: AbortSignal): Readon
 function mapDraftPaths(draft: Draft & { paths?: string[] }, map: (path: string) => string) {
     return { ...draft, root: map(draft.root),
         ...(draft.paths ? { paths: draft.paths.map(map) } : {}),
+        ...(draft.warnings ? { warnings: draft.warnings.map(item => ({ ...item, path: map(item.path) })) } : {}),
         files: draft.files.map(file => ({ ...file, path: map(file.path) })),
     };
 }

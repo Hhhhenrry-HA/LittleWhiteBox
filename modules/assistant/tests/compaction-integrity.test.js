@@ -36,7 +36,7 @@ function harness({ messages, summary = '', threshold = 2500, inputLimit = 5000, 
     const adapter = { chat: async request => {
         requests.push(request); return respond(request, requests.length);
     } };
-    return { state, requests, saved, run: signal => controller.ensureContextBudget(adapter, signal) };
+    return { state, requests, saved, run: (signal, options) => controller.ensureContextBudget(adapter, signal, options) };
 }
 
 test('an archived delegation hands saved paths and unpaid recovery handles to the next model request', async () => {
@@ -70,7 +70,7 @@ test('an archived web page still identifies exactly where to resume the same fet
     const pages = createWebResults(() => 'archive-fixture');
     const first = pages.project({ ok: true, results: [{ text: 'x'.repeat(15000) + 'END-OF-SOURCE' }] });
     const { reference, nextOffset } = first.data;
-    const h = harness({ inputLimit: 15000, threshold: 2000, format: formatToolResultDisplay,
+    const h = harness({ inputLimit: 12000, threshold: 2000, format: formatToolResultDisplay,
         messages: [{ role: 'assistant', toolCalls: [{ id: 'fetch', name: TOOL_NAMES.WEB_FETCH, arguments: '{}' }] },
             { role: 'tool', toolName: TOOL_NAMES.WEB_FETCH, toolCallId: 'fetch', content: JSON.stringify(first) }],
         respond(request) {
@@ -128,6 +128,26 @@ for (const provider of ['anthropic', 'sillytavern-claude']) test(provider + ' re
     assert.deepEqual(result.filter(m => m.role === 'tool').map(m => m.content), recent.slice(1).map(m => m.content));
     assert.deepEqual(result.find(m => m.tool_calls).providerPayload.anthropicContent, recent[0].providerPayload.anthropicContent.slice(2));
     assert.deepEqual(recent[0].providerPayload.anthropicContent.slice(0, 2).map(b => b.type), ['redacted_thinking', 'thinking']);
+});
+
+// Lost work / paid failure: the unseen batch must fit the actual replay, including any mandatory thinking.
+for (const model of ['claude-sonnet-4-5', 'deepseek-v4-flash']) test(model + ' prices the unread batch as replayed after a checkpoint', async () => {
+    const unread = cycle('unread', 14000);
+    unread[0].providerPayload.anthropicContent[0].thinking = 't'.repeat(17000);
+    const h = harness({ model, messages: [...cycle('old', 12000), ...unread], inputLimit: 8000 });
+    const run = () => h.run(undefined, { unseenBatchSize: unread.length });
+    if (model === 'deepseek-v4-flash') {
+        await assert.rejects(run(), { code: 'assistant_context_over_budget' });
+        assert.equal(h.requests.length, 0);
+        assert.equal(h.saved.length, 0);
+        return;
+    }
+    const next = await run();
+    for (const messages of [next, h.saved.at(-1).messages]) {
+        assert.deepEqual(messages.filter(m => m.role === 'tool').map(m => m.content), unread.slice(1).map(m => m.content));
+        assert.deepEqual(messages.find(m => m.role === 'assistant').providerPayload.anthropicContent,
+            unread[0].providerPayload.anthropicContent.slice(1));
+    }
 });
 
 // A request full of signed thinking still needs a real checkpoint; the next legal request must retain the newest receipts.

@@ -1,5 +1,4 @@
 import { diagnostic } from '../engine/diagnostics.js';
-import { AGENT_API_LABELS, AGENT_API_COPY } from '../../../agent-core/api-roles.js';
 import { CONTEXT_COPY } from '../../shared/context-copy.js';
 import { UPDATE_BUTTONS } from '../../shared/update-buttons.js';
 import { EXTENSION_COPY } from '../extensions/copy.js';
@@ -88,7 +87,7 @@ export const COPY = {
     comparisonSymbols: { eq: '=', ne: '≠', lt: '<', lte: '≤', gt: '>', gte: '≥' },
     sourceGroup: (name: string, count: number) => `${name} · ${count} 项`,
     restoredChanges: '恢复的变化',
-    pluginUpdate: '更新方式', auto: '回复后自动更新', model: AGENT_API_COPY.execution,
+    pluginUpdate: '更新方式', auto: '回复后自动更新',
     updateModes: { before: '回复前更新', after: '回复后更新', both: '回复前＋回复后更新' },
     cardUpdateMode: (mode: string) => `这张卡使用${mode}。`,
     beforeAuto: '回复前由卡的规则自动执行。',
@@ -118,7 +117,6 @@ export const COPY = {
         settle: '结算', recompute: '重算', reconcile: '校正', result: '结果', retryCalculation: '重试', skipBefore: '跳过', retrySave: '保存',
         cancel: UPDATE_BUTTONS.cancel, settings: UPDATE_BUTTONS.settings,
     },
-    sources: AGENT_API_LABELS,
     undoReply: '撤销整楼结算',
     manualEdit: '玩家手动修改',
     floorTotal: '本楼合计', changeLog: '修改明细', cardOperation: '卡片操作', modelOperation: 'AI 结算', scriptOperation: '脚本操作',
@@ -286,7 +284,7 @@ export function diagnosticHelp(issue: Diagnostic) {
 // The Agent boundary already redacts credentials. Preserve the returned message
 // verbatim; neither HTTP status nor provider prose identifies a unique cause.
 export function providerErrorText(cause: Diagnostic, api?: unknown) {
-    const role = typeof api === 'string' && Object.hasOwn(COPY.sources, api) ? COPY.sources[api] : undefined;
+    const role = typeof api === 'string' && api ? api : undefined;
     const status = typeof cause.status === 'number' ? COPY.providerStatus(cause.status) : undefined;
     const code = cause.code !== 'execution' && cause.code !== cause.message ? cause.code : undefined;
     const header = [role, status, code].filter(Boolean).join(' · ');

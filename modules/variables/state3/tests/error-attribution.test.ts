@@ -53,7 +53,7 @@ async function update(bundle: Bundle, submissions: JsonObject[]) {
         AbortController, structuredClone, setTimeout, correctionTask, handoffReceipt, createUpdateRetries, diagnostic, reject, digest, modelSource,
         checkOperands, revise, revisionTask, needsModel, SUBMIT_TOOL, TOOL_CALL_LIMIT, activeTools, buildUpdateTask, mergeAbortSignals,
         getContext: () => ({ chat }), latestUserIndex: () => -1, beforeFloorOutcome: () => undefined,
-        passageText: (text: string) => text, exposeVariableReads: () => () => {}, readSettings: () => ({ source: 'main' }),
+        passageText: (text: string) => text, exposeVariableReads: () => () => {}, variableModel: async () => ({ modelId: 'm', label: 'main' }),
         captureContext: async () => ({ messages: [{ role: 'assistant', content: chat[1].mes }] }),
         window: { xiaobaixAgent: { openSession: async () => ({
             chat: async (task: AgentChatInput) => {

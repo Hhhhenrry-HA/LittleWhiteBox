@@ -9,7 +9,7 @@ Card panels and tasks use `window.LWB_StateV3` instead; see [card-side settlemen
 
 ## Checking the actual draft
 
-After editing local files, open a fresh draft snapshot and check it. `openDraft()` returns `{root,avatar,name,reused,files}` and any workspace warnings. Only files under `variables/` appear as path/content pairs in `draft.files`. The card's design lives separately in the workspace at `draft.root + 'design.md'`.
+After editing local files, open a fresh draft snapshot and check it. `openDraft()` returns `{root,avatar,name,reused,files}` and any workspace warnings. Only files under `variables/` appear as path/content pairs in `draft.files`. Read the author's private files separately under `draft.root`.
 
 `checkDraft(draft,input=[],{state,opening,stage,prepared,checkOnly})` settles the draft's bundle from `state`, or from the selected opening's initialized values when `state` is omitted. It changes no chat values, executes no host code and saves nothing.
 
@@ -81,7 +81,27 @@ return {ok:report.ok, version:report.version, warnings:report.warnings, diagnost
 - Without an enabled preparation script, omit `prepared` or supply `null`. Any other value makes the step incomplete before execution (`verification-prepared-unavailable`). With preparation enabled, supply each step's simulation from the intended scenario. A missing path actually read by a rule makes that step incomplete, even if the score matches. Short-circuited reads need no data. If execution reaches the calculation script, explicitly supply its simulated input (including `null` when intended). Only the script boundary is observed. Check the simulation against the intended host result; a trial never calls the host to fill gaps.
 - Use `steps[].checks` for expected and actual outcomes and `evidence.samples` for reads, branches and writes (first, last, count; `omitted` counts unsampled events). Sampling favors the asserted paths, their writers and related decisions. Use event `order` for chronology. `coverage` summarizes observed sites independently of sampling. Target unseen branches that legal inputs can reach. Use `details:true` for full settlement results and more samples on a narrow route.
 - Read each coverage site's `byPhase` to distinguish `opening`, `success`, `rejected` and `incomplete` observations. Absent entries mean zero. Use `byPhase.success` to check branches in successful settlements; the totals include other phases. An expected refusal counts as rejected execution even when the check passes.
-- Report `pass`, `mismatch` and `incomplete` separately, including skipped steps. Keep cases outside the card. Compare versions after editing and rerun affected cases together on the same snapshot.
+- Report `pass`, `mismatch` and `incomplete` separately, including skipped steps.
+
+### Reusing trials
+
+When a route captures a gameplay promise or reproduces a bug, keep it in `checks/<topic>.json` under the card root. Save the second argument of `verifyDraft` as JSON: a nonempty `cases` array inside an object, with explicit inputs and expectations. Use minimal test data. Keep live transcripts, full requests and tool logs out of the cases. Extend the relevant file, then save its path with CardFiles and inspect the receipt.
+
+On a revision, check `draft.warnings` for conflicts or unavailable files. A local trial covers the draft version; resolve differences with the saved rules before reporting a result for the card. Find relevant files with `st.workspace.list(draft.root + 'checks/')`. Reproduce the failure before changing the rules. Rerun the same cases on the edited draft. For example, after saving the equipment trial above as `checks/equipment.json`:
+
+```js
+const draft = await st.state3.openDraft();
+const path = draft.root + 'checks/equipment.json';
+const issues = draft.warnings?.filter(w => path.startsWith(w.path) || w.path.startsWith(draft.root + 'variables/'));
+if (issues?.length) return {ok:false, workspaceWarnings:issues};
+const request = JSON.parse(await st.workspace.read(path));
+const report = await st.state3.verifyDraft(draft, request);
+return {ok:report.ok, version:report.version, diagnostics:report.diagnostics,
+    cases:report.cases.map(c => ({name:c.name, status:c.status,
+        firstFailure:c.steps.findIndex(s => s.status !== 'pass')}))};
+```
+
+For several topics, use one fresh draft for all files. Record file names, `report.version`, verdicts and outstanding failures in `work.md`. The version covers the rule bundle including opening data. Changes to the trials, worldbook or UI need their own recheck. In an enabled isolated chat compare `inspect()`'s version with the tested version before reporting live results.
 
 ## Saving and enabling
 

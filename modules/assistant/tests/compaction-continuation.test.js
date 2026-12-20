@@ -171,13 +171,13 @@ test('manual compaction opens only the selected connection, even when the main c
     }
 });
 
-// Contract: a single user action writes once, compacts, then reads and answers in the same run.
+// Contract: a single user action writes once, reads, then compacts and answers in the same run.
 // Breaking this loses the user's task or re-executes an already committed write.
 for (const { sessions, skip, changeImageInput, separate } of [{sessions: false}, {sessions: true}, {sessions: true, skip: true},
     { sessions: true, separate: true },
     { sessions: true, changeImageInput: true }, { sessions: true, skip: true, changeImageInput: true },
     { sessions: true, changeImageInput: 'cycle' }, { sessions: true, changeImageInput: 'retry-cycle' }]) test(
-    'write → ' + (skip ? 'reject longer summary' : 'compact') + ' → read → answer, session transport: ' + sessions + ', toggle images: ' + (changeImageInput || false) + ', separate summarizer: ' + !!separate, async t => {
+    'write → read → ' + (skip ? 'reject longer summary' : 'compact') + ' → answer, session transport: ' + sessions + ', toggle images: ' + (changeImageInput || false) + ', separate summarizer: ' + !!separate, async t => {
     t.mock.method(console, 'info', () => {});
     const run = { id: 'island', controller: new AbortController(), toolRequestIds: new Set(), workspaceBaseline: [] };
     run.imageProjection = createRequestImageProjection({ encode: async blob => {
@@ -210,7 +210,11 @@ for (const { sessions, skip, changeImageInput, separate } of [{sessions: false},
             assert.equal(isSummaryAdapter, false, 'The real reply still belongs to the main connection');
             main.push(request);
             if (main.length === 1) return call('Write', { filePath: 'local/island.json', content: 'x'.repeat(24000) + 'END-OF-WRITE' });
-            if (main.length === 2) return call('Read', { filePath: 'runtime/api.ts' });
+            if (main.length === 2) {
+                assert.equal(summaries, 0, 'the only batch is still unseen');
+                assert.ok(request.toolResponses?.some(r => r.id === 'Write') || request.messages.some(m => m.tool_call_id === 'Write'));
+                return call('Read', { filePath: 'runtime/api.ts' });
+            }
             assert.equal(main.length, 3);
             request.onStreamProgress({ text: '岛屿卡完成。' });
             return { text: '岛屿卡完成。' };
@@ -247,28 +251,27 @@ for (const { sessions, skip, changeImageInput, separate } of [{sessions: false},
     assert.equal(state.compactions.length, 1);
     if (skip) {
         assert.equal(state.compactions[0].skipped, true);
-        assert.ok(main[1].messages.some(m => m.tool_calls?.some(c => c.function.arguments.includes('END-OF-WRITE'))));
-        assert.ok(main[2].toolResponses, 'incremental requests resume on the rebuilt main session');
+        assert.ok(main[2].messages.some(m => m.tool_calls?.some(c => c.function.arguments.includes('END-OF-WRITE'))));
     } else {
         // The summary opens the retained history (cache-stable position), carried by the pinned user turn.
-        const firstUser = main[1].messages.find(m => m.role === 'user');
+        const firstUser = main[2].messages.find(m => m.role === 'user');
         const text = m => typeof m.content === 'string' ? m.content : m.content[0].text;
         assert.ok(text(firstUser).includes(state.compactions[0].summary));
         assert.ok(text(firstUser).endsWith(user));
-        assert.equal(main[1].messages.filter(m => m.role === 'system').every(m => !m.content.includes(state.compactions[0].summary)), true);
-        if (!changeImageInput) assert.equal(main[1].messages.at(-1), firstUser);
+        assert.equal(main[2].messages.filter(m => m.role === 'system').every(m => !m.content.includes(state.compactions[0].summary)), true);
+        assert.equal(main[2].messages.at(-1).tool_call_id, 'Read');
     }
-    assert.equal(main[1].toolResponses, undefined, 'Do not continue the stale provider session');
+    assert.equal(main[2].toolResponses, undefined, 'Do not continue the stale provider session');
     assert.deepEqual(state.messages.filter(m => m.role === 'user').map(m => m.content), [user]);
     assert.equal(state.messages.at(-1).content, '岛屿卡完成。');
     if (changeImageInput) {
         assert.equal(imageInput, false);
         assert.equal(JSON.stringify(main[0]).includes(image.dataUrl), initiallyEnabled, 'Initial request follows its own image setting');
-        for (const request of main.slice(1)) {
+        for (const request of main.slice(2)) {
             assert.equal(JSON.stringify(request).includes(image.dataUrl), false, 'Rebuilt requests cannot leak the old image projection');
             assert.equal(request.tools.some(tool => tool.function.name === 'ReadImage'), false);
         }
-        const projectedUser = main[1].messages.find(message => message.role === 'user');
+        const projectedUser = main[2].messages.find(message => message.role === 'user');
         assert.ok(projectedUser.content.some(part => part.text?.includes(image.name)));
         assert.deepEqual(state.messages.find(message => message.role === 'user').attachments, [image]);
     }

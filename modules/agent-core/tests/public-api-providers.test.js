@@ -252,10 +252,10 @@ test('public main sessions replay caller-owned JSON history through every provid
                 loadCore: async () => ({ ...agentCore, createAgentAdapter: config =>
                     agentCore.createAgentAdapter(config, isHost(provider) ? { hostClient } : {}) }),
             });
-            const session = await api.openSession({ api: 'main' });
+            const session = await api.openSession();
             t.after(() => session.dispose());
             // An open session owns a provider-config snapshot, not a mutable settings reference.
-            Object.assign(settings.presets['fixture-main'], { model: 'changed-fixture', temperature: 1.2, maxTokens: 1 });
+            Object.assign(settings.services[0].models[0], { model: 'changed-fixture', temperature: 1.2, maxTokens: 1 });
             const messages = clone([system, user]);
             const progress = [];
             for (let round = 0; round < 3; round++) {

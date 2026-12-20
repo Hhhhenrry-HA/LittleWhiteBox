@@ -1,5 +1,5 @@
 import { ACTIVITY_COPY as C } from './activity-copy.js';
-import { chromeIcon } from './chrome-icons.js';
+import { compactionPanelMarkup } from './compaction-panel.js';
 import { formatCacheUsage, formatTokenCount } from '../../../agent-core/ui/model-usage.js';
 
 export function contextMeterMarkup() {
@@ -13,13 +13,13 @@ export function contextMeterMarkup() {
         <section class="xb-assistant-context-popover" aria-labelledby="xb-assistant-context-title">
             <header><strong id="xb-assistant-context-title">${C.context}</strong>
                 <span id="xb-assistant-context-total"></span>
-                <button id="xb-assistant-context-close" type="button" class="xb-assistant-chrome-button" aria-label="${C.closeContext}" title="${C.closeContext}">${chromeIcon('close')}</button>
             </header>
             <p id="xb-assistant-context-policy"></p>
             <table class="xb-assistant-model-usage" aria-label="${C.cacheStats}" hidden>
                 <thead><tr><th scope="col">${C.cacheStats}</th><th scope="col">${C.cacheCounts}</th><th scope="col">${C.cacheRate}</th></tr></thead>
                 <tbody><tr><th scope="row">${C.sessionTotal}</th><td></td><td></td></tr></tbody>
             </table>
+            ${compactionPanelMarkup()}
         </section>
     </details>`;
 }
@@ -28,9 +28,9 @@ export function renderContextMeter(root, state, { summaryTriggerTokens, reported
     const meter = root.querySelector('#xb-assistant-context-meter');
     const { budgetTokens } = state.contextStats;
     const usedTokens = reportedTokens ?? state.contextStats.usedTokens;
-    const percent = Math.min(100, Math.max(0, usedTokens / budgetTokens * 100));
+    const percent = budgetTokens > 0 ? Math.min(100, Math.max(0, usedTokens / budgetTokens * 100)) : 100;
     meter.style.setProperty('--context-fill', `${percent}`);
-    meter.classList.toggle('is-warning', usedTokens > summaryTriggerTokens);
+    meter.classList.toggle('is-warning', usedTokens >= budgetTokens || (summaryTriggerTokens !== null && usedTokens > summaryTriggerTokens));
     const usage = C.contextUsage(formatTokenCount(usedTokens), formatTokenCount(budgetTokens), reportedTokens === undefined);
     meter.setAttribute('aria-label', `${C.context}：${usage}`);
     root.querySelector('#xb-assistant-context-total').textContent = usage;
@@ -42,7 +42,8 @@ export function renderContextMeter(root, state, { summaryTriggerTokens, reported
         cells[1].textContent = cache.counts;
         cells[2].textContent = cache.rate;
     }
-    root.querySelector('#xb-assistant-context-policy').textContent = C.contextPolicy(formatTokenCount(summaryTriggerTokens));
+    root.querySelector('#xb-assistant-context-policy').textContent = summaryTriggerTokens === null
+        ? C.autoCompactionOff : C.contextPolicy(formatTokenCount(summaryTriggerTokens));
 }
 
 export function bindContextMeter(root) {
@@ -54,7 +55,6 @@ export function bindContextMeter(root) {
         if (focus) meter.focus();
     };
     details.addEventListener('toggle', () => meter.setAttribute('aria-expanded', String(details.open)));
-    root.querySelector('#xb-assistant-context-close').addEventListener('click', () => close(true));
     root.addEventListener('pointerdown', event => {
         if (details.open && !details.contains(event.target)) close();
     });

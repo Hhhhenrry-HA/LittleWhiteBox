@@ -6,7 +6,6 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { parseHTML } from 'linkedom';
 import { mergeAbortSignals } from '../../../../shared/common/abort-utils.js';
-import { isAgentApiRole } from '../../../agent-core/api-roles.js';
 import { createSettlementService } from '../runtime/service.js';
 import { checkOperands, needsModel } from '../model/tools.js';
 import { TOOL_ARGUMENTS_INVALID } from '../../../agent-core/runtime/tool-arguments.js';
@@ -71,9 +70,9 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
     if (bundle) {h.ctx.characters[0].data!.extensions![CARD_EXTENSION] = JSON.stringify(bundle);}
     else {delete h.ctx.characters[0].data!.extensions![CARD_EXTENSION];}
     const selector = { value: initialMode };
-    const preferences = { LittleWhiteBox: { variablesMode: initialMode, state3Updater: { auto: false, source: 'main' } } };
+    const preferences = { LittleWhiteBox: { variablesMode: initialMode, state3Updater: { auto: false } } };
     const settings = runInNewContext(source('runtime/settings.ts') + '\n({readSettings,saveSettings,state3Selected,selectState3})', {
-        extension_settings: preferences, isAgentApiRole, reject, saveSettingsDebounced() {}, structuredClone,
+        extension_settings: preferences, reject, saveSettingsDebounced() {}, structuredClone,
         document: { getElementById: () => selector },
     });
     let finish!: (value: unknown) => void, fail!: (error: Error) => void, requested!: () => void, disposed = false, lateControls = 0, lateMacros = 0, controls = false, requests = 0;
@@ -94,7 +93,7 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
             return {};
         }, passageText: (text: string) => text,
         compileDefinition, buildUpdateTask: (_compiled: unknown, state: JsonObject) => {requestStates.push(state); return {};},
-        SUBMIT_TOOL: 'write', ...settings, reject, diagnostic, activeTools, TOOL_CALL_LIMIT, createUpdateRetries, needsModel, checkOperands, revise, revisionTask, TOOL_ARGUMENTS_INVALID,
+        variableModel: async () => ({ modelId: 'm', label: 'main' }), SUBMIT_TOOL: 'write', ...settings, reject, diagnostic, activeTools, TOOL_CALL_LIMIT, createUpdateRetries, needsModel, checkOperands, revise, revisionTask, TOOL_ARGUMENTS_INVALID,
         digest, modelSource, beforeReceipt, beforeOutcome, beforeFloorOutcome, mergeAbortSignals, latestUserIndex: h.exports.latestUserIndex,
         AbortController, structuredClone, window: agentWindow, correctionTask() { throw new Error('unexpected correction'); }, handoffReceipt: () => undefined,
     });
@@ -1029,7 +1028,7 @@ test('R8: enable synchronizes mode and disabling auto does not cancel an already
     const h = runtimeHarness(equipmentExample(), '2.0'); await h.drain(); accepted(await h.api.enable());
     assert.equal(h.selector.value, h.preferences.LittleWhiteBox.variablesMode);
     const updating = h.api.update(); await h.started;
-    h.api.saveSettings({ auto: false, source: 'main' });
+    h.api.saveSettings({ auto: false });
     h.finish({ completion: 'complete', truncated: false, text: '', toolCalls: [{ name: 'write', arguments: '{"state":[{"op":"set","path":["hero","health"],"value":20}]}' }] });
     const result = accepted(await updating); await h.drain();
     assert.equal(result.committed, true); assert.equal(h.api.settings().auto, false);
@@ -1484,7 +1483,7 @@ test('K14/K13: native silent swipe recovery restores values and controls without
         createBeforeGeneration: () => ({ status: () => ({ phase: 'ready', busy: false }), cancel() {}, changed() {}, dispose() {} }),
         exportRules() {}, prepareRuleImport() {}, importRules() {}, onRulesSaved: () => () => {}, state3Selected: () => true, selectState3() {},
         createRuleRefresh, currentCard: () => h.ctx.characters[0], readCharacter: async () => structuredClone(h.ctx.characters[0]),
-        readSettings: () => ({ auto: mode === 'auto', source: 'main' }), saveSettings() {},
+        readSettings: () => ({ auto: mode === 'auto' }), saveSettings() {},
         createState3Macros: () => ({ clear() {}, set() {}, dispose() {} }),
         createState3Updater: () => ({ cancel() {}, status: () => ({ phase: 'ready', busy: false }), async update() {
             updaterCalls++; return { ok: true, state: {}, changes: [], provenance: [], actions: [], diagnostics: [] };

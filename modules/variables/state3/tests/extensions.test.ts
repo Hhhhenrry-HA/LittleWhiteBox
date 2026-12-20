@@ -291,7 +291,7 @@ async function updaterHarness(stage:'before'|'after', answers:AgentChatResult[],
     const source=ts.transpileModule(readFileSync(new URL('../model/updater.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText.replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
     const factory=runInNewContext(source+'\ncreateState3Updater',{
         getContext:()=>ctx, latestUserIndex:()=>0, captureContext:async(_ctx:unknown,_target:unknown,task:AgentChatInput)=>{reservations.push(task);return {};}, exposeVariableReads:()=>()=>{}, passageText:(text:string)=>text,
-        compileDefinition,buildUpdateTask,SUBMIT_TOOL:'write',readSettings:()=>({source:'main'}),reject,diagnostic,digest,modelSource,beforeOutcome,beforeReceipt,beforeFloorOutcome,
+        compileDefinition,buildUpdateTask,SUBMIT_TOOL:'write',variableModel:async()=>({modelId:(await api?.getStatus?.())?.main.id,label:'main'}),reject,diagnostic,digest,modelSource,beforeOutcome,beforeReceipt,beforeFloorOutcome,
         mergeAbortSignals,activeTools,TOOL_CALL_LIMIT,correctionTask,handoffReceipt,AbortController,structuredClone,createUpdateRetries, needsModel, checkOperands, rejectedSubmission, revise, revisionTask, TOOL_ARGUMENTS_INVALID,
         window:{xiaobaixAgent:api??{openSession:async()=>({chat:async(task:AgentChatInput)=>{tasks.push(task);return answers.shift();},
             toolResult:(call:{id:string},value:Json)=>({role:'tool',tool_call_id:call.id,content:JSON.stringify(value)}),dispose(){}})}},

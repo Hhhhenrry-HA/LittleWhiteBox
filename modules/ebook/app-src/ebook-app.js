@@ -303,7 +303,9 @@ export function createEbookApp(options = {}) {
     }
 
     function getActiveProviderConfig(options = {}) {
-        return resolveActiveProviderConfig(settingsPanel.getSavedConfig(), options);
+        return resolveActiveProviderConfig(settingsPanel.getSavedConfig(), {
+            scope: options.role === 'delegate' ? 'ebookReview' : 'ebook', allowEmpty: options.role !== 'delegate',
+        });
     }
 
     function createAdapter(providerConfig = getActiveProviderConfig()) {
@@ -420,7 +422,7 @@ export function createEbookApp(options = {}) {
                     state.configFormSyncPending = true;
                 }
                 completeConfigSave(requestId, { ok: true });
-                showToast('配置已保存');
+                showToast(settingsPanel.savedMessage);
                 if (!renderSettingsSurface()) render();
                 if (!renderAgentControlsSurface()) renderAgentSurface();
             } catch (error) {
@@ -429,7 +431,6 @@ export function createEbookApp(options = {}) {
                 showToast(describeError(error));
             }
         },
-        getRuntimeSummaryText: ({ providerLabel }) => providerLabel,
     });
 
     function captureFocusState(root) {

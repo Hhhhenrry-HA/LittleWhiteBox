@@ -67,7 +67,7 @@ async function harness(bundle?: Bundle) {
         AbortController, setTimeout, structuredClone, Promise, isGenerating: () => generating, inGroup: () => false,
         document: { getElementById: () => ({ value: composer }) },
         state3Selected: () => selected, passageText: (text: string) => text, exposeVariableReads: () => () => {},
-        readSettings: () => ({ auto: false, source: 'main' }), SUBMIT_TOOL: 'write',
+        variableModel: async () => ({ modelId: 'm', label: 'main' }), SUBMIT_TOOL: 'write',
         captureContext: async (_ctx: unknown, target: { message: ChatMessage }) => {
             assert.equal(generating, false); captures.push(target.message.mes!);
             return { messages: [{ role: target.message.is_user ? 'user' : 'assistant', content: target.message.mes }] };

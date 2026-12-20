@@ -1,5 +1,5 @@
 import { TOOL_ARGUMENTS_INVALID } from '../../../agent-core/runtime/tool-arguments.js';
-import type { PublicAgentSession, AgentChatResult, AgentApiRole } from '../../../agent-core/public-api.js';
+import type { PublicAgentSession, AgentChatResult } from '../../../agent-core/public-api.js';
 import { correctionTask } from '../../updater/correction.js';
 import { rejectedSubmission, revise, revisionTask, type Draft } from './revision.js';
 import { handoffReceipt } from '../../updater/handoff.js';
@@ -12,7 +12,7 @@ import { captureContext } from '../../shared/context-capture.js';
 import { passageText } from '../../shared/passage.js';
 import { buildUpdateTask } from './prompts.js';
 import { SUBMIT_TOOL, checkOperands, needsModel } from './tools.js';
-import { readSettings } from '../runtime/settings.js';
+import { variableModel } from '../../shared/model-selection.js';
 import { reject, diagnostic } from '../engine/diagnostics.js';
 import { modelSource } from '../definition/stages.js';
 import { digest } from '../definition/digest.js';
@@ -171,10 +171,10 @@ export function createState3Updater({ service, adapter, available, idle, changed
         status: () => ({ phase, progress, stage: active?.stage, busy: !!active, index: active?.index, retryIndex: retryIndex() }),
         async previewRequest({ signal, stage = 'after', index }: RunOptions & { index?: number } = {}) {
             if (stage === 'before' && index === undefined) {index = latestUserIndex(getContext().chat);}
-            const api = readSettings().source;
+            const { modelId } = await variableModel('variables3');
             const { task: request } = await prepare(stage, index, signal);
             if (!request) {reject('stage-disabled');}
-            const wireTools = await window.xiaobaixAgent?.previewWireTools?.(request, { api, signal });
+            const wireTools = await window.xiaobaixAgent?.previewWireTools?.(request, { modelId, signal });
             const { simpleNative: _simpleNative, ...task } = request;
             return { ...task, ...(wireTools ? { wireTools } : {}) };
         },
@@ -193,7 +193,7 @@ export function createState3Updater({ service, adapter, available, idle, changed
                 if (!review && own.index !== undefined && !signal.aborted) {sent?.(own.index, requests, corrections);}
             });
             let session: PublicAgentSession | undefined;
-            let api: AgentApiRole | undefined;
+            let api: string | undefined;
             let details: ((result: Result) => Result) = result => result;
             try {
                 available(queued);
@@ -288,8 +288,9 @@ export function createState3Updater({ service, adapter, available, idle, changed
                     return result;
                 }
                 if (!window.xiaobaixAgent?.openSession) {reject('agent-unavailable');}
-                api = readSettings().source;
-                session = await modelRequest(() => window.xiaobaixAgent!.openSession({ api, signal }));
+                const { modelId, label } = await variableModel('variables3');
+                api = label;
+                session = await modelRequest(() => window.xiaobaixAgent!.openSession({ modelId, signal }));
                 let base = prepared.task, task = base;
                 let draft: Draft | undefined, draftNumber = 0;
                 const customNames = new Set(activeTools(prepared.staged.bundle, stage).map(([name]) => name));

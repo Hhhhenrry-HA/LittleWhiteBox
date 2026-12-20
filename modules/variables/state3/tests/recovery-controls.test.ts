@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { parseHTML } from 'linkedom';
+import { mountMessagePart } from '../../../../shared/common/message-parts.js';
 import ts from 'typescript';
 import { COPY } from '../ui/copy.js';
 import { isPanelReceipt, PANEL_SOURCE } from '../runtime/history.js';
@@ -21,7 +22,7 @@ function createPage(api: State3Api, document: Document, tasks: Promise<unknown>[
     const source = ts.transpileModule(readFileSync(new URL('../ui/settings.ts', import.meta.url), 'utf8'), {
         compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
     }).outputText.replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '').replaceAll('import.meta.url', "'controls-test'");
-    const create = runInNewContext(source + '\ncreateState3Page', { document, AbortController, COPY, element, resultLabel, resultStage, isPanelReceipt, confirm, createAuthorExtensions, EC, DEFINITION_FILE,
+    const create = runInNewContext(source + '\ncreateState3Page', { document, AbortController, COPY, element, resultLabel, resultStage, isPanelReceipt, confirm, createAuthorExtensions, EC, DEFINITION_FILE, mountMessagePart,
         errorText: String, DraftChanged, notifyInfo() {},
         createResultDialog: (...args: Parameters<typeof createResultDialog>) => {
             const view = createResultDialog(...args);
@@ -42,7 +43,7 @@ test('before, after and historical controls distinguish quota from throttling wi
     const page = createPage({ updateStatus: () => ({ busy: false }), cancel() {}, update() {retries++;} } as unknown as State3Api, document, tasks, () => true);
     t.after(() => page.dispose());
     const message = 'provider detail\n  ' + 'x'.repeat(200) + 'end';
-    const issue = (code: string) => ({ code: 'model-request', api: 'delegate', cause: { status: 429, code, message } });
+    const issue = (code: string) => ({ code: 'model-request', api: 'Example · Model', cause: { status: 429, code, message } });
     const before = { ok: true, committed: true, saved: true, diagnostics: [], changes: [], actions: [],
         receipt: { source: 'before', beforeUpdate: { outcome: 'failed', diagnostics: [issue('rate_limit_exceeded')] } } } as unknown as Success;
     const failure = { ok: false as const, diagnostics: [issue('insufficient_quota')] };
@@ -60,7 +61,7 @@ test('before, after and historical controls distinguish quota from throttling wi
     dialog.showModal = () => {};
     const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-floor="2"] button')];
     buttons.find(node => node.textContent === COPY.floorButtons.result)!.click(); await Promise.all(tasks);
-    assert.ok(dialog.textContent!.includes(COPY.sources.delegate));
+    assert.ok(dialog.textContent!.includes('Example · Model'));
     assert.ok(dialog.textContent!.includes(message));
     assert.equal(retries, 0);
     render(4);

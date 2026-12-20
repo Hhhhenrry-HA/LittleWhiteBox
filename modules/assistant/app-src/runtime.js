@@ -746,11 +746,11 @@ export function createAssistantRuntime(deps) {
         return { ...options, imageInput, delivery, requestTools: delivery ? [...tools, ...delivery.definitions] : tools };
     }
 
-    function updateDisplayContextStats(savedSettings) {
+    function updateDisplayContextStats(savedSettings, draft = '') {
         const run = state.activeRun;
         const options = mainRequestContext(run?.requestContext?.delivery ?? createResponseDelivery(run?.deliverySettings ?? savedSettings, mainProvider()), run?.requestContext);
         const messages = getActiveContextMessages();
-        if (!run && state.draftAttachments?.length) messages.push({ role: 'user', content: '', attachments: state.draftAttachments });
+        if (!run && (draft || state.draftAttachments?.length)) messages.push({ role: 'user', content: draft, attachments: state.draftAttachments ?? [] });
         return updateContextStats(toProviderMessages(messages, { ...options, estimateImages: true }), options.requestTools);
     }
 
@@ -762,8 +762,8 @@ export function createAssistantRuntime(deps) {
             if (deliveredMessage) deliveredMessage.turnUsage = run.turnUsage;
         };
         const webResults = createWebResults(createRequestId);
-        run.imagePolicy = bindImages('main');
-        const providerConfig = run.providerConfig = getActiveProviderConfig();
+        run.imagePolicy ??= bindImages('main');
+        const providerConfig = run.providerConfig ??= getActiveProviderConfig();
         const nativeAnthropic = providerConfig.provider === 'anthropic';
         if (!nativeAnthropic) anthropicPromptCache = {};
         const adapter = createAdapter(providerConfig);
@@ -779,7 +779,11 @@ export function createAssistantRuntime(deps) {
         let previousRequestSignature = '';
         let lastRequestCompactions;
 
+        // The automatic call and its receipt are also unread until a main request succeeds.
+        // Count rows, not call IDs (reusable) or references (replaced during compaction).
+        const beforeAutoRead = state.messages.length;
         await maybeAutoReadSlashSkill(run, webResults);
+        let unseenBatchSize = state.messages.length - beforeAutoRead;
 
         // The user's stop button ends a run; the loop itself sets no round cap.
         while (true) {
@@ -811,6 +815,7 @@ export function createAssistantRuntime(deps) {
 
             const options = mainRequestContext(delivery, {
                 pinnedMessages,
+                unseenBatchSize,
                 finalAnswerReminderText: batchFeedback.pending || pendingContinuation,
             });
             run.requestContext = options;
@@ -920,6 +925,7 @@ export function createAssistantRuntime(deps) {
                 }
                 streamActive = false;
                 retry.reset();
+                unseenBatchSize = 0;
                 run.requestHadImages = false;
                 previousRequestSignature = requestTask.retainSession === false ? '' : requestSignature;
                 lastRequestCompactions = requestCompactions;
@@ -1039,6 +1045,7 @@ export function createAssistantRuntime(deps) {
                     render();
                     return;
                 }
+                unseenBatchSize = 1 + toolResponses.length;
                 if (adapter?.supportsSessionToolLoop) {
                     pendingToolResponses = toolResponses;
                 }

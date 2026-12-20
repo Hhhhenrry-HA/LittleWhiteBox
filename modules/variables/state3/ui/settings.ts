@@ -1,4 +1,5 @@
 import { observeBackgroundTask } from '../../../../shared/common/async-errors.js';
+import { mountMessagePart } from '../../../../shared/common/message-parts.js';
 import styleText from './styles.css?inline';
 import controlsCss from '../../shared/update-controls.css?inline';
 import { COPY, errorText } from './copy.js';
@@ -12,7 +13,6 @@ import type { RollbackPlan } from '../runtime/host.js';
 import type { Timeline } from '../runtime/reply-tasks.js';
 import type { Draft } from '../definition/authoring.js';
 import type { UpdateStage, Definition } from '../types.js';
-import type { UpdaterSettings } from '../runtime/settings.js';
 import { createAuthorExtensions } from './author-extensions.js';
 import { EXTENSION_COPY as EC } from '../extensions/copy.js';
 import { fieldName } from '../definition/schema-fields.js';
@@ -217,16 +217,13 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
         const stages = status.bundle.definition.updates, hasBefore = stages.includes('before'), hasAfter = stages.includes('after');
         main.append(element('h3', COPY.pluginUpdate), element('p', COPY.cardUpdateMode(COPY.updateModes[hasBefore && hasAfter ? 'both' : hasBefore ? 'before' : 'after'])));
         if (hasBefore) {main.append(element('p', COPY.beforeAuto));}
-        const settings = element('section'), current = api.settings(), auto = element('input'), source = element('select');
+        const settings = element('section'), current = api.settings(), auto = element('input');
         auto.type = 'checkbox'; auto.checked = current.auto;
-        for (const [key, text] of Object.entries(COPY.sources)) { const option = element('option', text); option.value = key; source.append(option); }
-        source.value = current.source;
-        const save = () => api.saveSettings({ auto: auto.checked, source: source.value as UpdaterSettings['source'] });
-        auto.addEventListener('change', save); source.addEventListener('change', save);
+        auto.addEventListener('change', () => api.saveSettings({ auto: auto.checked }));
         const autoLabel = element('label', undefined, 'lwb-state3-check'); autoLabel.append(auto, COPY.auto);
         if (hasAfter) {settings.append(autoLabel, element('p', COPY.afterHelp, 'lwb-state3-help'));}
-        apiEditor = createVariableApiSettings(source);
-        settings.append(label(COPY.model, source), apiEditor.element);
+        apiEditor = createVariableApiSettings('variables3');
+        settings.append(apiEditor.element);
         main.append(settings);
         const trust = api.extensionTrust();
         if (trust === 'allowed') {main.append(button(EC.revoke, async () => { api.revokeExtensionTrust(); await render(); notice.textContent = EC.revoked; }));}
@@ -316,7 +313,7 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
                         const statusLabel = group.lastElementChild!;
                         const text = task || last ? label : '';
                         if (statusLabel.textContent !== text) {statusLabel.textContent = text;}
-                        if (!stale.delete(group)) {floorTarget.after(group);}
+                        if (!stale.delete(group)) {mountMessagePart(floorTarget, group, 'controls');}
                         continue;
                     }
                     const group = element('div', undefined, 'lwb-state3-controls lwb-variable-controls');
@@ -355,7 +352,7 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
                     group.dataset.stage = stage;
                     const statusLabel = element('span', label);
                     statusLabel.setAttribute('role', 'status'); group.append(statusLabel);
-                    floorTarget.after(group);
+                    mountMessagePart(floorTarget, group, 'controls');
                 }
             }
             stale.forEach(node => node.remove());

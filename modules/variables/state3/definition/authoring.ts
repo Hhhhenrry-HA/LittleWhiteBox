@@ -1,5 +1,5 @@
 import type { Bundle, Json, Result, RunOptions } from '../types.js';
-export interface Draft { root: string; avatar: string; name: string; files: CardFile[] }
+export interface Draft { root: string; avatar: string; name: string; files: CardFile[]; warnings?: { path: string; message: string }[] }
 import { runCardFiles } from '../../../card-workspace/service.js';
 import { currentCard, readCharacter, replaceVariableBundle } from '../../../card-workspace/host.js';
 import { readFiles } from '../../../card-workspace/workspace.js';

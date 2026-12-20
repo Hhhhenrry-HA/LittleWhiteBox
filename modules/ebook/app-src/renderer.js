@@ -5,7 +5,7 @@ import { buildAgentSettingsPanelMarkup } from '../../agent-core/ui/settings-mark
 import { escapeHtml, trimInlineText } from './text-utils.js';
 import { formatDraftMetrics, formatTextMetrics } from './text-metrics.js';
 import { buildTokenCounterPayload, estimateTokenCount } from '../../agent-core/runtime/context-tokens.js';
-import { EBOOK_MAX_CONTEXT_TOKENS } from './history-compaction.js';
+import { modelInputLimit } from '../../agent-core/model-fields.js';
 import { getMessageWindow } from '../../agent-core/ui/message-windowing.js';
 import { isWebConfigured } from '../../agent-core/web/tools.js';
 import { getEbookToolDefinitions } from '../shared/tool-definitions.js';
@@ -348,16 +348,14 @@ export function estimateConversationContextTokens(state = {}, providerConfig = {
 export function renderConversationContextMeterLabel(state = {}, providerConfig = {}) {
     const stats = resolveContextStatsForState(state, providerConfig);
     const used = stats ? stats.usedTokens : estimateConversationContextTokens(state, providerConfig);
-    return `${formatContextMeterCount(used)}/${formatContextMeterCount(EBOOK_MAX_CONTEXT_TOKENS)}`;
+    return `${formatContextMeterCount(used)}/${formatContextMeterCount(modelInputLimit(providerConfig))}`;
 }
 
 export function renderConversationContextMeterTitle(state = {}, providerConfig = {}) {
     const stats = resolveContextStatsForState(state, providerConfig);
     const source = String(stats?.source || '').trim();
-    const prefix = source === 'resolved'
-        ? '最近一次发模上下文 / 188k'
-        : '当前估算送模上下文 / 188k';
-    return prefix;
+    const prefix = source === 'resolved' ? '上次请求的输入量' : '预计输入量';
+    return `${prefix} / 可用输入 ${formatContextMeterCount(modelInputLimit(providerConfig))}`;
 }
 
 function renderCompactionOverlay(state = {}) {
@@ -1526,12 +1524,9 @@ export function renderSettingsDialog(state = {}) {
                 <div class="xb-ebook-settings-body">
                     ${buildAgentSettingsPanelMarkup({
                         configSave: state.configSave,
-                        runtimeText: '',
                         showInlineToast: false,
                         showAssistantPermissions: false,
-                        activePage: state.configPage,
-                        delegatePresetHint: '电纸书审稿分身使用这里选中的预设。',
-                        showLogisticsSettings: false,
+                        scopes: ['ebook', 'ebookReview'],
                         isBusy: state.isBusy,
                         configLoadError: state.configLoadError,
                     })}

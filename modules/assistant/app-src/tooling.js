@@ -10,6 +10,7 @@ import { CARD_TOOL, CARD_ASSETS_TOOL, SET_CARD_AVATAR_ACTION } from '../../card-
 import { drawTools, DRAW_IMAGE, DRAW_PRESETS, SAVE_DRAW_IMAGES, DRAW_COPY } from '../../draw/assistant/contract.js';
 import { READ_IMAGE, READ_IMAGE_TOOL, IMAGE_COPY, imageResultFiles } from '../shared/image-tools.js';
 import { COPY as CARD_COPY } from '../../card-workspace/copy.js';
+import { isPrivateCardPath } from '../../card-workspace/paths.js';
 import { LOOKUP_SCOPES, LOOKUP_SCOPE_PROJECT, LOOKUP_SCOPE_LOCAL } from '../shared/lookup-scope.js';
 import { INSPECT_PAGE, getInspectPageTool } from '../../live-page-inspection/tool-contract.ts';
 import { COPY as INSPECTION_COPY } from '../../live-page-inspection/contract.ts';
@@ -604,6 +605,8 @@ export function describeToolCall(name, args = {}) {
             return INSPECTION_COPY.label;
         case TOOL_NAMES.CARD_FILES:
             if (args.action === SET_CARD_AVATAR_ACTION) return CARD_COPY.setAvatar;
+            if (args.action === 'save' && Array.isArray(args.paths) && args.paths.length
+                && args.paths.every(isPrivateCardPath)) return CARD_COPY.savePrivate;
             return args.action === 'save' ? CARD_COPY.save : CARD_COPY.open;
         case TOOL_NAMES.LS:
             return `查看目录 ${args.path || ''}${args.offset ? `:${args.offset}` : ''}`.trim();

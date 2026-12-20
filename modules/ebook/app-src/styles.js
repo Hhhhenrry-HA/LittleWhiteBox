@@ -2198,7 +2198,6 @@ export function injectEbookStyles(rootId = 'xb-ebook-root') {
         }
         .xb-ebook-settings-body .xb-assistant-config-page[hidden] { display: none; }
         .xb-ebook-settings-body .xb-assistant-config-note,
-        .xb-ebook-settings-body .xb-assistant-runtime,
         .xb-ebook-settings-body .xb-assistant-inline-status {
             color: var(--xb-text-muted);
             font-size: 12px;

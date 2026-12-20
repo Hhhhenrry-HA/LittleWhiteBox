@@ -154,9 +154,11 @@ for (const outcome of ['success', 'error', 'throw']) {
         });
         await surface.refresh();
         const pendingRefresh = surface.refresh({ background: true });
+        root.querySelector('[data-edit-model]').click();
         const input = root.querySelector('#xb-assistant-model');
         input.value = 'newer-model';
         input.dispatchEvent(new window.Event('input', { bubbles: true }));
+        root.querySelector('#xb-assistant-apply-model').click();
         root.querySelector('#xb-assistant-save').dispatchEvent(new window.Event('click', { bubbles: true }));
         assert.equal(surface.getState().configSave.status, 'saving');
         await surface.refresh({ background: true });
@@ -172,9 +174,9 @@ for (const outcome of ['success', 'error', 'throw']) {
             await surface.refresh({ background: true });
             assert.equal(loads, 2);
         } else {
-            assert.equal(stored.presets.A.model, 'newer-model');
+            assert.equal(stored.services[0].models[0].model, 'newer-model');
         }
         assert.equal(root.querySelector('#xb-assistant-model').value, 'newer-model');
-        assert.equal(surface.getState().configDraft.model, 'newer-model');
+        assert.equal(surface.getState().configDraft.service.models[0].model, 'newer-model');
     });
 }

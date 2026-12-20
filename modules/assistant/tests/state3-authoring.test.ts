@@ -7,6 +7,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { state3JsApiNamespace, withExtensionJsApiManifest } from '../../variables/state3/skill/public-api.js';
 import { analyzeJavaScriptApiRequest as analyzeRequest, runJavaScriptApi as runRequest } from '../runtime-src/jsapi-runtime.js';
+import { withAuthoringJsApiManifest } from '../shared/authoring-jsapi.js';
+import { createWorkspaceScriptFiles } from '../app-src/workspace/script-files.js';
+import { upsertLocalSourceFile } from '../shared/local-workspace-kernel.js';
 import { CARD_SKILL } from '../../card-workspace/assistant-contract.js';
 import { DESIGN_FILE, rootFor } from '../../card-workspace/files.js';
 import { STATE3_SKILL, cardWorkspaceRequest } from '../../variables/state3/skill/contract.js';
@@ -69,11 +72,16 @@ test('V3 keeps the definition selected and points to this card’s design when a
         files: ['card.json', 'tasks/init.md', 'variables/definition.json'].map(path => ({ path: root + path })) };
     const open = (version: string) => cardWorkspaceRequest(card, { variables: true, version });
     assert.equal(open('3.0').designPath, undefined);
-    card.files.push({ path: root + DESIGN_FILE });
+    assert.equal(open('3.0').workPath, undefined);
+    assert.equal(open('3.0').checksPath, undefined);
+    card.files.push({ path: root + DESIGN_FILE }, { path: root + 'work.md' }, { path: root + 'checks/财务.json' });
     const v3 = open('3.0'), v2 = open('2.0');
     assert.equal(v3.skillId, STATE3_SKILL.id);
     assert.equal(v3.selectedFilePath, root + 'variables/definition.json');
     assert.equal(v3.designPath, root + DESIGN_FILE);
+    assert.equal(v3.workPath, root + 'work.md');
+    assert.equal(v3.checksPath, root + 'checks/');
+    assert.equal(cardWorkspaceRequest(card).workPath, v3.workPath);
     assert.equal(v2.skillId, STATE2_SKILL.id);
     assert.equal(v2.designPath, undefined);
     assert.equal(v2.selectedFilePath, root + 'tasks/init.md');
@@ -111,32 +119,75 @@ test('P06: stopping the assistant also stops the underlying draft execution', as
 });
 
 test('documented authoring examples execute the production checker and leave chat state unchanged', async () => {
-    const { checkDraft, verifyDraft } = await loadDraftChecker(), host = fixture(), bundle = equipmentExample(), root = 'local/card-files/example/';
-    const draft = { root, avatar: 'example.png', name: 'Example', files: projectVariableFiles(root, bundle) };
+    const { checkDraft, verifyDraft } = await loadDraftChecker(), host = fixture(), bundle = equipmentExample();
+    const avatar = '护符 测试.png', root = rootFor(avatar);
+    const draft: Authoring.Draft = { root, avatar, name: 'Example', files: projectVariableFiles(root, bundle) };
     const unfinished = { ...draft, files: [{ path: root + 'variables/definition.json', content: '{"name":"draft"}' }] };
     const originalDraft = structuredClone(unfinished);
     const invalid = await checkDraft(unfinished, []);
     assert.equal(invalid.ok, false); assert.ok(invalid.diagnostics[0].errors);
     assert.deepEqual(unfinished, originalDraft);
     accepted(await host.service.enable(bundle)); const before = host.saved();
+    // Reuse the documented request verbatim. A stale verdict after editing a
+    // rule would let the assistant deliver a broken card as verified.
+    let savedRequest: string | undefined;
     const namespace = state3JsApiNamespace({
-        openDraft: async () => structuredClone(draft), checkDraft, verifyDraft, inspect: () => host.service.inspect(),
+        openDraft: async () => structuredClone(draft), checkDraft, inspect: () => host.service.inspect(),
+        verifyDraft(snapshot: Authoring.Draft, request: unknown) {
+            savedRequest ??= JSON.stringify(request);
+            return verifyDraft(snapshot, request);
+        },
         tryDefinition: (candidate: Bundle, input: unknown, options: { state: Json }) => settle(compileDefinition(candidate), options.state, input),
         preview: host.service.preview,
     });
+    let readTrials = false;
+    const workspace = createWorkspaceScriptFiles({
+        readWorkspace: async () => {
+            assert.ok(savedRequest);
+            readTrials = true;
+            return { localSources: upsertLocalSourceFile([], root + 'checks/equipment.json', savedRequest).nextSources };
+        },
+        flush: async () => true, run: undefined, signal: undefined, callHostTool: undefined,
+    });
+    const execute = (code: string) => run({ code, purpose: 'Trial documented example',
+        manifest: withAuthoringJsApiManifest(withExtensionJsApiManifest()), st: { state3: namespace, workspace } });
     const markdown = (await Promise.all(['SKILL.md', 'references/api.md'].map(file =>
         readFile(new URL('../../variables/state3/skill/' + file, import.meta.url), 'utf8')))).join('\n');
-    for (const [, language, code] of markdown.matchAll(/\x60\x60\x60(js|javascript)\n([\s\S]*?)\x60\x60\x60/g)) {
+    let replay: string | undefined;
+    for (const [, language, code] of markdown.matchAll(/\x60\x60\x60(js|javascript)\r?\n([\s\S]*?)\x60\x60\x60/g)) {
         if (language === 'javascript') {
             const state = accepted(await host.service.inspect()).state, input = [7];
             assert.equal(await runFunctionInVm({ id: 'health_bonus', source: code, input, state, reads: [['hero', 'baseHealth']] }), Number(getAt(state, ['hero', 'baseHealth'])) + input[0]);
         } else {
-            const result = await run({ code, purpose: 'Trial documented example',
-                manifest: withExtensionJsApiManifest(), st: { state3: namespace } });
+            readTrials = false;
+            const result = await execute(code);
+            if (readTrials) {replay = code;}
             assert.equal(result.ok, true, JSON.stringify(result.execution));
             assert.equal((result.output as { ok: boolean }).ok, true);
         }
     }
+    assert.ok(replay);
+    const trial = async (candidate: Bundle) => {
+        draft.files = projectVariableFiles(root, candidate);
+        const result = await execute(replay);
+        assert.ok(result.ok, JSON.stringify(result.execution));
+        return result.output as { version: string; cases: { status: string; firstFailure: number }[] };
+    };
+    const broken = structuredClone(bundle);
+    broken.definition.actions[0].effects[0].value = { literal: true };
+    const good = await trial(bundle), failed = await trial(broken), fixed = await trial(bundle);
+    assert.deepEqual([good, failed, fixed].map(r => r.cases[0].status), ['pass', 'mismatch', 'pass']);
+    assert.equal(failed.cases[0].firstFailure, 0);
+    assert.notEqual(failed.version, good.version);
+    assert.equal(fixed.version, good.version);
+    draft.warnings = [{ path: root + 'checks/', message: 'offline' }];
+    readTrials = false;
+    const unavailable = await execute(replay);
+    assert.equal(unavailable.ok, true);
+    assert.equal((unavailable.output as { ok: boolean }).ok, false);
+    assert.equal(readTrials, false);
+    draft.warnings = [{ path: root + 'work.md', message: 'offline' }];
+    assert.equal((await trial(bundle)).cases[0].status, 'pass');
     assert.deepEqual(host.saved(), before);
 });
 

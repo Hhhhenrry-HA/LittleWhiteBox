@@ -4,6 +4,7 @@ import { createRequestImageProjection, imageDataUrl } from '../app-src/runtime/r
 import { createAssistantRuntime } from '../app-src/runtime.js';
 import { createAttachmentsManager } from '../app-src/attachments.js';
 import { projectTaskPlan } from '../app-src/state/task-plan.js';
+import { summaryResult } from './helpers/summary.js';
 import { TOOL_DEFINITIONS, TOOL_NAMES, buildToolDefinitions, formatToolResultDisplay } from '../app-src/tooling.js';
 
 // Contracts: only confirmed skill receipts unlock tools; request snapshots reject premature calls.
@@ -396,6 +397,24 @@ test('slash-triggered successful ReadSkill activates tools before the first mode
     await h.start();
     assert.equal(names(h.requests[0]).has(TOOL_NAMES.CARD_FILES), true);
     assert.deepEqual(h.dispatched.map(item => item.name), [TOOL_NAMES.READ_SKILL, TOOL_NAMES.CARD_FILES]);
+});
+
+// Lost instructions: a slash command must reach the first main request intact even when older work needs compaction.
+test('compaction before the first reply preserves the automatic slash skill exchange', async t => {
+    const id = 'builtin-card-files';
+    const content = 'instruction '.repeat(8000) + 'END-OF-SKILL';
+    const h = harness(t, { user: '/card', skills: [{ id, slashTriggers: ['/card'] }],
+        results: { [id]: { ok: true, builtin: true, id, content } },
+        steps: [summaryResult('Prior work.'), summaryResult('Next task.'), done] });
+    h.state.config = { compactionPercent: 70 };
+    h.state.messages.unshift({ role: 'user', content: 'earlier '.repeat(20000) });
+    await h.start();
+    assert.ok(h.state.compactions.at(-1).summary);
+    const [request, receipt] = h.requests.at(-1).messages.slice(-2);
+    assert.equal(request.tool_calls?.[0]?.function.name, TOOL_NAMES.READ_SKILL);
+    assert.equal(request.tool_calls[0].id, receipt.tool_call_id);
+    assert.equal(JSON.parse(receipt.content).content, content);
+    assert.deepEqual(h.dispatched.map(item => item.name), [TOOL_NAMES.READ_SKILL]);
 });
 
 test('discarded future receipts stop enabling tools without a mutable activation flag', async t => {
