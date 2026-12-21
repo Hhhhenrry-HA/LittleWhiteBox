@@ -889,7 +889,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/models.js",
       "relativePath": "modules/agent-core/models.js",
       "extension": ".js",
-      "sizeBytes": 1832
+      "sizeBytes": 1849
     },
     {
       "source": "littlewhitebox",
@@ -1645,14 +1645,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/ui/model-chooser.js",
       "relativePath": "modules/agent-core/ui/model-chooser.js",
       "extension": ".js",
-      "sizeBytes": 3407
+      "sizeBytes": 3814
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/agent-core/ui/model-services.css",
       "relativePath": "modules/agent-core/ui/model-services.css",
       "extension": ".css",
-      "sizeBytes": 12713
+      "sizeBytes": 14480
     },
     {
       "source": "littlewhitebox",
@@ -2107,7 +2107,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/styles.js",
       "relativePath": "modules/assistant/app-src/styles.js",
       "extension": ".js",
-      "sizeBytes": 95019
+      "sizeBytes": 95136
     },
     {
       "source": "littlewhitebox",
@@ -2842,7 +2842,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/delivery-panel.test.js",
       "relativePath": "modules/assistant/tests/delivery-panel.test.js",
       "extension": ".js",
-      "sizeBytes": 6619
+      "sizeBytes": 6739
     },
     {
       "source": "littlewhitebox",
@@ -24969,7 +24969,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/package.json",
       "relativePath": "package.json",
       "extension": ".json",
-      "sizeBytes": 3071
+      "sizeBytes": 3134
     },
     {
       "source": "littlewhitebox",
@@ -24983,7 +24983,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/build-agent-core-node.mjs",
       "relativePath": "scripts/build-agent-core-node.mjs",
       "extension": ".mjs",
-      "sizeBytes": 13383
+      "sizeBytes": 13888
     },
     {
       "source": "littlewhitebox",
@@ -25046,7 +25046,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/build/README.md",
       "relativePath": "scripts/build/README.md",
       "extension": ".md",
-      "sizeBytes": 21886
+      "sizeBytes": 21986
     },
     {
       "source": "littlewhitebox",
@@ -25071,6 +25071,13 @@
     },
     {
       "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/build/cloud-main.mjs",
+      "relativePath": "scripts/build/cloud-main.mjs",
+      "extension": ".mjs",
+      "sizeBytes": 2830
+    },
+    {
+      "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/build/cloud-package.mjs",
       "relativePath": "scripts/build/cloud-package.mjs",
       "extension": ".mjs",
@@ -25081,7 +25088,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/build/cloud-package.test.mjs",
       "relativePath": "scripts/build/cloud-package.test.mjs",
       "extension": ".mjs",
-      "sizeBytes": 3688
+      "sizeBytes": 7146
     },
     {
       "source": "littlewhitebox",
@@ -25137,7 +25144,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/build/runtime-signing.mjs",
       "relativePath": "scripts/build/runtime-signing.mjs",
       "extension": ".mjs",
-      "sizeBytes": 2116
+      "sizeBytes": 2208
     },
     {
       "source": "littlewhitebox",
@@ -25151,7 +25158,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/build/targets.mjs",
       "relativePath": "scripts/build/targets.mjs",
       "extension": ".mjs",
-      "sizeBytes": 1466
+      "sizeBytes": 1530
     },
     {
       "source": "littlewhitebox",
@@ -25197,10 +25204,17 @@
     },
     {
       "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/cloud-deliver.mjs",
+      "relativePath": "scripts/cloud-deliver.mjs",
+      "extension": ".mjs",
+      "sizeBytes": 930
+    },
+    {
+      "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/cloud-receive.mjs",
       "relativePath": "scripts/cloud-receive.mjs",
       "extension": ".mjs",
-      "sizeBytes": 2976
+      "sizeBytes": 4638
     },
     {
       "source": "littlewhitebox",
