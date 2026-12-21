@@ -4825,7 +4825,7 @@
 		const b = new Set((n.sourceTurns || []).flatMap((g) => [g.floor, g.contextFloor].filter(Number.isInteger)));
 		let p = 0;
 		for (const [g, x] of e.chunksByFloor) {
-			if (await v(), g >= (n.blockedFromFloor ?? Infinity) || o.has(g) || Number.isInteger(n.hiddenThrough) && g > n.hiddenThrough || !b.has(g) && !m.some((D) => g >= D.start && g <= D.end)) continue;
+			if (await v(), g >= (n.blockedFromFloor ?? Infinity) || o.has(g) || g < (n.hiddenFrom ?? 0) || Number.isInteger(n.hiddenThrough) && g > n.hiddenThrough || !b.has(g) && !m.some((D) => g >= D.start && g <= D.end)) continue;
 			const k = [];
 			for (const D of x) {
 				if (!String(D.text || "").trim()) continue;

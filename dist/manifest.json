@@ -1,5 +1,5 @@
 {
-  "buildId": "a458a1b775c90f6add03",
+  "buildId": "a125143c269b19eeeffb",
   "entries": {
     "apps/assistant": {
       "file": "apps/assistant-BilwuMxT.js",
@@ -36,7 +36,7 @@
       ]
     },
     "apps/story-summary": {
-      "file": "apps/story-summary-B5ledpCF.js",
+      "file": "apps/story-summary-3fyLkQFA.js",
       "css": [
         "assets/settings-ui-BTCFlfxm.css"
       ]
@@ -255,10 +255,10 @@
         "assets/settings-ui-BTCFlfxm.css"
       ]
     },
-    "apps/story-summary-B5ledpCF.js": {
+    "apps/story-summary-3fyLkQFA.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
-        "shared/relation-graph-hHqBbL0L.js",
+        "shared/relation-graph-Di2qTymv.js",
         "shared/viewport-DmQ4kouW.js",
         "shared/identifier-BmY7aKNz.js",
         "shared/models-JDGOzkCu.js",
@@ -375,7 +375,7 @@
         "shared/server-storage-DlXdoqEy.js",
         "shared/host-BNaAYII5.js",
         "shared/fflate-hYMfZMEi.js",
-        "shared/story-summary-DDkBVpdQ.js",
+        "shared/story-summary-CX-0w1f8.js",
         "shared/generate-interceptor-DSGIbheE.js",
         "shared/gallery-cache-iToNCqhg.js",
         "shared/scene-source-DQZJWm3O.js",
@@ -464,7 +464,7 @@
       ],
       "dynamicImports": [
         "shared/gateway-CFMHYvdO.js",
-        "shared/story-summary-DDkBVpdQ.js",
+        "shared/story-summary-CX-0w1f8.js",
         "shared/assistant-DIyniJO7.js",
         "shared/settings-repository-CTvdC8tL.js",
         "shared/provider-resolution-bStCLBD5.js",
@@ -2787,7 +2787,7 @@
       ],
       "css": []
     },
-    "shared/relation-graph-hHqBbL0L.js": {
+    "shared/relation-graph-Di2qTymv.js": {
       "imports": [
         "shared/error-guidance-Cpmi65bN.js",
         "shared/js-sha256-CjrkMIxL.js",
@@ -3259,7 +3259,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/story-summary-DDkBVpdQ.js": {
+    "shared/story-summary-CX-0w1f8.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/constants-RJ4jNr01.js",
@@ -3270,7 +3270,7 @@
         "shared/server-storage-DlXdoqEy.js",
         "shared/fflate-hYMfZMEi.js",
         "shared/generate-interceptor-DSGIbheE.js",
-        "shared/relation-graph-hHqBbL0L.js",
+        "shared/relation-graph-Di2qTymv.js",
         "shared/viewport-DmQ4kouW.js",
         "shared/image-marker-syntax-EluNoBC0.js",
         "shared/chat-message-image-markup-n_NoHH-k.js",
@@ -3309,9 +3309,9 @@
       ],
       "css": []
     },
-    "shared/story-summary-DhOP8-qZ.js": {
+    "shared/story-summary-CrE6ic1b.js": {
       "imports": [
-        "shared/story-summary-DDkBVpdQ.js"
+        "shared/story-summary-CX-0w1f8.js"
       ],
       "dynamicImports": [],
       "css": []
