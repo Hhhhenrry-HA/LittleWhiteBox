@@ -28,10 +28,6 @@ jobs:
           LWB_TEST_CHROMIUM: /usr/bin/google-chrome
   references:
     runs-on: ubuntu-latest
-    # Vite resolves host imports relative to the plugin's installation path.
-    defaults:
-      run:
-        working-directory: host/public/scripts/extensions/third-party/LittleWhiteBox
     outputs:
       candidate: ${{ steps.build.outputs.name }}
       hosts: ${{ steps.references.outputs.hosts }}
@@ -40,7 +36,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: host/public/scripts/extensions/third-party/LittleWhiteBox
           persist-credentials: false
       - id: references
         shell: bash
@@ -48,7 +43,7 @@ jobs:
           node --input-type=module -e '
             import fs from "node:fs";
             const config = JSON.parse(fs.readFileSync("scripts/host/official.json"));
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, `repository=${config.repository}\ndefaultVerificationVersion=${config.defaultVerificationVersion}\nhosts=${JSON.stringify(Object.entries(config.verificationVersions).map(([version, commit]) => ({version, commit})))}\n`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `repository=${config.repository}\ndefaultVerificationVersion=${config.defaultVerificationVersion}\ndefaultVerificationCommit=${config.verificationVersions[config.defaultVerificationVersion]}\nhosts=${JSON.stringify(Object.entries(config.verificationVersions).map(([version, commit]) => ({version, commit})))}\n`);
           '
       # Source-only pushes on the maintainer's development branches. PRs,
       # main and the public repository must still verify committed outputs.
@@ -58,23 +53,30 @@ jobs:
           github.repository == 'Hhhhenrry-HA/LittleWhiteBox' &&
           startsWith(github.ref, 'refs/heads/codex/') &&
           !startsWith(github.ref, 'refs/heads/codex/release-')
-        uses: actions/setup-node@v4
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.references.outputs.repository }}
+          ref: ${{ steps.references.outputs.defaultVerificationCommit }}
+          path: host
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: steps.development.outcome == 'success'
+        with:
+          path: host/public/scripts/extensions/third-party/LittleWhiteBox
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: steps.development.outcome == 'success'
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: host/public/scripts/extensions/third-party/LittleWhiteBox/package-lock.json
       - run: npm ci
         if: steps.development.outcome == 'success'
+        working-directory: host/public/scripts/extensions/third-party/LittleWhiteBox
       - id: build
         if: steps.development.outcome == 'success'
+        working-directory: host/public/scripts/extensions/third-party/LittleWhiteBox
         run: |
-          # Materialize the pinned host sources required by TypeScript, using
-          # the same official checkout helper as the standalone host tests.
-          node --input-type=module -e '
-            import path from "node:path";
-            import { exportTestHost, official, referenceFor } from "./scripts/host/official.mjs";
-            exportTestHost(referenceFor(official.defaultVerificationVersion), path.resolve(process.env.GITHUB_WORKSPACE, "host"));
-          '
           npm run build -- --candidate
           echo "name=candidate-${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
