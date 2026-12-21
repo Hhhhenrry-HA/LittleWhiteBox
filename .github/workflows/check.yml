@@ -45,14 +45,13 @@ jobs:
             const config = JSON.parse(fs.readFileSync("scripts/host/official.json"));
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `repository=${config.repository}\ndefaultVerificationVersion=${config.defaultVerificationVersion}\ndefaultVerificationCommit=${config.verificationVersions[config.defaultVerificationVersion]}\nhosts=${JSON.stringify(Object.entries(config.verificationVersions).map(([version, commit]) => ({version, commit})))}\n`);
           '
-      # Source-only pushes on the maintainer's development branches. PRs,
-      # main and the public repository must still verify committed outputs.
+      # Only the test account builds source pushes. PRs and public releases
+      # must still reproduce the committed files without replacing them.
       - id: development
         if: >-
           github.event_name == 'push' &&
           github.repository == 'Hhhhenrry-HA/LittleWhiteBox' &&
-          startsWith(github.ref, 'refs/heads/codex/') &&
-          !startsWith(github.ref, 'refs/heads/codex/release-')
+          github.ref == 'refs/heads/main'
         uses: actions/checkout@v4
         with:
           repository: ${{ steps.references.outputs.repository }}
@@ -77,15 +76,24 @@ jobs:
         if: steps.development.outcome == 'success'
         working-directory: host/public/scripts/extensions/third-party/LittleWhiteBox
         run: |
+          export LWB_CLOUD_CANDIDATE=1
+          export LWB_CANDIDATE_SIGNATURE="$(git log -1 --format='%(trailers:key=Runtime-signature,valueonly)')"
           npm run build -- --candidate
           echo "name=candidate-${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: failure() && steps.build.outcome == 'failure'
+        with:
+          name: signature-required-${{ github.sha }}-${{ github.run_attempt }}
+          path: host/public/scripts/extensions/third-party/LittleWhiteBox/output/signature-required
+          if-no-files-found: ignore
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         if: steps.build.outputs.name
         with:
           name: ${{ steps.build.outputs.name }}
           path: host/public/scripts/extensions/third-party/LittleWhiteBox/output/cloud-package/
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
   check:
     needs: references
     runs-on: ubuntu-latest
@@ -127,13 +135,33 @@ jobs:
 
   verified:
     needs: [references, standalone, check]
-    if: needs.references.outputs.candidate
+    if: >-
+      needs.references.outputs.candidate &&
+      github.event_name == 'push' &&
+      github.repository == 'Hhhhenrry-HA/LittleWhiteBox' &&
+      github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/upload-artifact/merge@v4
+      - uses: actions/checkout@v4
         with:
-          pattern: ${{ needs.references.outputs.candidate }}
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: ./.github/actions/install-candidate
+        with:
+          name: ${{ needs.references.outputs.candidate }}
+      # The checkout token does not trigger another push workflow. A newer
+      # main makes this normal, non-forced push fail rather than overwrite it.
+      - name: Deliver verified files to the test account
+        run: node scripts/cloud-deliver.mjs
+      - uses: actions/upload-artifact@v4
+        with:
           name: littlewhitebox-${{ github.sha }}-${{ github.run_attempt }}
+          path: output/cloud-package/delivery.json
+          if-no-files-found: error
           retention-days: 3
 
   release:

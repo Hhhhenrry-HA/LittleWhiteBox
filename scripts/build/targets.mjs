@@ -1,8 +1,11 @@
-export const generators = [
-    'modules/xiaobai-os/brand/mascot/build.mjs',
+export const runtimeGenerators = [
     'scripts/build-server-plugin.mjs',
     'scripts/build-novelai-vendor.mjs',
     'scripts/build-agent-core-node.mjs',
+];
+export const generators = [
+    'modules/xiaobai-os/brand/mascot/build.mjs',
+    ...runtimeGenerators,
     'scripts/build-state3-tool.mjs',
     'scripts/build-sha256-vendor.mjs',
     'scripts/build-material-symbols-names.mjs',

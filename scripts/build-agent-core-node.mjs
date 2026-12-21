@@ -286,7 +286,16 @@ const { publicKey } = JSON.parse(await readFile(resolve(projectRoot, 'server-plu
 let existing;
 try { existing = JSON.parse(await readFile(resolve(projectRoot, 'dist/server/runtime.json'), 'utf8')); }
 catch (error) { if (error.code !== 'ENOENT') throw error; }
-const descriptor = await signRuntime(bundle.contents, publicKey, existing);
+// A test push can supply a signature without changing the running installation.
+// signRuntime verifies it against the actual bundle and the installed public key.
+const supplied = process.env.LWB_CANDIDATE_SIGNATURE;
+const descriptor = await signRuntime(bundle.contents, publicKey, supplied ? JSON.parse(supplied) : existing)
+    .catch(async error => {
+        if (error.code === 'RUNTIME_SIGNATURE_REQUIRED' && process.env.LWB_CLOUD_CANDIDATE === '1') {
+            await writeFile(resolve(projectRoot, 'output/signature-required'), '1');
+        }
+        throw error;
+    });
 await mkdir(outputDirectory, { recursive: true });
 await mkdir(dirname(resolve(outputRoot, generated.runtimeBuild)), { recursive: true });
 await Promise.all([
