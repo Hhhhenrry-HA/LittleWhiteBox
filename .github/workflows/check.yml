@@ -9,6 +9,7 @@ permissions:
 jobs:
   standalone:
     name: Developer checkout
+    needs: references
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,6 +17,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - uses: ./.github/actions/install-candidate
+        if: needs.references.outputs.candidate
+        with:
+          name: ${{ needs.references.outputs.candidate }}
       - run: npm ci
       - run: npm test -- standalone
         env:
@@ -23,12 +28,20 @@ jobs:
           LWB_TEST_CHROMIUM: /usr/bin/google-chrome
   references:
     runs-on: ubuntu-latest
+    # Vite resolves host imports relative to the plugin's installation path.
+    defaults:
+      run:
+        working-directory: host/public/scripts/extensions/third-party/LittleWhiteBox
     outputs:
+      candidate: ${{ steps.build.outputs.name }}
       hosts: ${{ steps.references.outputs.hosts }}
       repository: ${{ steps.references.outputs.repository }}
       defaultVerificationVersion: ${{ steps.references.outputs.defaultVerificationVersion }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: host/public/scripts/extensions/third-party/LittleWhiteBox
+          persist-credentials: false
       - id: references
         shell: bash
         run: |
@@ -37,6 +50,40 @@ jobs:
             const config = JSON.parse(fs.readFileSync("scripts/host/official.json"));
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `repository=${config.repository}\ndefaultVerificationVersion=${config.defaultVerificationVersion}\nhosts=${JSON.stringify(Object.entries(config.verificationVersions).map(([version, commit]) => ({version, commit})))}\n`);
           '
+      # Source-only pushes on the maintainer's development branches. PRs,
+      # main and the public repository must still verify committed outputs.
+      - id: development
+        if: >-
+          github.event_name == 'push' &&
+          github.repository == 'Hhhhenrry-HA/LittleWhiteBox' &&
+          startsWith(github.ref, 'refs/heads/codex/') &&
+          !startsWith(github.ref, 'refs/heads/codex/release-')
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: host/public/scripts/extensions/third-party/LittleWhiteBox/package-lock.json
+      - run: npm ci
+        if: steps.development.outcome == 'success'
+      - id: build
+        if: steps.development.outcome == 'success'
+        run: |
+          # Materialize the pinned host sources required by TypeScript, using
+          # the same official checkout helper as the standalone host tests.
+          node --input-type=module -e '
+            import path from "node:path";
+            import { exportTestHost, official, referenceFor } from "./scripts/host/official.mjs";
+            exportTestHost(referenceFor(official.defaultVerificationVersion), path.resolve(process.env.GITHUB_WORKSPACE, "host"));
+          '
+          npm run build -- --candidate
+          echo "name=candidate-${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.build.outputs.name
+        with:
+          name: ${{ steps.build.outputs.name }}
+          path: host/public/scripts/extensions/third-party/LittleWhiteBox/output/cloud-package/
+          if-no-files-found: error
+          retention-days: 1
   check:
     needs: references
     runs-on: ubuntu-latest
@@ -59,9 +106,13 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: host/public/scripts/extensions/third-party/LittleWhiteBox/package-lock.json
+      - uses: ./host/public/scripts/extensions/third-party/LittleWhiteBox/.github/actions/install-candidate
+        if: needs.references.outputs.candidate
+        with:
+          name: ${{ needs.references.outputs.candidate }}
       - run: npm ci
         working-directory: host/public/scripts/extensions/third-party/LittleWhiteBox
-      # Do not build first: doing so would hide stale committed artifacts.
+      # Compare with the received candidate or, for normal CI, the committed files.
       - run: npm run check -- build
         if: matrix.host.version == needs.references.outputs.defaultVerificationVersion
         working-directory: host/public/scripts/extensions/third-party/LittleWhiteBox
@@ -71,6 +122,17 @@ jobs:
         working-directory: host/public/scripts/extensions/third-party/LittleWhiteBox
       - run: npm run check -- host
         working-directory: host/public/scripts/extensions/third-party/LittleWhiteBox
+
+  verified:
+    needs: [references, standalone, check]
+    if: needs.references.outputs.candidate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/upload-artifact/merge@v4
+        with:
+          pattern: ${{ needs.references.outputs.candidate }}
+          name: littlewhitebox-${{ github.sha }}-${{ github.run_attempt }}
+          retention-days: 3
 
   release:
     name: Publish 小白X
