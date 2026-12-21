@@ -113,7 +113,8 @@ test('character thoughts are opt-in and never expose private reasoning or unanch
     assert.throws(() => parse([thought], settings, '<think>等我！</think>玛丽没说话。'), /对应原文/);
     assert.equal(parse([{ ...thought, speaker: '' }], settings)[0].thought, true);
     const options = { model: 's3-pro-free', fishAuto: true };
-    assert.deepEqual(buildMessages([], { ...options, settings }), buildMessages([], options));
+    const messages = buildMessages(readableLines('<think>私密推理</think>玛丽想：“等我！”'), { ...options, settings });
+    assert.ok(!JSON.parse(messages.at(-1).content).passage.includes('私密推理'));
 });
 
 test('Agent controls persist independently of connection selection and preserve custom token limits', async t => {

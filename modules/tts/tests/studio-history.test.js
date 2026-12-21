@@ -38,10 +38,11 @@ function setup(t) {
         document, Audio: AudioFixture, matchMedia: () => ({ matches: false }),
         getComputedStyle: () => ({ getPropertyValue: () => '' }),
     };
+    const restoreEnvironment = [];
     for (const [name, value] of Object.entries(environment)) {
         const original = Object.getOwnPropertyDescriptor(globalThis, name);
         Object.defineProperty(globalThis, name, { configurable: true, value });
-        t.after(() => {
+        restoreEnvironment.push(() => {
             if (original) Object.defineProperty(globalThis, name, original);
             else delete globalThis[name];
         });
@@ -98,6 +99,7 @@ function setup(t) {
         transport.dispose();
         history.clear();
         owner.dispose();
+        for (const restore of restoreEnvironment) restore();
     });
     return { transport, chat, scope, audio, history, entry, calls, exported, reviewed };
 }

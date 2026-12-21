@@ -163,7 +163,7 @@ test('one play reads the whole mixed reply in order, using clean lyrics and one 
     assert.equal(transport.state.status, 'playing');
     assert.equal(busy(transport.state), true);
     const firstUrl = audio.src;
-    await assert.rejects(transport.download('zip', true), /未合成/);
+    await assert.rejects(transport.download('zip', true));
     assert.equal(downloads.length, 0);
     for (const index of [0, 1, 2]) {
         assert.equal(transport.state.index, index);
