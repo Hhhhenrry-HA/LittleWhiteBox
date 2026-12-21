@@ -91,7 +91,7 @@ beforeEach(() => {
     };
     host.agent = () => ({
         adapter: { chat: async request => { host.requests.push(request); return host.respond(request); } },
-        config: { provider: 'openai', model: 'fixture', maxTokens: 1000 },
+        config: { provider: 'openai-compatible', model: 'fixture', maxTokens: 1000 },
         countTokens: async () => ({ tokens: 100, source: 'test' }),
     });
     const diagnostics = createSummaryDiagnostics();
