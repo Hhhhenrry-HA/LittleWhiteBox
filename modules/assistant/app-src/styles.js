@@ -1,6 +1,11 @@
 import { ASSISTANT_ACTION_ICON_SIZE, ASSISTANT_HEADER_HEIGHT, ASSISTANT_NARROW_QUERY, ASSISTANT_WINDOW_CONTROLS_WIDTH, ASSISTANT_WINDOW_MODE_PARAM } from '../shared/window-layout.js';
 
 const STYLE_DATA_ATTRIBUTE = 'data-xb-assistant-styles';
+const THINKING_THUMB = `
+    box-sizing: border-box; width: var(--thumb); height: 40px;
+    border: 4px solid var(--xb-assistant-surface); border-radius: 8px;
+    background: var(--thinking-accent);
+`;
 
 export function injectAssistantStyles(rootId) {
     document.documentElement.dataset.hostDesktop = String(new URLSearchParams(window.location.search).get(ASSISTANT_WINDOW_MODE_PARAM) === 'desktop');
@@ -187,18 +192,11 @@ export function injectAssistantStyles(rootId) {
             display: inline-flex; justify-self: end; align-items: center; gap: 6px; border-color: transparent;
             background: var(--xb-assistant-accent-strong); color: white;
         }
-        .xb-assistant-thinking {
-            padding: 8px 10px; display: grid; gap: 8px; font-size: 13px; border-top: 1px solid var(--xb-assistant-border);
-        }
-        .xb-assistant-thinking > div:not([hidden]) { display: flex; gap: 8px; }
-        .xb-assistant-thinking label:not([hidden]) { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
-        .xb-assistant-thinking input { width: 0; flex: 1; }
-        .xb-assistant-thinking select { max-width: 65%; }
-        .xb-assistant-compose :is(.xb-assistant-compaction-options, .xb-assistant-thinking) button {
+        .xb-assistant-compose .xb-assistant-compaction-options button {
             min-height: 36px; padding: 0 12px; border: 1px solid var(--xb-assistant-border); border-radius: 8px;
             background: var(--xb-assistant-surface-soft); color: var(--xb-assistant-text); font: inherit; cursor: pointer;
         }
-        .xb-assistant-compaction-field :is(button, select), .xb-assistant-thinking :is(input, select) {
+        .xb-assistant-compaction-field :is(button, select), .xb-assistant-model-picker input[type=number] {
             min-width: 0; min-height: 40px; padding: 6px 10px; border-radius: 8px;
             border: 1px solid var(--xb-assistant-border); background: var(--xb-assistant-surface-soft);
             color: var(--xb-assistant-text); font: inherit;
@@ -2046,18 +2044,69 @@ export function injectAssistantStyles(rootId) {
         .xb-assistant-compose .xb-assistant-model-picker > button:not(:has(svg)) { color: var(--xb-assistant-text); font-size: 12px; }
         .xb-assistant-model-picker > button:not(:has(svg))::before { display: none; }
         .xb-assistant-model-picker .xb-assistant-compose-menu {
+            --thinking-accent: #30497f;
             inset-inline: auto 0;
-            width: min(286px, calc(100vw - 84px));
+            width: min(272px, calc(100vw - 84px));
             max-width: none;
             min-width: 0;
+            grid-template-columns: minmax(0, 1fr);
+            padding: 14px 12px 4px;
+            border-radius: 18px;
         }
+        .xb-assistant-thinking-title {
+            display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+            padding-inline: 4px; font-size: 14px; font-weight: 500;
+        }
+        .xb-assistant-thinking-title strong { color: var(--thinking-accent); font-size: 15px; }
         .xb-assistant-compose .xb-assistant-model-picker .xb-assistant-compose-menu-item {
-            display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px;
-            padding-block: 8px; overflow-wrap: anywhere; font-weight: 600;
+            gap: 8px; padding: 4px; font-size: 14px; white-space: nowrap;
+            border-top: 1px solid var(--xb-assistant-border); border-radius: 0 0 10px 10px;
         }
-        .xb-assistant-model-picker small { color: var(--xb-assistant-text-soft); font-size: 12px; font-weight: 400; }
-        .xb-assistant-model-picker .xb-assistant-compose-menu-item span[aria-hidden] {
-            grid-area: 1 / 2 / 3 / 3; font-size: 18px; color: var(--xb-assistant-text-soft);
+        .xb-assistant-model-picker small {
+            margin-inline-start: auto; overflow: hidden; text-overflow: ellipsis;
+            color: var(--xb-assistant-text-soft); font-size: 13px;
+        }
+        .xb-assistant-model-picker small + span { font-size: 20px; line-height: 1; color: var(--xb-assistant-text-soft); }
+        .xb-assistant-model-picker label:not([hidden]) {
+            display: grid; gap: 4px; padding-top: 4px; font-size: 13px;
+        }
+        .xb-assistant-model-picker input[type=number] { box-sizing: border-box; font-size: 16px; }
+        .xb-assistant-model-picker input[type=number]:invalid { border-color: #bd493f; }
+        .xb-assistant-thinking-limit {
+            margin: 4px 4px 0; color: var(--xb-assistant-text-soft); font-size: 13px; line-height: 1.45;
+        }
+        .xb-assistant-thinking {
+            --thumb: 12px;
+            --step: calc(100% / var(--stops));
+            --fill: calc(var(--step) * (var(--position) + .5));
+            position: relative; display: grid; align-items: center;
+        }
+        .xb-assistant-thinking::before {
+            content: ""; position: absolute; top: 16px; width: 100%; height: 12px; border-radius: 6px;
+            background:
+                radial-gradient(circle at center, rgb(255 255 255 / 60%) 1.5px, transparent 2.5px)
+                    left center / var(--step) 100% repeat-x,
+                linear-gradient(to right, var(--thinking-accent) var(--fill), #bec9df var(--fill));
+        }
+        .xb-assistant-thinking input {
+            position: relative; appearance: none; background: transparent; margin: 0;
+            justify-self: center; width: calc(100% - var(--step) + var(--thumb)); min-width: 0;
+            height: 44px; cursor: pointer; touch-action: pan-y;
+        }
+        .xb-assistant-thinking input:focus-visible {
+            outline: 2px solid var(--xb-assistant-focus); outline-offset: 0; border-radius: 10px;
+        }
+        .xb-assistant-thinking input::-webkit-slider-thumb { appearance: none; ${THINKING_THUMB} }
+        .xb-assistant-thinking input::-moz-range-thumb { ${THINKING_THUMB} }
+        .xb-assistant-thinking-ticks {
+            display: grid; grid-template-columns: repeat(var(--stops), minmax(0, 1fr)); padding-bottom: 6px;
+            color: var(--xb-assistant-text-soft); font-size: 11px; line-height: 1.4; text-align: center;
+        }
+        :root[data-host-desktop="false"] dialog.xb-model-chooser {
+            width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0;
+            border: 0; border-radius: 0;
+            padding: max(10px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
+                max(10px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
         }
         .xb-assistant-picker-list { max-height: min(45vh, 320px); overflow-y: auto; overscroll-behavior: contain; }
         .xb-assistant-picker-list.is-provider { max-height: min(58vh, 420px); }

@@ -1,8 +1,8 @@
 {
-  "buildId": "12a047815980f1e93e51",
+  "buildId": "97226272212e960343e4",
   "entries": {
     "apps/assistant": {
-      "file": "apps/assistant-BilwuMxT.js",
+      "file": "apps/assistant-BtjjU2Bf.js",
       "css": []
     },
     "apps/debug-panel": {
@@ -102,7 +102,7 @@
     }
   },
   "resources": {
-    "apps/assistant-BilwuMxT.js": {
+    "apps/assistant-BtjjU2Bf.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/build-assets-CzCSC94G.js",

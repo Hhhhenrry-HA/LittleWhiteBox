@@ -217,7 +217,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/assistant.md",
       "relativePath": "docs/user/assistant.md",
       "extension": ".md",
-      "sizeBytes": 14079
+      "sizeBytes": 14211
     },
     {
       "source": "littlewhitebox",
@@ -2107,7 +2107,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/styles.js",
       "relativePath": "modules/assistant/app-src/styles.js",
       "extension": ".js",
-      "sizeBytes": 95136
+      "sizeBytes": 97759
     },
     {
       "source": "littlewhitebox",
@@ -2177,7 +2177,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/composer-copy.js",
       "relativePath": "modules/assistant/app-src/ui/composer-copy.js",
       "extension": ".js",
-      "sizeBytes": 1082
+      "sizeBytes": 1305
     },
     {
       "source": "littlewhitebox",
@@ -2219,7 +2219,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/model-picker.js",
       "relativePath": "modules/assistant/app-src/ui/model-picker.js",
       "extension": ".js",
-      "sizeBytes": 6839
+      "sizeBytes": 8472
     },
     {
       "source": "littlewhitebox",
@@ -2983,6 +2983,13 @@
       "relativePath": "modules/assistant/tests/message-actions.test.js",
       "extension": ".js",
       "sizeBytes": 4604
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/model-picker.test.js",
+      "relativePath": "modules/assistant/tests/model-picker.test.js",
+      "extension": ".js",
+      "sizeBytes": 2748
     },
     {
       "source": "littlewhitebox",
