@@ -25060,7 +25060,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/build/README.md",
       "relativePath": "scripts/build/README.md",
       "extension": ".md",
-      "sizeBytes": 23114
+      "sizeBytes": 19118
     },
     {
       "source": "littlewhitebox",
@@ -25088,7 +25088,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/build/cloud-main.mjs",
       "relativePath": "scripts/build/cloud-main.mjs",
       "extension": ".mjs",
-      "sizeBytes": 2830
+      "sizeBytes": 3087
     },
     {
       "source": "littlewhitebox",
@@ -25102,7 +25102,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/build/cloud-package.test.mjs",
       "relativePath": "scripts/build/cloud-package.test.mjs",
       "extension": ".mjs",
-      "sizeBytes": 7146
+      "sizeBytes": 7281
     },
     {
       "source": "littlewhitebox",
@@ -25221,14 +25221,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/cloud-deliver.mjs",
       "relativePath": "scripts/cloud-deliver.mjs",
       "extension": ".mjs",
-      "sizeBytes": 930
+      "sizeBytes": 965
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/cloud-receive.mjs",
       "relativePath": "scripts/cloud-receive.mjs",
       "extension": ".mjs",
-      "sizeBytes": 4638
+      "sizeBytes": 4704
     },
     {
       "source": "littlewhitebox",
@@ -25333,14 +25333,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/publish-release.mjs",
       "relativePath": "scripts/publish-release.mjs",
       "extension": ".mjs",
-      "sizeBytes": 5765
+      "sizeBytes": 5968
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/publish-release.test.mjs",
       "relativePath": "scripts/publish-release.test.mjs",
       "extension": ".mjs",
-      "sizeBytes": 8721
+      "sizeBytes": 9061
     },
     {
       "source": "littlewhitebox",
