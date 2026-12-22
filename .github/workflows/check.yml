@@ -27,8 +27,8 @@ jobs:
           # Use the runner's installed Chrome, not Ubuntu's chromium snap launcher.
           LWB_TEST_CHROMIUM: /usr/bin/google-chrome
   references:
-    # Source builds are opt-in. Pull requests always check committed artifacts.
-    if: github.event_name != 'push' || vars.LWB_BUILD == 'true' || github.ref != 'refs/heads/main'
+    # All pushes and pull requests check committed artifacts by default.
+    # LWB_BUILD opts main into source compilation and verified output delivery.
     runs-on: ubuntu-latest
     outputs:
       candidate: ${{ steps.build.outputs.name }}

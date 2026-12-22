@@ -11,7 +11,9 @@ export function publishRelease({ root, branch, runId, dryRun = false }, execute 
     if (!/^codex\/release-[\w-]+$/.test(branch) || !/^\d+$/.test(runId)) throw new Error(usage);
     const verificationRepository = configuredRepository(root, 'build');
     const publicRepository = configuredRepository(root, 'release');
-    if (verificationRepository.toLowerCase() === publicRepository.toLowerCase()) throw new Error('构建仓库与发布仓库必须分开。');
+    if (verificationRepository.toLowerCase() === publicRepository.toLowerCase()) {
+        throw new Error('候选转交用于不同的构建与发布仓库；单仓库发布见 scripts/build/README.md。');
+    }
     const command = (name, args, options = {}) => execute(name, args, {
         cwd: root, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'], ...options,
     }).trim();

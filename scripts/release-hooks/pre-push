@@ -1,9 +1,6 @@
 #!/bin/sh
 # Protect the release remote, including direct URL pushes.
-target=$(git config --local --get lwb.releaseRepository) || {
-    echo '请先配置发布仓库。' >&2
-    exit 1
-}
+target=$(git config --local --get lwb.releaseRepository) || exit 0
 case "$1:$2" in
     upstream:*|*github.com[:/]"$target"|*github.com[:/]"$target".git) ;;
     *) exit 0 ;;

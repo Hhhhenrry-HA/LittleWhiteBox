@@ -84,6 +84,14 @@ function fixture(t) {
 
 // Contracts: only the accepted tree reaches main/tag; raw development pushes
 // stay blocked. A wrong destination or unchecked tree distributes bad code.
+// Installing the optional hook without a destination must preserve normal Git pushes.
+test('a fork without release configuration can push its own main', t => {
+    const f = fixture(t);
+    f.git('config', '--local', '--unset', 'lwb.releaseRepository');
+    f.git('push', '--quiet', 'upstream', f.source + ':refs/heads/main');
+    assert.equal(f.publicGit('rev-parse', 'main'), f.source);
+});
+
 test('publishing reuses build acceptance and pushes the inspected object with its notes', t => {
     const f = fixture(t);
     const raw = spawnSync('git', ['push', 'upstream', f.source + ':refs/heads/main'], { cwd: f.root });

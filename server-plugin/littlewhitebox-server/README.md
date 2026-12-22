@@ -144,6 +144,17 @@ npm run build
 
 签名接入统一 `npm run build`；维护者私钥默认位于用户目录的 `.config/littlewhitebox/runtime-release-key.pem`，或由 `LWB_RUNTIME_SIGNING_KEY` 指定。私钥需由维护者备份，不能提交、分发或打印。`npm run check` 与 CI 只比对产物和验签，不读取私钥；没有匹配签名时不得发布改动的执行包。
 
+### Fork 的签名身份
+
+不改服务执行包时，构建复用仓库已有签名。Fork 要修改执行包时，由 Fork 维护者建立自己的签名身份，无须取得上游私钥：
+
+```sh
+node --input-type=module -e 'import { writeFile } from "node:fs/promises"; import { provisionReleaseKey } from "./scripts/build/runtime-signing.mjs"; const publicKey = await provisionReleaseKey(); await writeFile("server-plugin/littlewhitebox-server/runtime-public-key.json", JSON.stringify({ publicKey }) + "\n");'
+npm run build
+```
+
+仅提交公钥和签名后的产物。已有上游后端信任上游公钥，使用新签名身份的 Fork 须同时分发匹配公钥的后端，并向自己的用户说明安装步骤。上游扩展的正常更新继续使用原签名身份。
+
 ## 后台自定义工具
 
 浏览器只快照工具源码，后台沙盒初始化一次后执行。QuickJS/WASM 隔离脚本，Worker 负责取消和超时终止；工具可使用纯 JS 和公网 `fetch`，不能访问 Node、文件、DOM、酒馆 Cookie 或服务器内网。DNS 和每次重定向都检查地址，并固定连接到验证过的地址。这个限制不影响 SD、ComfyUI 等正常供应商的本机地址。

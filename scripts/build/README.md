@@ -2,6 +2,29 @@
 
 安装用户直接使用仓库内的产物，无须安装 Node 或自行编译。
 
+## 独立开发与发布
+
+普通克隆或 Fork 使用单个仓库即可，不需要配置第二个仓库、Git 钩子或云端回填。
+
+1. 使用 Node 24，在仓库根目录执行 `npm ci`。
+2. 修改源码，按下文选取测试；用 `npm run build` 生成安装产物。修改服务执行包时，签名设置见[后端开发说明](../../server-plugin/littlewhitebox-server/README.md#fork-的签名身份)。
+3. 提交源码及生成物。默认 CI 对所有 push 和 PR 验收已提交文件，无须设置仓库变量。
+4. 发布时提高根 `manifest.json` 版本，将版本与产物一并提交到自己的发布分支；默认 CI 完成全部验收后，在自己的仓库创建对应标签和 Release。本机完整验收使用 `npm run check`，宿主要求见[官方宿主边界](#官方宿主边界)。发布说明应说明用户变化和更新步骤。
+
+### 可选：云端构建与候选转交
+
+需要由 Actions 编译并回填产物时，在该仓库设置 Actions 变量 `LWB_BUILD=true`，并允许工作流写入仓库。只有 main push 启用回填；PR 及其他分支仍验收已提交产物。未设置时，默认 CI 照常运行。
+
+本机使用 `cloud:push` / `cloud:receive` 前，用 `git config --local lwb.buildRepository OWNER/REPOSITORY` 指定自己的构建仓库，并让 `origin` 只指向它。前者推送 main 并接收验收产物；后者恢复尚未完成的接收。涉及执行包变化时需要本机签名私钥，私钥不上传 Actions。
+
+`release:prepare` / `release:publish` 是将已验收文件树转交到另一个发布仓库的可选工具，普通单仓库发布无需使用：
+
+- 用 `git config --local lwb.releaseRepository OWNER/RELEASE-REPOSITORY` 指定目标，`upstream` 只指向该仓库；先获取其 main，再执行 `npm run release:prepare -- --notes-file output/release.md`。
+- 用 `npm run release:publish -- codex/release-候选 --run 验收编号 --dry-run` 核对候选、回执、目标 main 和标签；正式转交时去掉 `--dry-run`。已有 Release 保留。
+- 如需限制该目标 main 只接收准备好的候选，可设置 `git config --local core.hooksPath scripts/release-hooks`。钩子只在配置发布目标后启用；未配置时保留普通推送行为。
+
+仓库目标保存在本机 Git 配置中，克隆者自行选择；这些可选命令不改变默认的单仓库开发与发布方式。
+
 ## 按影响范围验收
 
 | 场景 | 执行方式 |
@@ -145,7 +168,7 @@ CI 从同一配置读取兼容版本。独立克隆只运行一次 `npm test -- 
 | 接收云端产物 | 只接收对应源码的完整已验收产物；本地改动、版本冲突、损坏或越界时保留原状 | 覆盖用户文件或混装版本 |
 | 正式发布 | 仅允许与验收回执对应的文件树进入发布仓库；错版本、正式线或标签冲突时停止，预演不产生远程写入，重试保留已有 Release | 未验收代码分发、覆盖正式版本或更新说明 |
 | 进入余火 | 模型、外置纹理及解码正常，退出重进不丢存档 | 黑屏或数据损坏 |
-| SillyTavern 1.14/1.18 与 Node 18 | 保持宿主接口和服务端契约 | 插件整体不可用 |
+| 配置中的 SillyTavern 兼容版本与 Node 18 | 保持宿主接口和服务端契约 | 插件整体不可用 |
 | 宿主源码被修改、删除或注入额外代码 | 完整验收失败且不修改宿主；用户数据、配置及其他扩展保持不变 | 插件依赖隐藏补丁、用户安装后失败 |
 | 开发者使用不同官方宿主版本 | 构建产物不依赖本机文件；完整验收比对对应官方版本 | 无法复现产物或误判兼容性 |
 | OS 交给宿主保存设置 | 沿用原生保存边界，不等待 APP_READY 重放、不额外读回后回滚；宿主明确抛错时仍向调用方返回失败 | 已写入设置与运行态相反、设置队列挂起 |
