@@ -1,7 +1,11 @@
 #!/bin/sh
-# Small-account and unrelated pushes are unaffected.
+# Protect the release remote, including direct URL pushes.
+target=$(git config --local --get lwb.releaseRepository) || {
+    echo '请先配置发布仓库。' >&2
+    exit 1
+}
 case "$1:$2" in
-    upstream:*|*github.com[:/]RT15548/LittleWhiteBox|*github.com[:/]RT15548/LittleWhiteBox.git) ;;
+    upstream:*|*github.com[:/]"$target"|*github.com[:/]"$target".git) ;;
     *) exit 0 ;;
 esac
 while read -r local_ref local_oid remote_ref remote_oid; do

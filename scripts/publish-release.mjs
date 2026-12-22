@@ -3,13 +3,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mainRef, repository as verificationRepository } from './build/cloud-main.mjs';
+import { configuredRepository, mainRef } from './build/cloud-main.mjs';
 
-const publicRepository = 'RT15548/LittleWhiteBox';
-const usage = '用法：npm run release:publish -- codex/release-候选 --run 小号验收编号 [--dry-run]';
+const usage = '用法：npm run release:publish -- codex/release-候选 --run 验收编号 [--dry-run]';
 
 export function publishRelease({ root, branch, runId, dryRun = false }, execute = execFileSync) {
     if (!/^codex\/release-[\w-]+$/.test(branch) || !/^\d+$/.test(runId)) throw new Error(usage);
+    const verificationRepository = configuredRepository(root, 'build');
+    const publicRepository = configuredRepository(root, 'release');
+    if (verificationRepository.toLowerCase() === publicRepository.toLowerCase()) throw new Error('构建仓库与发布仓库必须分开。');
     const command = (name, args, options = {}) => execute(name, args, {
         cwd: root, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'], ...options,
     }).trim();
@@ -32,7 +34,7 @@ export function publishRelease({ root, branch, runId, dryRun = false }, execute 
     if (run.status !== 'completed' || run.conclusion !== 'success' || run.event !== 'push'
         || run.head_branch !== 'main' || run.path !== '.github/workflows/check.yml'
         || run.repository.full_name.toLowerCase() !== verificationRepository.toLowerCase()) {
-        throw new Error('指定的小号 main 验收未成功，停止发布。');
+        throw new Error('指定的 main 验收未成功，停止发布。');
     }
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lwb-release-'));
     try {
@@ -50,12 +52,12 @@ export function publishRelease({ root, branch, runId, dryRun = false }, execute 
     const urls = [`https://${prefix}`, `git@github.com:${publicRepository}`, `ssh://git@${prefix}`];
     for (const direction of [[], ['--push']]) {
         const remote = git('remote', 'get-url', ...direction, '--all', 'upstream');
-        if (!urls.includes(remote.replace(/\.git$/, ''))) throw new Error('upstream 必须只指向大号 ' + publicRepository);
+        if (!urls.includes(remote.replace(/\.git$/, ''))) throw new Error('upstream 必须只指向配置的发布仓库。');
     }
     git('fetch', '--no-tags', 'upstream', mainRef);
     const current = git('rev-parse', 'FETCH_HEAD');
     if (current !== candidate && current !== git('rev-parse', candidate + '^1')) {
-        throw new Error('大号 main 已变化，请重新准备正式候选。');
+        throw new Error('发布仓库 main 已变化，请重新准备正式候选。');
     }
     const tag = 'v' + version;
     const tagRef = 'refs/tags/' + tag;
@@ -86,7 +88,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         if (dryRun) args.pop();
         if (args.length !== 3 || args[1] !== '--run') throw new Error(usage);
         const result = publishRelease({ root: path.resolve(import.meta.dirname, '..'), branch: args[0], runId: args[2], dryRun });
-        console.log(dryRun ? '小号验收与候选核对通过；只读预演，未推送或发布。' : `已发布小白X ${result.version}：${result.releaseUrl}`);
+        console.log(dryRun ? '验收与候选核对通过；只读预演，未推送或发布。' : `已发布小白X ${result.version}：${result.releaseUrl}`);
     } catch (error) {
         console.error(error.message);
         process.exitCode = 1;

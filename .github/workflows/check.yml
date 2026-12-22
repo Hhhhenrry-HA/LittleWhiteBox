@@ -27,9 +27,8 @@ jobs:
           # Use the runner's installed Chrome, not Ubuntu's chromium snap launcher.
           LWB_TEST_CHROMIUM: /usr/bin/google-chrome
   references:
-    # Public releases reuse the exact package accepted on the test account.
-    # Publishing is performed by release:publish without a public Actions runner.
-    if: github.event_name != 'push' || github.repository != 'RT15548/LittleWhiteBox'
+    # Source builds are opt-in. Pull requests always check committed artifacts.
+    if: github.event_name != 'push' || vars.LWB_BUILD == 'true' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       candidate: ${{ steps.build.outputs.name }}
@@ -48,12 +47,10 @@ jobs:
             const config = JSON.parse(fs.readFileSync("scripts/host/official.json"));
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `repository=${config.repository}\ndefaultVerificationVersion=${config.defaultVerificationVersion}\ndefaultVerificationCommit=${config.verificationVersions[config.defaultVerificationVersion]}\nhosts=${JSON.stringify(Object.entries(config.verificationVersions).map(([version, commit]) => ({version, commit})))}\n`);
           '
-      # Only the test account builds source pushes. PRs and public releases
-      # must still reproduce the committed files without replacing them.
       - id: development
         if: >-
           github.event_name == 'push' &&
-          github.repository == 'Hhhhenrry-HA/LittleWhiteBox' &&
+          vars.LWB_BUILD == 'true' &&
           github.ref == 'refs/heads/main'
         uses: actions/checkout@v4
         with:
@@ -141,7 +138,7 @@ jobs:
     if: >-
       needs.references.outputs.candidate &&
       github.event_name == 'push' &&
-      github.repository == 'Hhhhenrry-HA/LittleWhiteBox' &&
+      vars.LWB_BUILD == 'true' &&
       github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -158,7 +155,9 @@ jobs:
           name: ${{ needs.references.outputs.candidate }}
       # The checkout token does not trigger another push workflow. A newer
       # main makes this normal, non-forced push fail rather than overwrite it.
-      - name: Deliver verified files to the test account
+      - name: Commit verified files
+        env:
+          LWB_BUILD: ${{ vars.LWB_BUILD }}
         run: node scripts/cloud-deliver.mjs
       - uses: actions/upload-artifact@v4
         with:

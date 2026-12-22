@@ -2,10 +2,11 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { acceptDelivery, attachSignature, checkOrigin, localMain, repository, mainRef } from './build/cloud-main.mjs';
+import { acceptDelivery, attachSignature, checkOrigin, configuredRepository, localMain, mainRef } from './build/cloud-main.mjs';
 import { runtimeGenerators } from './build/targets.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
+const repository = configuredRepository(root, 'build');
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
 const gh = (...args) => execFileSync('gh', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
 
@@ -17,7 +18,7 @@ async function waitForBuild(sha) {
         if (attempt) await wait(attempt < 4 ? 5000 : 30000);
         const [run] = JSON.parse(gh('api', '--hostname', 'github.com', endpoint)).workflow_runs;
         if (!run) {
-            if (attempt >= 4) throw new Error('小号 main 没有当前提交的构建记录。');
+            if (attempt >= 4) throw new Error('远程 main 没有当前提交的构建记录。');
             continue;
         }
         if (run.head_sha !== sha || run.head_branch !== 'main' || run.event !== 'push'
@@ -83,7 +84,7 @@ async function receive() {
         checkOrigin(root);
         git('fetch', '--no-tags', 'origin', mainRef);
         acceptDelivery(root, sha, receipt, git('rev-parse', 'FETCH_HEAD'));
-        console.log(`小号 main 和本地已更新到 ${receipt.delivery}，刷新酒馆即可使用。`);
+        console.log(`远程 main 和本地已更新到 ${receipt.delivery}，刷新酒馆即可使用。`);
     } finally {
         fs.rmSync(directory, { recursive: true, force: true });
     }

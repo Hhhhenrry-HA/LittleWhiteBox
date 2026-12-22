@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cleanRevision, exportCandidate, installCandidate } from './cloud-package.mjs';
-import { acceptDelivery, attachSignature, checkOrigin, commitOutputs, localMain, repository } from './cloud-main.mjs';
+import { acceptDelivery, attachSignature, checkOrigin, commitOutputs, localMain } from './cloud-main.mjs';
 import { outputFiles } from './artifacts.mjs';
 import { generated } from './targets.mjs';
 
@@ -35,10 +35,13 @@ function checkout(t) {
     return { root, directory, sha, targets, write, git };
 }
 
-// 推送必须只去小号 main；错发正式仓库会提前分发未验收的代码。
+// 推送必须只去配置的构建仓库；错发会提前分发未验收的代码。
 test('test pushes reject alternate destinations, extra push URLs and other branches', t => {
     const { git, root, sha } = checkout(t);
+    const repository = 'fixture/build';
     git('remote', 'add', 'origin', 'https://github.com/' + repository + '.git');
+    assert.throws(() => checkOrigin(root));
+    git('config', '--local', 'lwb.buildRepository', repository);
     checkOrigin(root);
     assert.equal(localMain(root), sha);
     git('remote', 'set-url', '--add', '--push', 'origin', 'git@github.com:' + repository + '.git');

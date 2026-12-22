@@ -2,7 +2,6 @@ import { execFileSync } from 'node:child_process';
 import { cleanRevision } from './cloud-package.mjs';
 import { generated } from './targets.mjs';
 
-export const repository = 'Hhhhenrry-HA/LittleWhiteBox';
 export const mainRef = 'refs/heads/main';
 const outputs = ['dist', ...Object.values(generated)];
 const git = (root, ...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
@@ -12,12 +11,18 @@ export function localMain(root) {
     return cleanRevision(root);
 }
 
-export function checkOrigin(root) {
+export function configuredRepository(root, role) {
+    const repository = git(root, 'config', '--local', '--get', 'lwb.' + role + 'Repository');
+    if (!/^[\w-]+\/[\w.-]+$/.test(repository)) throw new Error('仓库配置无效。');
+    return repository;
+}
+
+export function checkOrigin(root, repository = configuredRepository(root, 'build')) {
     const prefix = 'github.com/' + repository;
     const urls = [`https://${prefix}`, `git@github.com:${repository}`, `ssh://git@${prefix}`];
     for (const direction of [[], ['--push']]) {
         const remote = git(root, 'remote', 'get-url', ...direction, '--all', 'origin');
-        if (!urls.includes(remote.replace(/\.git$/, ''))) throw new Error('origin 必须只指向小号 ' + repository);
+        if (!urls.includes(remote.replace(/\.git$/, ''))) throw new Error('origin 必须只指向配置的构建仓库。');
     }
 }
 
@@ -43,7 +48,7 @@ export function commitOutputs(root, source) {
 // Never pull arbitrary later changes into the running installation.
 export function acceptDelivery(root, source, receipt, remote) {
     if (receipt.source !== source || receipt.delivery !== remote || localMain(root) !== source) {
-        throw new Error('本地或小号 main 已变化，保留当前安装。');
+        throw new Error('本地或远程 main 已变化，保留当前安装。');
     }
     if (source === remote) return;
     const excluded = outputs.map(file => ':!' + file);

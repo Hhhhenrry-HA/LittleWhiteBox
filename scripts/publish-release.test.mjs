@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { publishRelease } from './publish-release.mjs';
-import { repository } from './build/cloud-main.mjs';
+
+const repository = 'fixture/build';
+const releaseRepository = 'fixture/release';
 
 function fixture(t) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lwb-publish-test-'));
@@ -18,6 +20,8 @@ function fixture(t) {
     git('init', '--quiet', '-b', 'main');
     git('config', 'user.name', 'Fixture');
     git('config', 'user.email', 'fixture@example.invalid');
+    git('config', '--local', 'lwb.buildRepository', repository);
+    git('config', '--local', 'lwb.releaseRepository', releaseRepository);
     fs.writeFileSync(path.join(root, 'manifest.json'), JSON.stringify({ version: '3.4.3' }));
     git('add', '.');
     git('commit', '--quiet', '--no-gpg-sign', '-m', 'previous');
@@ -49,7 +53,7 @@ function fixture(t) {
             path: '.github/workflows/check.yml', repository: { full_name: repository },
             head_sha: source, run_attempt: 1, html_url: 'https://example.invalid/run/42' },
         receipt: { source, delivery }, pushes: [], releases: [], releaseUrl: '',
-        publicUrl: 'https://github.com/RT15548/LittleWhiteBox.git', failCreate: false, download: '',
+        publicUrl: `https://github.com/${releaseRepository}.git`, failCreate: false, download: '',
     };
     const execute = (name, args, options) => {
         if (name === 'git') {
@@ -59,7 +63,7 @@ function fixture(t) {
         }
         if (name === 'gh' && args[0] === 'api') {
             if (args.includes(`repos/${repository}/actions/runs/42`)) return JSON.stringify(state.run);
-            if (args.includes('repos/RT15548/LittleWhiteBox/releases')) return state.releaseUrl;
+            if (args.includes(`repos/${releaseRepository}/releases`)) return state.releaseUrl;
         }
         if (name === 'gh' && args[0] === 'run' && args[1] === 'download') {
             state.download = args[args.indexOf('--dir') + 1];
@@ -80,7 +84,7 @@ function fixture(t) {
 
 // Contracts: only the accepted tree reaches main/tag; raw development pushes
 // stay blocked. A wrong destination or unchecked tree distributes bad code.
-test('publishing reuses test-account acceptance and pushes the inspected object with its notes', t => {
+test('publishing reuses build acceptance and pushes the inspected object with its notes', t => {
     const f = fixture(t);
     const raw = spawnSync('git', ['push', 'upstream', f.source + ':refs/heads/main'], { cwd: f.root });
     assert.notEqual(raw.status, 0);
@@ -124,6 +128,9 @@ test('a modified candidate or unexpected public destination cannot publish', t =
     f.git('branch', '-f', f.branch, changed);
     assert.throws(() => f.publish());
     f.git('branch', '-f', f.branch, f.candidate);
+    f.git('config', '--local', 'lwb.releaseRepository', repository);
+    assert.throws(() => f.publish());
+    f.git('config', '--local', 'lwb.releaseRepository', releaseRepository);
     f.state.publicUrl = 'https://github.com/other/project.git';
     assert.throws(() => f.publish());
     assert.equal(f.state.pushes.length, 0);
