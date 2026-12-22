@@ -224,7 +224,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/draw.md",
       "relativePath": "docs/user/draw.md",
       "extension": ".md",
-      "sizeBytes": 28449
+      "sizeBytes": 29318
     },
     {
       "source": "littlewhitebox",
@@ -252,7 +252,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/index.md",
       "relativePath": "docs/user/index.md",
       "extension": ".md",
-      "sizeBytes": 4166
+      "sizeBytes": 4244
     },
     {
       "source": "littlewhitebox",
@@ -273,7 +273,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/server.md",
       "relativePath": "docs/user/server.md",
       "extension": ".md",
-      "sizeBytes": 7151
+      "sizeBytes": 7165
     },
     {
       "source": "littlewhitebox",
@@ -23293,13 +23293,6 @@
     },
     {
       "source": "littlewhitebox",
-      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/docs/prototypes/xiaobai-space-2d.html",
-      "relativePath": "modules/xiaobai-os/docs/prototypes/xiaobai-space-2d.html",
-      "extension": ".html",
-      "sizeBytes": 52925
-    },
-    {
-      "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/xiaobai-os/docs/shop-app-target-design.md",
       "relativePath": "modules/xiaobai-os/docs/shop-app-target-design.md",
       "extension": ".md",
@@ -25060,7 +25053,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/build/README.md",
       "relativePath": "scripts/build/README.md",
       "extension": ".md",
-      "sizeBytes": 19118
+      "sizeBytes": 19133
     },
     {
       "source": "littlewhitebox",
@@ -25074,7 +25067,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/build/browser-entries.mjs",
       "relativePath": "scripts/build/browser-entries.mjs",
       "extension": ".mjs",
-      "sizeBytes": 2008
+      "sizeBytes": 1766
     },
     {
       "source": "littlewhitebox",
@@ -25333,14 +25326,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/publish-release.mjs",
       "relativePath": "scripts/publish-release.mjs",
       "extension": ".mjs",
-      "sizeBytes": 5968
+      "sizeBytes": 5999
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/scripts/publish-release.test.mjs",
       "relativePath": "scripts/publish-release.test.mjs",
       "extension": ".mjs",
-      "sizeBytes": 9061
+      "sizeBytes": 9456
     },
     {
       "source": "littlewhitebox",
