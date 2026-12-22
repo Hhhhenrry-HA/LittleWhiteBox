@@ -27,6 +27,9 @@ jobs:
           # Use the runner's installed Chrome, not Ubuntu's chromium snap launcher.
           LWB_TEST_CHROMIUM: /usr/bin/google-chrome
   references:
+    # Public releases reuse the exact package accepted on the test account.
+    # Publishing is performed by release:publish without a public Actions runner.
+    if: github.event_name != 'push' || github.repository != 'RT15548/LittleWhiteBox'
     runs-on: ubuntu-latest
     outputs:
       candidate: ${{ steps.build.outputs.name }}
@@ -163,38 +166,3 @@ jobs:
           path: output/cloud-package/delivery.json
           if-no-files-found: error
           retention-days: 3
-
-  release:
-    name: Publish 小白X
-    needs: [standalone, check]
-    if: >-
-      github.event_name == 'push' &&
-      github.repository == 'RT15548/LittleWhiteBox' &&
-      github.ref == 'refs/heads/main' &&
-      contains(github.event.head_commit.message, 'Development-tip: ')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Publish the prepared release notes
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(node -p "require('./manifest.json').version")
-          tag="v$version"
-          # prepare-release.mjs puts the hand-written Markdown between the subject and the Git trailer.
-          notes=$(git show -s --format=format:%b | sed '$d')
-          if [[ "$(git show -s --format=%s)" != "Release $version" || ! "$notes" =~ [^[:space:]] ]]; then
-            echo "::error::正式提交的版本号与 manifest.json 不符，或缺少更新说明。"
-            exit 1
-          fi
-
-          # Re-running acceptance must preserve subsequent edits on GitHub.
-          if gh release view "$tag" --json url --jq .url; then
-            exit 0
-          fi
-          gh release create "$tag" --target "$GITHUB_SHA" --title "小白X $version" --notes-file - <<< "$notes"
