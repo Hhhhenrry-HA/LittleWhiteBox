@@ -2,29 +2,6 @@
 
 安装用户直接使用仓库内的产物，无须安装 Node 或自行编译。
 
-## 独立开发与发布
-
-普通克隆或 Fork 使用单个仓库即可，不需要配置第二个仓库、Git 钩子或云端回填。
-
-1. 使用 Node 24，在仓库根目录执行 `npm ci`。
-2. 修改源码，按下文选取测试；用 `npm run build` 生成安装产物。修改服务执行包时，签名设置见[后端开发说明](../../server-plugin/littlewhitebox-server/README.md#fork-的签名身份)。
-3. 提交源码及生成物。默认 CI 对所有 push 和 PR 验收已提交文件，无须设置仓库变量。
-4. 发布时提高根 `manifest.json` 版本，将版本与产物一并提交到自己的发布分支；默认 CI 完成全部验收后，在自己的仓库创建对应标签和 Release。本机完整验收使用 `npm run check`，宿主要求见[官方宿主边界](#官方宿主边界)。发布说明应说明用户变化和更新步骤。
-
-### 可选：云端构建与候选转交
-
-需要由 Actions 编译并回填产物时，在该仓库设置 Actions 变量 `LWB_BUILD=true`，并允许工作流写入仓库。只有 main push 启用回填；PR 及其他分支仍验收已提交产物。未设置时，默认 CI 照常运行。
-
-本机使用 `cloud:push` / `cloud:receive` 前，用 `git config --local lwb.buildRepository OWNER/REPOSITORY` 指定自己的构建仓库，并让 `origin` 只指向它。前者推送 main 并接收验收产物；后者恢复尚未完成的接收。涉及执行包变化时需要本机签名私钥，私钥不上传 Actions。
-
-`release:prepare` / `release:publish` 是将已验收文件树转交到另一个发布仓库的可选工具，普通单仓库发布无需使用：
-
-- 用 `git config --local lwb.releaseRepository OWNER/RELEASE-REPOSITORY` 指定目标，`upstream` 只指向该仓库；先获取其 main，再执行 `npm run release:prepare -- --notes-file output/release.md`。
-- 用 `npm run release:publish -- codex/release-候选 --run 验收编号 --dry-run` 核对候选、回执、目标 main 和标签；正式转交时去掉 `--dry-run`。已有 Release 保留。
-- 如需限制该目标 main 只接收准备好的候选，可设置 `git config --local core.hooksPath scripts/release-hooks`。钩子只在配置发布目标后启用；未配置时保留普通推送行为。
-
-仓库目标保存在本机 Git 配置中，克隆者自行选择；这些可选命令不改变默认的单仓库开发与发布方式。
-
 ## 按影响范围验收
 
 | 场景 | 执行方式 |
