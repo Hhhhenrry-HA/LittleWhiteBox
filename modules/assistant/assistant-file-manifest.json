@@ -224,7 +224,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/draw.md",
       "relativePath": "docs/user/draw.md",
       "extension": ".md",
-      "sizeBytes": 28235
+      "sizeBytes": 28449
     },
     {
       "source": "littlewhitebox",
@@ -4130,7 +4130,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/multimodal/settings-ui.js",
       "relativePath": "modules/draw/providers/multimodal/settings-ui.js",
       "extension": ".js",
-      "sizeBytes": 27407
+      "sizeBytes": 27300
     },
     {
       "source": "littlewhitebox",
@@ -4267,6 +4267,13 @@
     },
     {
       "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/novelai/novel-backend-status.js",
+      "relativePath": "modules/draw/providers/novelai/novel-backend-status.js",
+      "extension": ".js",
+      "sizeBytes": 559
+    },
+    {
+      "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/novelai/novel-character-learning.js",
       "relativePath": "modules/draw/providers/novelai/novel-character-learning.js",
       "extension": ".js",
@@ -4277,7 +4284,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/novelai/novel-draw-page.js",
       "relativePath": "modules/draw/providers/novelai/novel-draw-page.js",
       "extension": ".js",
-      "sizeBytes": 330277
+      "sizeBytes": 328001
     },
     {
       "source": "littlewhitebox",
@@ -4291,7 +4298,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/novelai/novel-draw.js",
       "relativePath": "modules/draw/providers/novelai/novel-draw.js",
       "extension": ".js",
-      "sizeBytes": 267965
+      "sizeBytes": 264772
     },
     {
       "source": "littlewhitebox",
@@ -4473,7 +4480,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/providers/novelai/tests/quick-test-handler.test.js",
       "relativePath": "modules/draw/providers/novelai/tests/quick-test-handler.test.js",
       "extension": ".js",
-      "sizeBytes": 21930
+      "sizeBytes": 23464
     },
     {
       "source": "littlewhitebox",
@@ -4823,7 +4830,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/backend-image-jobs.js",
       "relativePath": "modules/draw/shared/backend-image-jobs.js",
       "extension": ".js",
-      "sizeBytes": 34940
+      "sizeBytes": 35138
     },
     {
       "source": "littlewhitebox",
@@ -5180,7 +5187,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/draw-backend-copy.js",
       "relativePath": "modules/draw/shared/draw-backend-copy.js",
       "extension": ".js",
-      "sizeBytes": 1072
+      "sizeBytes": 1585
     },
     {
       "source": "littlewhitebox",
@@ -5243,7 +5250,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/draw-run-client.js",
       "relativePath": "modules/draw/shared/draw-run-client.js",
       "extension": ".js",
-      "sizeBytes": 7557
+      "sizeBytes": 7437
     },
     {
       "source": "littlewhitebox",
@@ -5747,7 +5754,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/prepared-chat-images.js",
       "relativePath": "modules/draw/shared/prepared-chat-images.js",
       "extension": ".js",
-      "sizeBytes": 10149
+      "sizeBytes": 10164
     },
     {
       "source": "littlewhitebox",
@@ -5782,7 +5789,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/prepared-slot-executor.js",
       "relativePath": "modules/draw/shared/prepared-slot-executor.js",
       "extension": ".js",
-      "sizeBytes": 14797
+      "sizeBytes": 15154
     },
     {
       "source": "littlewhitebox",
@@ -6874,7 +6881,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/tests/provider-request-retry.test.js",
       "relativePath": "modules/draw/shared/tests/provider-request-retry.test.js",
       "extension": ".js",
-      "sizeBytes": 13274
+      "sizeBytes": 17840
     },
     {
       "source": "littlewhitebox",
@@ -25627,7 +25634,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/server-plugin/littlewhitebox-server/tests/novelai-client.test.js",
       "relativePath": "server-plugin/littlewhitebox-server/tests/novelai-client.test.js",
       "extension": ".js",
-      "sizeBytes": 35243
+      "sizeBytes": 35287
     },
     {
       "source": "littlewhitebox",
@@ -25641,7 +25648,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/server-plugin/littlewhitebox-server/tests/novelai-vibe.test.js",
       "relativePath": "server-plugin/littlewhitebox-server/tests/novelai-vibe.test.js",
       "extension": ".js",
-      "sizeBytes": 9551
+      "sizeBytes": 9649
     },
     {
       "source": "littlewhitebox",
