@@ -435,7 +435,8 @@ test('G16: mixed picker and drop batches isolate gallery work', async t => {
     const broken = new File([zipSync(entries)], '损坏.charx');
     const json = new File(['{}'], '普通.json'), image = new File([png], '普通.png');
     const external = new File([zipSync({ 'card.json': strToU8('{}') })], '第三方.charx');
-    const player = account(), input = new EventTarget(), drop = { onDropCallback: t.mock.fn() };
+    const nativeDrop = t.mock.fn();
+    const player = account(), input = new EventTarget(), drop = { onDropCallback: nativeDrop };
     for (const [name, method] of Object.entries(player.open())) t.mock.method(galleryStore, name, method);
     const warn = t.mock.fn(), decline = t.mock.fn(() => false), tags = t.mock.fn();
     const decoded = t.mock.fn(), finished = Promise.withResolvers();
@@ -497,8 +498,8 @@ test('G16: mixed picker and drop batches isolate gallery work', async t => {
     assert.equal(decline.mock.callCount(), 1);
     assert.deepEqual(await player.open().list(next.id), [mine]);
     assert.equal(cards.length, 2);
-    assert.equal(drop.onDropCallback.mock.callCount(), 1);
-    assert.deepEqual(drop.onDropCallback.mock.calls[0].arguments[0], [json]);
+    assert.equal(nativeDrop.mock.callCount(), 1);
+    assert.deepEqual(nativeDrop.mock.calls[0].arguments[0], [json]);
     assert.equal(warn.mock.callCount(), 3);
 });
 
