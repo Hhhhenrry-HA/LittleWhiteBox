@@ -1,4 +1,4 @@
-import{t as Ne}from"./dexie-CEPnRjzr.js";import{t as q}from"./copy-JdfKVMV7.js";import{n as qe,t as re}from"./paths-BKr4wIII.js";import{n as He,t as le}from"./text-file-types-BifSn0Z2.js";var Pe=e=>e.replace(/\r\n?/g,`
+import{t as Ne}from"./dexie-CEPnRjzr.js";import{t as q}from"./copy-3HThZkHL.js";import{n as qe,t as re}from"./paths-_sH68gUI.js";import{n as He,t as le}from"./text-file-types-BifSn0Z2.js";var Pe=e=>e.replace(/\r\n?/g,`
 `),U=e=>Pe(e).split(`
 `);async function Ft(e,{lineLimit:t,extraLines:n,charLimit:r,lineChars:o,tail:a,assertCurrent:i}){const s=e.headers.get("content-length"),c=s===null?null:Number(s),l=c!==null&&Number.isFinite(c)&&c>=0?c:null;i();const f=e.body?.getReader();if(!f){const m=await e.text();return i(),{text:m,truncated:!1,sizeBytes:l??new TextEncoder().encode(m).length,hasMoreBefore:U(m).length>t}}const h=new TextDecoder,y=[""],S=t+n;let P=0,k=0,u=0,w=0,d=!1,g=!1;function p(m){if(!m.length)return!1;g&&m.startsWith(`
 `)&&(m=m.slice(1)),g=m.endsWith("\r"),m=Pe(m);let v=0;for(;v<m.length;){const $=m.indexOf(`

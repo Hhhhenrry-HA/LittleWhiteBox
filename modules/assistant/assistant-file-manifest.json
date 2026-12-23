@@ -1890,7 +1890,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/main.js",
       "relativePath": "modules/assistant/app-src/main.js",
       "extension": ".js",
-      "sizeBytes": 85921
+      "sizeBytes": 86156
     },
     {
       "source": "littlewhitebox",
@@ -1974,7 +1974,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/runtime/host-tool-requests.js",
       "relativePath": "modules/assistant/app-src/runtime/host-tool-requests.js",
       "extension": ".js",
-      "sizeBytes": 9850
+      "sizeBytes": 10229
     },
     {
       "source": "littlewhitebox",
@@ -2114,7 +2114,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/tooling.js",
       "relativePath": "modules/assistant/app-src/tooling.js",
       "extension": ".js",
-      "sizeBytes": 68646
+      "sizeBytes": 69034
     },
     {
       "source": "littlewhitebox",
@@ -2261,7 +2261,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/app-src/ui/tool-activity.js",
       "relativePath": "modules/assistant/app-src/ui/tool-activity.js",
       "extension": ".js",
-      "sizeBytes": 7398
+      "sizeBytes": 7526
     },
     {
       "source": "littlewhitebox",
@@ -2723,7 +2723,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/shared/workspace-tool-paths.js",
       "relativePath": "modules/assistant/shared/workspace-tool-paths.js",
       "extension": ".js",
-      "sizeBytes": 5343
+      "sizeBytes": 5569
     },
     {
       "source": "littlewhitebox",
@@ -2863,7 +2863,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/encode-model-image.test.js",
       "relativePath": "modules/assistant/tests/encode-model-image.test.js",
       "extension": ".js",
-      "sizeBytes": 9740
+      "sizeBytes": 12136
     },
     {
       "source": "littlewhitebox",
@@ -3227,7 +3227,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/asset-actions.js",
       "relativePath": "modules/card-workspace/asset-actions.js",
       "extension": ".js",
-      "sizeBytes": 8509
+      "sizeBytes": 10472
     },
     {
       "source": "littlewhitebox",
@@ -3238,10 +3238,17 @@
     },
     {
       "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/asset-image.js",
+      "relativePath": "modules/card-workspace/asset-image.js",
+      "extension": ".js",
+      "sizeBytes": 3697
+    },
+    {
+      "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/asset-task.js",
       "relativePath": "modules/card-workspace/asset-task.js",
       "extension": ".js",
-      "sizeBytes": 9686
+      "sizeBytes": 10015
     },
     {
       "source": "littlewhitebox",
@@ -3255,7 +3262,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/assistant-contract.js",
       "relativePath": "modules/card-workspace/assistant-contract.js",
       "extension": ".js",
-      "sizeBytes": 12616
+      "sizeBytes": 14265
     },
     {
       "source": "littlewhitebox",
@@ -3276,14 +3283,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/comparison.js",
       "relativePath": "modules/card-workspace/comparison.js",
       "extension": ".js",
-      "sizeBytes": 1681
+      "sizeBytes": 1814
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/copy.js",
       "relativePath": "modules/card-workspace/copy.js",
       "extension": ".js",
-      "sizeBytes": 7878
+      "sizeBytes": 9188
     },
     {
       "source": "littlewhitebox",
@@ -3339,14 +3346,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/host.js",
       "relativePath": "modules/card-workspace/host.js",
       "extension": ".js",
-      "sizeBytes": 12724
+      "sizeBytes": 18165
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/host.test.js",
       "relativePath": "modules/card-workspace/host.test.js",
       "extension": ".js",
-      "sizeBytes": 29287
+      "sizeBytes": 35916
     },
     {
       "source": "littlewhitebox",
@@ -3448,17 +3455,24 @@
     },
     {
       "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/save-timeout.js",
+      "relativePath": "modules/card-workspace/save-timeout.js",
+      "extension": ".js",
+      "sizeBytes": 261
+    },
+    {
+      "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/service.js",
       "relativePath": "modules/card-workspace/service.js",
       "extension": ".js",
-      "sizeBytes": 16500
+      "sizeBytes": 17328
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/service.test.js",
       "relativePath": "modules/card-workspace/service.test.js",
       "extension": ".js",
-      "sizeBytes": 39140
+      "sizeBytes": 39426
     },
     {
       "source": "littlewhitebox",
@@ -3724,7 +3738,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-workspace/skill/frontend/portable-images.md",
       "relativePath": "modules/card-workspace/skill/frontend/portable-images.md",
       "extension": ".md",
-      "sizeBytes": 2626
+      "sizeBytes": 2957
     },
     {
       "source": "littlewhitebox",
@@ -7749,7 +7763,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/scheduled-tasks/preset-lifecycle.host.test.js",
       "relativePath": "modules/scheduled-tasks/preset-lifecycle.host.test.js",
       "extension": ".js",
-      "sizeBytes": 174245
+      "sizeBytes": 176795
     },
     {
       "source": "littlewhitebox",
@@ -7763,14 +7777,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/scheduled-tasks/scheduled-tasks.js",
       "relativePath": "modules/scheduled-tasks/scheduled-tasks.js",
       "extension": ".js",
-      "sizeBytes": 148285
+      "sizeBytes": 150772
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/scheduled-tasks/task-editor-save.js",
       "relativePath": "modules/scheduled-tasks/task-editor-save.js",
       "extension": ".js",
-      "sizeBytes": 2266
+      "sizeBytes": 2297
     },
     {
       "source": "littlewhitebox",
@@ -7784,7 +7798,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/scheduled-tasks/task-save-copy.js",
       "relativePath": "modules/scheduled-tasks/task-save-copy.js",
       "extension": ".js",
-      "sizeBytes": 532
+      "sizeBytes": 748
     },
     {
       "source": "littlewhitebox",
