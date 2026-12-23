@@ -87,6 +87,7 @@ import { registerLegacySelections } from './modules/agent-core/settings-migratio
 import { setHostRequestHeadersProvider } from './shared/host-request-headers.js';
 import { docsUrl } from './shared/docs-url.js';
 import { initEbook, cleanupEbook } from "./modules/ebook/ebook.js";
+import { initCardGallery, cleanupCardGallery } from "./modules/card-gallery/host.js";
 import {
     activateTauriTavernChatSurface,
     configureTauriTavernRuntime,
@@ -764,6 +765,8 @@ function syncFeatureActionButtons() {
         assistantButton.disabled = !isXiaobaixEnabled;
         assistantButton.classList.toggle('disabled-action', !isXiaobaixEnabled);
     }
+    const galleryButton = document.getElementById('xiaobaix_card_gallery');
+    if (galleryButton) galleryButton.disabled = !isXiaobaixEnabled;
     const ebookButton = document.getElementById('xiaobaix_ebook_open_settings');
     if (ebookButton) {
         ebookButton.disabled = !isXiaobaixEnabled;
@@ -816,6 +819,7 @@ async function toggleAllFeatures(enabled) {
         toggleSettingsControls(true);
         try { window.XB_applyPrevStates && window.XB_applyPrevStates(); } catch (e) { console.warn({ source: import.meta.url, operation: "toggleAllFeatures" }, e); }
         saveSettingsDebounced();
+        initCardGallery();
         if (!CHAT_SURFACE_MANAGED) initRenderer();
         try { initVarCommands(); } catch (e) { console.warn({ source: import.meta.url, operation: "toggleAllFeatures" }, e); }
         try { initVareventEditor(); } catch (e) { console.warn({ source: import.meta.url, operation: "toggleAllFeatures" }, e); }
@@ -876,6 +880,7 @@ async function toggleAllFeatures(enabled) {
         try { cleanupEnaPlanner(); } catch (e) { console.warn({ source: import.meta.url, operation: "toggleAllFeatures" }, e); }
         try { cleanupAssistant(); } catch (e) { console.warn({ source: import.meta.url, operation: "toggleAllFeatures" }, e); }
         try { cleanupEbook(); } catch (e) { console.warn({ source: import.meta.url, operation: "toggleAllFeatures" }, e); }
+        cleanupCardGallery();
         await cleanupTavernSafely();
         try { clearBlobCaches(); } catch (e) { console.warn({ source: import.meta.url, operation: "toggleAllFeatures" }, e); }
         toggleSettingsControls(false);
@@ -1257,6 +1262,7 @@ jQuery(observeAsyncCallback(async () => {
 
         try { initControlAudio(); } catch (e) { console.warn({ source: import.meta.url, operation: "module" }, e); }
 
+        if (isXiaobaixEnabled) initCardGallery();
         if (isXiaobaixEnabled && !CHAT_SURFACE_MANAGED) {
             initRenderer();
         }

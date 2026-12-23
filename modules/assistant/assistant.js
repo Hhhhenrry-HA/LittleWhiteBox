@@ -3090,6 +3090,16 @@ async function executeToolCall(name, args, options = {}) {
             }
             return runLivePageInspection(args);
         }
+        case TOOL_NAMES.CARD_GALLERY: {
+            const { runGallery } = await import('../card-gallery/assistant.js');
+            const result = await runGallery(args, options);
+            if (result.images?.length) {
+                const { localSources } = await workspaceRepository.readWorkspace();
+                await getLocalSourcesToolRuntime().hydrateLocalSources(localSources);
+                options.onLocalSourcesUpdated?.(localSources, getLocalSourcesToolRuntime().getWorkspaceState());
+            }
+            return result;
+        }
         case TOOL_NAMES.CARD_FILES:
         case TOOL_NAMES.CARD_ASSETS: {
             const { runCardFiles, handleAssistantCardAssets } = await import('../card-workspace/service.js');
@@ -3511,6 +3521,9 @@ async function handleIframeMessage(event) {
                     ? await reloadCardFromComposer(iframe, args, requestId, { signal: controller.signal, onLocalSourcesUpdated })
                     : await getLocalSourcesToolRuntime().execute(toolName, args, {
                         signal: controller.signal,
+                        progress: (done, total, sizes) => postToIframe(iframe, {
+                            type: 'xb-assistant:gallery-progress', payload: { requestId, done, total, sizes },
+                        }),
                         workspaceMeta,
                         isRecipientActive: () => iframe.isConnected,
                         onWorkspaceObserved: observations => { workspaceObservations = observations; },

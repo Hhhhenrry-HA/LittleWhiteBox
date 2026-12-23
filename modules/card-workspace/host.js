@@ -227,9 +227,52 @@ async function writeAndVerify(avatar, patch, changes, signal, deferTasks) {
     }
     defer(changes.filter(change => change.error));
     const confirmed = changes.filter(change => !change.error);
-    if (confirmed.length) publishCharacter(saved, cardItems(patch, 'tasks') ? confirmed : undefined);
+    if (confirmed.length) {
+        if (confirmed[0].target.kind === 'gallery') publishGallery(saved, confirmed[0].target.field);
+        else publishCharacter(saved, cardItems(patch, 'tasks') ? confirmed : undefined);
+    }
     if (confirmed.some(({ target }) => target.kind === 'regex')) allowScopedScripts(saved);
     return confirmed.filter(({ target }) => target.kind === 'tasks').map(({ target }) => target.id);
+}
+
+// Patch only our extension in both host snapshots. Re-selecting the character
+// would reset text fields the author may still be typing in.
+function publishGallery(saved, field) {
+    const ctx = getContext();
+    const card = ctx.characters.find(entry => entry.avatar === saved.avatar);
+    if (!card) return;
+    const update = data => { (data.extensions ??= {})[field] = saved.data.extensions[field]; };
+    const merge = raw => {
+        const json = JSON.parse(raw || saved.json_data);
+        update(json.data ??= {});
+        return JSON.stringify(json);
+    };
+    update(card.data ??= {});
+    card.json_data = merge(card.json_data);
+    const controls = document.getElementById('form_create')?.elements;
+    if (controls?.avatar_url?.value === saved.avatar) controls.json_data.value = merge(controls.json_data.value);
+}
+
+export function saveGalleryBinding(avatar, field, expected, value, signal) {
+    let snapshot;
+    const read = async (name, abort) => {
+        snapshot = await readForSave(name, abort);
+        return snapshot;
+    };
+    return runCharacterCardTransaction({ avatar, signal, taskIds: new Set(), read, run: async (original, _check, deferTasks) => {
+        assertCard(avatar);
+        if (equalJson(original.extensions?.[field], value)) {
+            publishGallery(snapshot, field);
+            return { changedTaskIds: [] };
+        }
+        if (!equalJson(original.extensions?.[field], expected)) throw new Error(COPY.conflict);
+        const patch = { extensions: { [field]: value } };
+        const changes = [{ target: { kind: 'gallery', field }, matches: saved => equalJson(saved.extensions?.[field], value) }];
+        const changedTaskIds = await writeAndVerify(avatar, patch, changes, signal, deferTasks);
+        return { changedTaskIds, error: changes.find(change => change.error)?.error };
+    } }).then(result => {
+        if (result.error) throw result.error;
+    });
 }
 
 export async function saveCardBatch(entries, signal) {

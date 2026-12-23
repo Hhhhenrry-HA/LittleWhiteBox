@@ -1,0 +1,52 @@
+import { createRuntime } from './runtime.js';
+import { choose } from './controls.js';
+
+let cleanup;
+export function initCardGallery() {
+    if (cleanup) return;
+    const { eventSource, eventTypes } = SillyTavern.getContext();
+    const button = document.getElementById('xiaobaix_card_gallery');
+    const menu = document.getElementById('char-management-dropdown');
+    const option = new Option('小白X · 角色卡图库', 'lwb-card-gallery');
+    option.id = option.value;
+    menu?.append(option);
+    let app, closed = false;
+    function open(importing = false) {
+        if (importing === true) {
+            choose('.zip', false, ([file]) => open(file));
+            return;
+        }
+        import('./ui.js').then(({ openGallery }) => {
+            if (!closed) app = openGallery(importing);
+        }).catch(error => {
+            console.error(error);
+            toastr.error('无法打开角色卡图库，请刷新酒馆后重试。');
+        });
+    }
+    const click = () => open();
+    const select = id => { if (id === option.id) open(); };
+    const runtime = createRuntime(open);
+    window.xiaobaixCardGallery = runtime.api;
+    button?.addEventListener('click', click);
+    if (eventTypes.CHARACTER_MANAGEMENT_DROPDOWN) eventSource.on(eventTypes.CHARACTER_MANAGEMENT_DROPDOWN, select);
+    else menu?.addEventListener('change', onMenu, true);
+    function onMenu() { select(menu.selectedOptions[0]?.id); }
+    eventSource.on(eventTypes.CHAT_CHANGED, runtime.reset);
+    runtime.reset();
+    cleanup = () => {
+        closed = true;
+        app?.close();
+        runtime.dispose();
+        button?.removeEventListener('click', click);
+        option.remove();
+        if (eventTypes.CHARACTER_MANAGEMENT_DROPDOWN) eventSource.removeListener(eventTypes.CHARACTER_MANAGEMENT_DROPDOWN, select);
+        else menu?.removeEventListener('change', onMenu, true);
+        eventSource.removeListener(eventTypes.CHAT_CHANGED, runtime.reset);
+        if (window.xiaobaixCardGallery === runtime.api) delete window.xiaobaixCardGallery;
+    };
+}
+
+export function cleanupCardGallery() {
+    cleanup?.();
+    cleanup = undefined;
+}

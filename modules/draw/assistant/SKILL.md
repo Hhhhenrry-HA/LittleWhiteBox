@@ -17,7 +17,7 @@ When the images are shown to you, check subject, composition, visible text and a
 
 ## Using the images
 
-DrawImage does not change any character card. To ship images inside a card, read builtin-card-frontend and pass the chosen workspace path to CardAssets. Imported images work the same way.
+DrawImage leaves card publication to the author. For a separate image pack, use ReadSkill builtin-card-gallery and pass the chosen workspace paths to CardGallery. To ship images inside one card, read builtin-card-frontend and use CardAssets. Imported images work the same way.
 
 ## When something goes wrong
 

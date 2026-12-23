@@ -1,0 +1,75 @@
+import { button, el, form, modal, row, sizeText } from './controls.js';
+import { same, totalBytes } from './model.js';
+import { copyBook, discardDraft, resolveEdits, resume } from './service.js';
+import { imageUrl } from './sprites.js';
+
+export function singleDraft(rows) {
+    return rows.find(draft => draft.local.pending && same(draft.local.parents,
+        rows.filter(book => book !== draft).map(book => book.local.revision).sort()));
+}
+
+function compare(reference, chosen) {
+    const left = new Map(reference.items.map(item => [item.key, item]));
+    const changes = [];
+    for (const item of chosen.items) {
+        const old = left.get(item.key);
+        left.delete(item.key);
+        if (!old) changes.push(['新增', item]);
+        else if (old.digest !== item.digest) changes.push(['换图', item]);
+        else if (old.name !== item.name || old.group !== item.group) changes.push(['调整', item]);
+    }
+    for (const item of left.values()) changes.push(['移除', item]);
+    return changes;
+}
+
+export function reviewEdits(root, rows, owner, run, apply) {
+    const draft = singleDraft(rows);
+    const dialog = modal(root, draft ? '继续处理' : '选择要保留的版本', 'sheet');
+    const reference = rows.find(entry => !entry.local.pending) ?? rows[0];
+    const action = (label, work, cls) => button(label, () => {
+        dialog.close();
+        run(() => work());
+    }, cls);
+    if (!draft) dialog.append(el('p', '', '不同设备的修改都已保留。先将需要的版本另存为副本，再选择这个作品使用的版本。'));
+    for (const [index, entry] of rows.entries()) {
+        if (draft && draft !== entry) continue;
+        const { pending } = entry.local;
+        const blocked = pending?.avatar && pending.avatar !== owner?.avatar;
+        const prefix = draft ? '' : '版本 ' + (index + 1) + ' · ';
+        dialog.append(el('strong', '', prefix + entry.title),
+            el('small', '', entry.items.length + ' 张 · ' + sizeText(totalBytes(entry.items)) + (pending ? ' · 待完成' : ' · 已保存')));
+        const other = reference === entry ? rows.find(book => book !== entry) : reference;
+        if (other) {
+            const list = el('div', 'differences');
+            for (const [kind, item] of compare(other, entry)) {
+                const image = el('img');
+                image.loading = 'lazy';
+                image.alt = item.name;
+                image.src = imageUrl(entry, item);
+                list.append(row(image, el('span', 'grow', kind + ' · ' + [item.group, item.name].filter(Boolean).join(' / ') + '（' + item.key + '）')));
+            }
+            if (list.children.length) dialog.append(list);
+        }
+        const buttons = row();
+        if (blocked) dialog.append(el('p', '', '请先切换到「' + pending.avatar + '」继续关联。'));
+        if (draft) {
+            if (pending.install) dialog.append(el('p', '', '若有图片未传完，重新选择同一份资源包可以补传。'));
+            else if (pending.retry) dialog.append(el('p', '', '若有图片未传完，让助手用原来的工作区文件重新提交同一批图片。'));
+            else dialog.append(el('p', '', '如果图片已经传完，可以继续保存。若仍有未上传的图片，请放弃这次修改后重新选择文件。'));
+            if (!blocked) buttons.append(action(pending.avatar ? '继续关联' : '继续保存',
+                () => apply((progress, signal) => resume(owner, draft, progress, signal)), 'primary'));
+            buttons.append(action('放弃修改', async () => {
+                if (!await form(root, '放弃这次修改？', [], '放弃修改', '仅清除这份未完成的修改。请先确认其他设备已经停止保存。')) return;
+                await apply((_, signal) => discardDraft(entry, signal));
+            }, 'danger'));
+        } else {
+            if (!blocked) buttons.append(action('使用此版', async () => {
+                if (!await form(root, '使用版本 ' + (index + 1) + '？', [], '确认使用',
+                    '将移除这个作品的其他修改，已另存的副本会保留。')) return;
+                await apply((progress, signal) => resolveEdits(owner, entry, rows, progress, signal));
+            }, 'primary'));
+        }
+        buttons.append(action('保留为副本', () => apply((progress, signal) => copyBook(entry, progress, signal))));
+        dialog.append(buttons);
+    }
+}

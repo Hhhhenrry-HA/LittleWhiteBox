@@ -7,6 +7,7 @@ import { ACTIVITY_COPY } from './ui/activity-copy.js';
 import { TOOL_ARGUMENTS_INVALID } from '../../agent-core/runtime/tool-arguments.js';
 import { getToolResultReadDefinition, TOOL_RESULT_READ, withPagedToolResult } from '../../agent-core/runtime/tool-result-contract.js';
 import { CARD_TOOL, CARD_ASSETS_TOOL, SET_CARD_AVATAR_ACTION } from '../../card-workspace/assistant-contract.js';
+import { GALLERY_TOOL, CARD_GALLERY } from '../../card-gallery/assistant-contract.js';
 import { drawTools, DRAW_IMAGE, DRAW_PRESETS, SAVE_DRAW_IMAGES, DRAW_COPY } from '../../draw/assistant/contract.js';
 import { READ_IMAGE, READ_IMAGE_TOOL, IMAGE_COPY, imageResultFiles } from '../shared/image-tools.js';
 import { COPY as CARD_COPY } from '../../card-workspace/copy.js';
@@ -32,6 +33,7 @@ export const TOOL_NAMES = {
     READ_LOGS: READ_LOGS_TOOL.function.name,
     INSPECT_PAGE,
     CARD_FILES: CARD_TOOL.function.name,
+    CARD_GALLERY,
     CARD_ASSETS: CARD_ASSETS_TOOL.function.name,
     DRAW_IMAGE, DRAW_PRESETS, SAVE_DRAW_IMAGES, READ_IMAGE,
     LS: 'LS',
@@ -75,6 +77,7 @@ const BASE_TOOL_DEFINITIONS = [
     withPagedToolResult(READ_LOGS_TOOL),
     CARD_TOOL,
     CARD_ASSETS_TOOL,
+    GALLERY_TOOL,
     IMAGE_TOOLS_SLOT,
     {
         type: 'function',
@@ -599,6 +602,7 @@ export function describeToolCall(name, args = {}) {
         case TOOL_NAMES.SAVE_DRAW_IMAGES: return args.receiptId ? DRAW_COPY.save : DRAW_COPY.pending;
         case TOOL_NAMES.READ_IMAGE: return IMAGE_COPY.read;
         case TOOL_NAMES.CARD_ASSETS: return CARD_COPY.assetActions[args.action] || CARD_COPY.assets;
+        case TOOL_NAMES.CARD_GALLERY: return '角色卡图库' + (args.key ? ' · ' + args.key : '');
         case TOOL_NAMES.READ_LOGS:
             return LOG_TOOL_COPY.label;
         case TOOL_NAMES.INSPECT_PAGE:
@@ -744,6 +748,16 @@ export function formatToolResultDisplay(message) {
     if (delegateToolResult) return delegateToolResult;
 
     const images = imageResultFiles(parsed);
+    if (message.toolName === TOOL_NAMES.CARD_GALLERY && parsed.ok && !images.length) {
+        if (parsed.pending) return { summary: '角色卡图库 · 有待处理的修改', details: parsed.message };
+        if (parsed.items) return {
+            summary: '角色卡图库 · ' + parsed.items.length + ' 张图片',
+            details: parsed.items.map(item => [item.group, item.name, '引用名：' + item.key].filter(Boolean).join(' · ')).join('\n'),
+        };
+        if (parsed.missing) return { summary: parsed.ready ? '图库检查完成' : '图片资源包需要补充或更新', details: parsed.missing.join('、') };
+        if (parsed.html) return { summary: '引用名：' + parsed.key, details: [parsed.html, parsed.background, parsed.css, parsed.js].join('\n') };
+        if (parsed.name) return { summary: '已导出图片资源包', details: parsed.name };
+    }
     if (images.length) return { summary: [[TOOL_NAMES.DRAW_IMAGE, TOOL_NAMES.SAVE_DRAW_IMAGES].includes(message.toolName) ? DRAW_COPY.saved(images.length) : IMAGE_COPY.result(images.length), parsed.ok === false ? parsed.message || parsed.error : ''].filter(Boolean).join(' · '), details: images.map(file => `[${file.name}](<${file.path}>)`).join('\n') };
 
     if (message.toolName === TOOL_NAMES.INSPECT_PAGE) {

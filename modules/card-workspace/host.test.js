@@ -34,7 +34,7 @@ function harness({ writeResponse, readResponse, controls } = {}) {
     const pending = [];
     const reversed = obj => Object.fromEntries(Object.entries(obj).reverse());
     const source = readFileSync(new URL('./host.js', import.meta.url), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '');
-    const api = runInNewContext(source + '\n({assertUnchanged,saveFile,saveCardBatch,readTarget})', {
+    const api = runInNewContext(source + '\n({assertUnchanged,saveFile,saveCardBatch,readTarget,saveGalleryBinding})', {
         COPY, assertUnchanged, equalJson, equalText, jsonFingerprint, CARD_FIELDS, projectCard, projectItem, json, structuredClone, ITEM_KINDS, itemDocumentValue,
         compileAssetTask, projectAssetTask, serializeItemDocument, readWorkspaceImage, isPrivateFile, readWorkFile, saveWorkFile,
         runCharacterCardTransaction: async ({ avatar, signal, read, run }) => run((await read(avatar, signal)).data, (id, previous) => {
@@ -60,6 +60,7 @@ function harness({ writeResponse, readResponse, controls } = {}) {
                     tasks.splice(0, tasks.length, ...structuredClone(extensions['xiaobaix-tasks'].tasks));
                 }
                 if (extensions && Object.hasOwn(extensions, 'world')) card.data.extensions.world = extensions.world;
+                if (extensions?.gallery) card.data.extensions.gallery = structuredClone(extensions.gallery);
                 const response = writeResponse?.(body);
                 if (response) return response;
             } else if (url === '/api/characters/get') {
@@ -72,6 +73,24 @@ function harness({ writeResponse, readResponse, controls } = {}) {
     });
     return { ...api, pending, live: () => ctx.characters[0], reads: () => reads, writes: () => writes, book: () => book, card: () => card };
 }
+
+// G5: A newly attached gallery survives card reload; a stale editor cannot
+// silently replace another binding or discard unrelated card data.
+test('G5: verify gallery bindings before publishing and reject stale edits', async () => {
+    const controls = { avatar_url: { value: 'fixture.png' }, description: { value: '正在编辑' },
+        json_data: { value: JSON.stringify({ data: { extensions: { unrelated: true } } }) } };
+    const h = harness({ controls }), link = { id: 'work', version: 1, keys: ['开心立绘'] };
+    const regex = structuredClone(h.card().data.extensions.regex_scripts);
+    await h.saveGalleryBinding('fixture.png', 'gallery', undefined, link);
+    await h.saveGalleryBinding('fixture.png', 'gallery', undefined, link);
+    assert.equal(controls.description.value, '正在编辑');
+    assert.deepEqual(JSON.parse(controls.json_data.value).data.extensions, { unrelated: true, gallery: link });
+    assert.deepEqual(h.card().data.extensions.gallery, link);
+    assert.deepEqual(h.live().data.extensions.gallery, link);
+    assert.deepEqual(h.card().data.extensions.regex_scripts, regex);
+    await assert.rejects(h.saveGalleryBinding('fixture.png', 'gallery', undefined, { ...link, id: 'other' }));
+    assert.equal(h.writes(), 1);
+});
 
 test('C1: only line-ending representation is ignored; JSON settings retain semantic conflict checks', () => {
     const { assertUnchanged } = harness();

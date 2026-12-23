@@ -43,6 +43,7 @@ import { workspaceRepository } from '../shared/workspace-repository.js';
 import { createWorkspaceScriptFiles } from './workspace/script-files.js';
 import { closeAssistantWorkspace } from './workspace/workspace-lifecycle.js';
 import { ACTIVITY_COPY } from './ui/activity-copy.js';
+import { galleryProgress } from '../../card-gallery/controls.js';
 import { bindComposerActions, composerBusy, confirmCardReload } from './ui/composer.js';
 import { bindModelPicker } from './ui/model-picker.js';
 import { resolveActiveProviderConfig } from '../../agent-core/provider-resolution.js';
@@ -1425,7 +1426,8 @@ function renderActivity() {
     const run = state.activeRun;
     const retry = run?.controller.signal.aborted ? undefined : run?.modelRetry;
     const status = root.querySelector('#xb-assistant-retry-status');
-    const retryText = retry ? ACTIVITY_COPY.modelRetry(retry) : '';
+    const gallery = [...pendingToolCalls.values()].find(call => call.galleryProgress && call.runId === run?.id);
+    const retryText = retry ? ACTIVITY_COPY.modelRetry(retry) : gallery?.galleryProgress ?? '';
     if (status.textContent !== retryText) status.textContent = retryText;
     renderMessages(root.querySelector('#xb-assistant-chat'));
     renderApprovalPanel(root.querySelector('#xb-assistant-approval-slot'));
@@ -2097,6 +2099,16 @@ window.addEventListener('message', (event) => {
 
     if (data.type === 'xb-assistant:host-result') {
         resolveHostRequest(data.payload || {});
+        return;
+    }
+
+    if (data.type === 'xb-assistant:gallery-progress') {
+        const { requestId, done, total, sizes } = data.payload;
+        const entry = pendingToolCalls.get(requestId);
+        if (entry?.toolName !== TOOL_NAMES.CARD_GALLERY || entry.runId !== state.activeRun?.id) return;
+        entry.galleryProgress = galleryProgress(done, total, sizes);
+        const status = document.getElementById('xb-assistant-retry-status');
+        if (status) status.textContent = entry.galleryProgress;
         return;
     }
 

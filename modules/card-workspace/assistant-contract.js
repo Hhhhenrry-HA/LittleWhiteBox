@@ -1,6 +1,7 @@
 import { CARD_FIELDS, TEXT_FIELDS } from './files.js';
 import { CHECKS_DIR, DESIGN_FILE, WORK_FILE } from './project-paths.js';
 import { CARD_IMAGE_DEFAULTS, CARD_IMAGE_MODES } from './asset-image.js';
+import { CARD_GALLERY } from '../card-gallery/assistant-contract.js';
 
 export const CARD_FILES = 'CardFiles';
 export const CARD_SAVE_RECOVERY = 'Successful files are already saved. Ask which version to keep for the conflicting files. Keeping the saved version takes no action and leaves the workspace drafts intact. If the user chooses the drafts, retry just those paths with overwritePaths.';
@@ -11,14 +12,14 @@ export const CARD_SKILL = Object.freeze({
     id: 'builtin-card-files', title: '小白X角色卡制作',
     summary: 'Write or revise characters, world settings, dialogue, greetings and narrative style; create or edit character cards. Supports brainstorming and drafting directly in conversation as well as working with card files. The skill covers content writing, prompt organization, CardFlow design notes and card writeback. Read builtin-card-frontend for presentation and builtin-state3 or builtin-state2 for gameplay state.',
     path: 'modules/card-workspace/skill/SKILL.md',
-    tools: [CARD_FILES, CARD_ASSETS],
+    tools: [CARD_FILES, CARD_ASSETS, CARD_GALLERY],
 });
 
 export const FRONTEND_SKILL = Object.freeze({
     id: 'builtin-card-frontend', title: '角色卡前端与交互',
     summary: 'Design story presentation, supporting panels or an integrated play interface. Connect scene entry, reading, player actions and feedback while reusing host chat, variable controls and image operations. Includes a complete integrated-card example; gameplay rules belong to the variable skills.',
     path: 'modules/card-workspace/skill/frontend/SKILL.md',
-    tools: [CARD_FILES, CARD_ASSETS],
+    tools: [CARD_FILES, CARD_ASSETS, CARD_GALLERY],
 });
 
 // Field names are derived from the same projection used by CardFiles.

@@ -136,7 +136,7 @@ export function createHostToolRequestController(deps) {
 
             // Drawing owns provider timeouts and may spend time in a remote queue.
             // The user's Stop action still aborts it; a generic text-tool deadline must not orphan paid work.
-            if (name !== TOOL_NAMES.DRAW_IMAGE) timer = setTimeout(() => {
+            if (name !== TOOL_NAMES.DRAW_IMAGE && name !== TOOL_NAMES.CARD_GALLERY) timer = setTimeout(() => {
                 if (dispatched) post('xb-assistant:tool-abort', { requestId });
                 finishReject(new Error('tool_timeout'));
             }, name === TOOL_NAMES.CARD_FILES && args.action === 'save' ? CARD_SAVE_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
