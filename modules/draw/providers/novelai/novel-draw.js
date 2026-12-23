@@ -4898,7 +4898,7 @@ async function handleFrameMessage(event) {
 
         case 'ADD_TO_CARD_GALLERY': {
             try {
-                const { addDrawings } = await import('../../../card-gallery/ui.js');
+                const { addDrawings } = await import('../../../card-gallery/drawing-entry.js');
                 await addDrawings(data.ids);
             } catch (error) { postStatus('error', error.message, 'gallery'); }
             break;

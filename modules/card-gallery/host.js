@@ -1,6 +1,7 @@
 import { charDragDropHandler } from '../../../../../../script.js';
 import { getCurrentUserHandle, currentUser, accountsEnabled } from '../../../../../user.js';
 import { connectLibrary, current } from './service.js';
+import { registerDrawingTarget } from './drawing-entry.js';
 import { importTags } from '../../../../../tags.js';
 import { isGenerating } from '../../shared/common/sillytavern-generation-state.js';
 import { connectImports } from './native-import.js';
@@ -32,6 +33,10 @@ export function initCardGallery() {
         });
     }
     const click = () => open();
+    const detachDrawings = registerDrawingTarget(async ids => {
+        const { openGallery } = await import('./ui.js');
+        if (!closed) app = openGallery(false, ids);
+    });
     const select = id => { if (id === option.id) open(); };
     const disconnectLibrary = connectLibrary(accountsEnabled ? currentUser?.handle : getCurrentUserHandle());
     const unmountTasks = mountTasks(styles);
@@ -48,6 +53,7 @@ export function initCardGallery() {
     runtime.reset();
     cleanup = () => {
         closed = true;
+        detachDrawings();
         disconnectImports();
         app?.close();
         runtime.dispose();

@@ -21,15 +21,9 @@ const importLabel = '导入作品 / 资源包';
 const confirmRemove = '使用这些图片的页面将无法显示它们。';
 const linked = book => SillyTavern.getContext().characters.filter(card => binding(card)?.id === book.id);
 
-export async function addDrawings(ids) {
-    const records = await drawingSources(ids);
-    if (!records.length) return;
-    if (document.getElementById('lwb-gallery')) throw new Error('请先关闭已打开的角色卡图库。');
-    openGallery(false, records);
-}
-
 export function openGallery(importing = false, drawings) {
     const existing = document.getElementById('lwb-gallery');
+    if (existing && drawings) throw new Error('请先关闭已打开的角色卡图库。');
     if (existing) return existing.shadowRoot.querySelector('dialog');
     const host = el('div');
     host.id = 'lwb-gallery';
@@ -676,11 +670,11 @@ export function openGallery(importing = false, drawings) {
                 }));
                 else if (operation === 'download') run(() => downloads([entry]));
                 else if (operation === 'sync') run(saveToServer);
-                else if (operation === 'history') showHistory(root, book, entry, run, old => change(draft => {
+                else if (operation === 'history') run(() => showHistory(root, book, entry, run, old => change(draft => {
                     stillCurrent();
                     const current = draft.items.find(item => item.id === entry.id);
                     for (const key of ['mime', 'size', 'digest', 'width', 'height', 'source', 'animated']) current[key] = old[key];
-                }), () => reload(book.id));
+                }), () => reload(book.id)));
                 else run(() => batch([entry], operation));
             }, places);
             let timer, held = false;
@@ -738,7 +732,7 @@ export function openGallery(importing = false, drawings) {
                 await reload(null, true);
             }
             if (owner?.avatar !== picker.value || !editing) throw new Error(MISSING);
-            await add(drawings);
+            await add(await drawingSources(drawings));
         } else if (importing) enqueue(importing, true);
     });
     return dialog;

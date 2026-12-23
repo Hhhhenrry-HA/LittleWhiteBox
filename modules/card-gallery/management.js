@@ -7,7 +7,7 @@ export function versionList(book, item) {
     return (book.local.history ?? []).filter(old => old.id === item.id).reverse();
 }
 
-export function showHistory(root, book, item, run, restore, refresh) {
+export async function showHistory(root, book, item, run, restore, refresh) {
     const dialog = modal(root, item.name + ' · 历史版本', 'sheet comparison');
     const urls = new Map();
     dialog.addEventListener('close', () => urls.forEach(url => { if (url) URL.revokeObjectURL(url); }));
@@ -29,8 +29,8 @@ export function showHistory(root, book, item, run, restore, refresh) {
     pair.append(current, previous);
     dialog.append(pair, el('small', '', '左侧为当前图片 · ' + sizeText(item.size)));
     const versions = versionList(book, item);
-    image(current, item);
-    image(previous, versions[0]);
+    await Promise.all([image(current, item), image(previous, versions[0])]);
+    if (!dialog.open) return;
     for (const old of versions) {
         dialog.append(el('strong', '', new Date(old.archived).toLocaleString() + ' · ' + sizeText(old.size)),
             row(button('对比图片', () => image(previous, old)),
