@@ -1,0 +1,4 @@
+import{t as u}from"./js-sha256-CjrkMIxL.js";import{t as e}from"./copy-3HThZkHL.js";import{a as f,t as m}from"./item-document-Bw_Rdr-I.js";var i=class extends Error{constructor(r){const n=r.originalContent==null;super(n?e.missingOriginal:e.conflict),this.reason=n?"missing_original":"saved_changed"}},a=r=>Array.isArray(r)?r.map(a):r&&typeof r=="object"?Object.fromEntries(Object.keys(r).sort().map(n=>[n,a(r[n])])):r,c=(r,n)=>JSON.stringify(a(r))===JSON.stringify(a(n)),d=r=>u(JSON.stringify(a(r)));function p(r,n,o=!1){if(r==null||n==null)return r===n;if(m[o]){const s=l=>{const t=f(o,l);return{...t,body:t.body.replace(/\r\n/g,`
+`)}};return c(s(r),s(n))}return o?c(JSON.parse(r),JSON.parse(n)):r.replace(/\r\n/g,`
+`)===n.replace(/\r\n/g,`
+`)}function S(r,n,o=!1,s=r.originalContent){if(m[o]&&n!==null&&r.originalContent==null)throw new i(r);if(p(n,r.content,o))return!1;if(n===null)return!0;if(!p(n,s,o))throw new i(r);return!0}export{d as a,p as i,S as n,c as r,i as t};
