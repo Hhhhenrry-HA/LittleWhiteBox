@@ -756,7 +756,7 @@ export function formatToolResultDisplay(message) {
         };
         if (parsed.missing) return { summary: parsed.ready ? '图库检查完成' : '图片资源包需要补充或更新', details: parsed.missing.join('、') };
         if (parsed.html) return { summary: '引用名：' + parsed.key, details: [parsed.html, parsed.background, parsed.css, parsed.js].join('\n') };
-        if (parsed.name) return { summary: '已导出图片资源包', details: parsed.name };
+        if (parsed.name) return { summary: parsed.format === 'charx' ? '已导出完整作品' : '已导出图片资源包', details: parsed.name };
     }
     if (images.length) return { summary: [[TOOL_NAMES.DRAW_IMAGE, TOOL_NAMES.SAVE_DRAW_IMAGES].includes(message.toolName) ? DRAW_COPY.saved(images.length) : IMAGE_COPY.result(images.length), parsed.ok === false ? parsed.message || parsed.error : ''].filter(Boolean).join(' · '), details: images.map(file => `[${file.name}](<${file.path}>)`).join('\n') };
 

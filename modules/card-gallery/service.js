@@ -1,7 +1,9 @@
 import { createStore } from './storage.js';
 import { request } from './sprites.js';
-import { assignItem, binding, CONFLICT, FIELD, findItem, fingerprint, GalleryImageError, isGallery, label, MISSING, newBook, NO_CARD, prepare, publication, same, validateBook } from './model.js';
+import { assignItem, binding, CONFLICT, FIELD, findItem, fingerprint, GalleryImageError, isGallery, keys, label, linkFor, MISSING, newBook, NO_CARD, prepare, publication, requirements, same, validateBook } from './model.js';
 import { download, pack } from './archive.js';
+import { characterEntries } from './charx.js';
+import { publicationSource } from './publication.js';
 
 export const store = createStore(request);
 export const updates = new EventTarget();
@@ -29,10 +31,9 @@ export function linkedBook(books, link) {
 }
 
 export async function checkBook(book, link, deep = false, signal, progress) {
-    const required = Array.isArray(link?.keys) ? link.keys : [];
-    if (!book) return { ready: !link, installed: false, missing: required, outdated: false };
-    const available = new Set(book.items.map(item => item.key));
-    const missing = new Set(required.filter(key => !available.has(key)));
+    if (!book) return { ready: !link, installed: false, missing: Array.isArray(link?.keys) ? link.keys : [], outdated: false };
+    const required = requirements(book, link);
+    const missing = new Set(required.missing);
     for (const item of await store.missing(book, signal)) missing.add(item.key);
     if (deep) {
         let done = 0;
@@ -50,12 +51,9 @@ export async function checkBook(book, link, deep = false, signal, progress) {
             progress?.(++done, book.items.length);
         }
     }
-    const outdated = !!link && book.version < link.version;
+    const { outdated } = required;
     return { installed: true, ready: !outdated && !missing.size, version: book.version, outdated, missing: [...missing] };
 }
-
-const keys = book => book.items.map(item => item.key);
-const linkFor = book => ({ id: book.id, version: book.version, keys: keys(book) });
 
 async function writeLink(owner, book, signal) {
     const { saveGalleryBinding } = await import('../card-workspace/host.js');
@@ -120,12 +118,14 @@ export async function resolveEdits(owner, chosen, records, progress, signal) {
     } finally { changed(); }
 }
 
-export async function installBook(previous, book, images, progress, signal) {
+export async function installBook(previous, book, images, progress, signal, beforeCommit) {
     try {
         const drafts = await store.list(book.id, signal);
+        if (linkedBook(drafts, book)?.local.revision !== previous?.local.revision) throw new Error(CONFLICT);
         const interrupted = drafts.find(entry => entry.local.pending?.install && fingerprint(entry) === fingerprint(book));
-        if (interrupted) return await store.resume(interrupted, { progress, signal, warn, repair: images });
-        return await store.save(previous, book, images, { published: true, progress, signal, warn, pending: { install: true } });
+        const options = { progress, signal, warn, beforeCommit };
+        if (interrupted) return await store.resume(interrupted, { ...options, repair: images });
+        return await store.save(previous, book, images, { ...options, published: true, pending: { install: true } });
     } finally { changed(); }
 }
 
@@ -194,7 +194,19 @@ export async function modify(book, images, key, action, args, signal) {
     return item;
 }
 
-export async function exportBook(book, progress, signal, owner) {
+async function exportCharacter(owner, book, signal) {
+    const { createOrEditCharacter } = await import('../../../../../../script.js');
+    const { worldInfoCache } = await import('../../../../../world-info.js');
+    assertTarget(owner);
+    const source = await publicationSource(owner.avatar, signal, createOrEditCharacter, worldInfoCache);
+    assertTarget(owner);
+    return characterEntries(source, book, owner);
+}
+
+export async function exportBook(book, progress, signal, owner, format = 'zip') {
+    if (!['zip', 'charx'].includes(format)) throw new Error('请选择 CharX 或 ZIP。');
+    const complete = format === 'charx';
+    if (complete && !owner) throw new Error(NO_CARD);
     if (owner) {
         assertTarget(owner);
         const status = await checkBook(book, owner.link, false, signal);
@@ -202,7 +214,8 @@ export async function exportBook(book, progress, signal, owner) {
     }
     await store.assertCurrent(book.id, [book], signal);
     const next = publication(book);
-    const blob = await pack(next, (_, index) => store.read(book, book.items[index], signal), progress, signal);
+    const character = complete ? await exportCharacter(owner, next, signal) : undefined;
+    const blob = await pack(next, (_, index) => store.read(book, book.items[index], signal), progress, signal, character);
     signal?.throwIfAborted();
     if (owner) assertTarget(owner);
     if (next.version !== book.version || !book.local.published) {
@@ -210,7 +223,9 @@ export async function exportBook(book, progress, signal, owner) {
         changed();
     } else await store.assertCurrent(book.id, [book], signal);
     signal?.throwIfAborted();
-    const name = book.title.replace(/[\\/:*?"<>|]/g, '-') + '-图片资源包-v' + next.version + '.zip';
+    if (owner) assertTarget(owner);
+    const title = (complete ? owner.name : book.title).replace(/[\\/:*?"<>|]/g, '-');
+    const name = title + (complete ? '-v' : '-图片资源包-v') + next.version + '.' + format;
     download(blob, name);
-    return { name, size: blob.size };
+    return { name, size: blob.size, format };
 }

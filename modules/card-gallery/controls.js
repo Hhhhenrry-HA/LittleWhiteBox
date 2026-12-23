@@ -37,6 +37,17 @@ export function modal(root, title, cls = '') {
     dialog.showModal();
     return dialog;
 }
+
+export function chooseAction(root, title, detail, choices) {
+    const dialog = modal(root, title, 'sheet');
+    if (detail) dialog.append(el('p', '', detail));
+    for (const [value, label, hint] of choices) {
+        const item = button(label, () => dialog.close(value));
+        item.append(el('small', '', hint));
+        dialog.append(item);
+    }
+    return new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true }));
+}
 export function form(root, title, fields, submit, detail = '') {
     const dialog = modal(root, title, 'sheet');
     if (detail) dialog.append(el('p', '', detail));
@@ -56,6 +67,8 @@ export function form(root, title, fields, submit, detail = '') {
         dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), { once: true });
     });
 }
+
+export const choosePackage = receive => choose('.zip,.charx', false, ([file]) => receive(file));
 
 export function choose(accept, multiple, receive) {
     const picker = el('input');

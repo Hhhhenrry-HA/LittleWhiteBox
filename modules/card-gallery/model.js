@@ -29,8 +29,23 @@ export const zipPath = item => 'images/' + (item.group ? item.group + '/' : '') 
 export const totalBytes = items => items.reduce((sum, item) => sum + item.size, 0);
 export const isGallery = value => typeof value?.id === 'string' && uuid.test(value.id) && positive(value.version);
 export const binding = card => card?.data?.extensions?.[FIELD];
+export const keys = book => book.items.map(item => item.key);
+export const linkFor = book => ({ id: book.id, version: book.version, keys: keys(book) });
 export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const newBook = title => ({ id: createIdentifier(), title, version: 1, groups: [], items: [] });
+
+export function requirements(book, link) {
+    const required = Array.isArray(link?.keys) ? link.keys : [];
+    const available = new Set(keys(book));
+    return { outdated: !!link && book.version < link.version, missing: required.filter(key => !available.has(key)) };
+}
+
+export function assertRepair(book, link) {
+    if (link?.id !== book.id) throw new Error('文件与当前角色不匹配。请重新选择，或从顶部导入其他作品。');
+    const { outdated, missing } = requirements(book, link);
+    if (outdated) throw new Error('当前角色需要 v' + link.version + ' 或更新的图片资源包，所选文件为 v' + book.version + '。请获取新版。');
+    if (missing.length) throw new Error('所选文件缺少当前角色需要的图片：' + missing.join('、') + '。请获取完整资源包。');
+}
 
 // Account filenames, edit history and card identities never travel in a ZIP.
 export function portable(book) {

@@ -1,9 +1,11 @@
 import styles from './gallery.css?inline';
-import { binding, fileName, fingerprint, FORMATS, label, MISSING, references, same, stem, totalBytes, uniqueName } from './model.js';
-import { active, addImage, bind, changed, checkBook, current, edit, exportBook, installBook, linkedBook, modify, store, target } from './service.js';
+import { isGenerating } from '../../shared/common/sillytavern-generation-state.js';
+import { assertRepair, binding, fileName, fingerprint, FORMATS, label, MISSING, references, same, stem, totalBytes, uniqueName } from './model.js';
+import { active, addImage, assertTarget, bind, changed, checkBook, current, edit, exportBook, installBook, linkedBook, modify, store, target } from './service.js';
 import { imageUrl } from './sprites.js';
 import { download, unpack, writeZip } from './archive.js';
-import { button, choose, compression, copy, el, form, galleryProgress, input, modal, options, row, sizeText } from './controls.js';
+import { button, choose, chooseAction, choosePackage, compression, copy, el, form, galleryProgress, input, modal, options, row, sizeText } from './controls.js';
+import { installWork, replacement } from './import-work.js';
 import { pickSource } from './sources.js';
 import { preview } from './preview.js';
 import { reviewEdits, singleDraft } from './recovery.js';
@@ -11,6 +13,7 @@ import { reviewEdits, singleDraft } from './recovery.js';
 const accept = Object.keys(FORMATS).join(',');
 const localFiles = files => files.map(file => ({ name: file.name, read: () => file }));
 const noticeMissing = '导入资源包';
+const importLabel = '导入作品 / 资源包';
 const confirmRemove = '使用这些图片的页面将无法显示它们。';
 const linked = book => SillyTavern.getContext().characters.filter(card => binding(card)?.id === book.id);
 
@@ -37,10 +40,11 @@ export function openGallery(importing = false) {
     const damaged = new Set();
     dialog.oncancel = event => { if (busy) event.preventDefault(); };
     const title = button('选择作品', () => sidebar.classList.toggle('show'), 'switch');
-    const pickZip = () => choose('.zip', false, ([file]) => run(() => install(file)));
+    const pickPackage = () => choosePackage(file => run(() => install(file)));
+    const repair = () => choosePackage(file => run(() => install(file, true)));
     const header = dialog.firstElementChild;
     header.insertBefore(title, header.lastChild);
-    header.insertBefore(button(noticeMissing, pickZip), header.lastChild);
+    header.insertBefore(button(importLabel, pickPackage), header.lastChild);
     sidebar.append(search, entries);
     main.append(tools, groups, grid);
     layout.append(sidebar, main);
@@ -191,18 +195,43 @@ export function openGallery(importing = false) {
         }
         if (!books.length) panel.append(el('p', '', '暂无已安装的图片资源包'));
     }
-    async function install(file) {
+    async function install(file, repairing = false) {
         message('正在检查资源包…', true);
-        const { book: next, images } = await unpack(file, undefined, controller.signal, progress);
+        const incoming = await unpack(file, undefined, controller.signal, progress);
+        const { book: next, images, character } = incoming;
+        if (repairing) assertRepair(next, owner?.link);
         const old = linkedBook(await store.list(next.id, controller.signal), next);
         const unrelated = owner && owner.link?.id !== next.id;
         const summary = next.title + ' · v' + next.version + ' · ' + next.items.length + ' 张 · ' + sizeText(totalBytes(next.items));
-        if (old && fingerprint(old) !== fingerprint(next)) {
-            const verb = old.version > next.version ? '回退' : '更新';
-            if (!await form(root, verb + '「' + old.title + '」？', [], verb,
-                summary + '。将替换已安装的 v' + old.version + '，包括本地修改。')) return message('已取消');
+        const replacing = replacement(old, next);
+        const warning = replacing ? '。' + replacing.warning : '';
+        if (character && !repairing) {
+            const known = linked(next).length > 0;
+            const choices = [
+                ['create', '新建角色并安装图库', '保留已有角色，导入后打开新角色。'],
+                ['images', '仅安装图库', '已导入角色卡？选择此项补图或更新图片。'],
+            ];
+            if (known) choices.reverse();
+            const detail = known ? '已有角色关联此图库。' : '';
+            const mode = await chooseAction(root, '导入「' + character.name + '」', detail + summary + warning, choices);
+            if (!mode) return message('已取消');
+            if (mode === 'create') {
+                await installWork(old, incoming, { progress, signal: controller.signal, generating: isGenerating, creating() {
+                    stop.hidden = true;
+                    message('正在创建角色…', true);
+                } });
+                dialog.close();
+                toastr.success('角色和图库已导入。');
+                return;
+            }
+        } else if (replacing) {
+            if (!await form(root, replacing.verb + '「' + old.title + '」？', [], replacing.verb, summary + warning)) return message('已取消');
         } else if (unrelated && !await form(root, '安装其他作品的资源包？', [], '安装',
             summary + '。当前角色不会被重新关联。')) return message('已取消');
+        if (owner?.link?.id === next.id) {
+            assertTarget(owner);
+            if (!repairing) assertRepair(next, owner.link);
+        }
         await installBook(old, next, images, progress, controller.signal);
         await reload(next.id, true);
         if (file === importing && editing && check.ready) {
@@ -340,6 +369,16 @@ export function openGallery(importing = false) {
         }
     }
 
+    async function publish() {
+        const format = editing ? await chooseAction(root, '导出「' + owner.name + '」', '', [
+            ['charx', '完整作品 · CharX', '保存当前角色卡，连同头像和全部图库图片一起导出。'],
+            ['zip', '仅图片资源包 · ZIP', '包含全部图库图片。首次发布时请另外分享角色卡。'],
+        ]) : 'zip';
+        if (!format) return;
+        const result = await exportBook(book, progress, controller.signal, editing ? owner : undefined, format);
+        await reload(book.id);
+        message(format === 'charx' ? '已生成「' + result.name + '」。玩家直接拖进酒馆或用角色导入按钮打开即可。' : '资源包已生成，请连同角色卡一起分享。');
+    }
     function renderTools() {
         tools.replaceChildren();
         groups.replaceChildren();
@@ -368,11 +407,7 @@ export function openGallery(importing = false) {
             const bar = row(info);
             if (editing) bar.append(button('＋ 添加图片', () => choose(accept, true, receive), 'primary'));
             else if (book && owner && !owner.link) bar.append(action('关联当前角色', attach));
-            if (book) bar.append(action('导出资源包', async () => {
-                await exportBook(book, progress, controller.signal, editing ? owner : undefined);
-                await reload(book.id);
-                message('资源包已生成，请连同角色卡一起分享。');
-            }));
+            if (book) bar.append(action(editing ? '导出' : '导出资源包', publish));
             if (editing || book) bar.append(button('更多', more));
             tools.append(bar);
         }
@@ -380,7 +415,7 @@ export function openGallery(importing = false) {
             if (!book && damaged.has(owner?.link?.id)) tools.append(el('p', 'warn', '当前图库清单损坏，请从备份恢复。'));
             else {
                 const reason = !check.installed ? MISSING : [check.outdated ? '请更新资源包' : '', check.missing.length ? '缺少：' + check.missing.join('、') : ''].filter(Boolean).join(' · ');
-                tools.append(row(el('span', 'warn grow', reason), button(noticeMissing, pickZip)));
+                tools.append(row(el('span', 'warn grow', reason), button(noticeMissing, book && !editing ? pickPackage : repair)));
             }
         }
         if (book) {
@@ -406,7 +441,7 @@ export function openGallery(importing = false) {
             const empty = el('div', 'empty');
             empty.append(el('strong', '', !owner && !book ? '选择角色或导入资源包' : filter ? '找不到匹配的图片' : '这里还没有图片'));
             if (editing && !filter) empty.append(el('span', '', '拖入或粘贴图片'), button('选择图片', () => choose(accept, true, receive), 'primary'));
-            if (!book) empty.append(button(noticeMissing, pickZip));
+            if (!book) empty.append(owner?.link ? button(noticeMissing, repair) : button(importLabel, pickPackage));
             grid.append(empty);
         }
         for (const [index, item] of items.entries()) {
@@ -448,6 +483,6 @@ export function openGallery(importing = false) {
         }
         grid.scrollTop = scroll;
     }
-    run(async () => { await reload(null, true); if (importing) await install(importing); });
+    run(async () => { await reload(null, true); if (importing) await install(importing, true); });
     return dialog;
 }

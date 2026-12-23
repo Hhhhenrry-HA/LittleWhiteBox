@@ -1,5 +1,6 @@
 import { button, el, form, modal, row, sizeText } from './controls.js';
-import { same, totalBytes } from './model.js';
+import { assertRepair, same, totalBytes } from './model.js';
+import { replacement } from './import-work.js';
 import { copyBook, discardDraft, resolveEdits, resume } from './service.js';
 import { imageUrl } from './sprites.js';
 
@@ -53,11 +54,16 @@ export function reviewEdits(root, rows, owner, run, apply) {
         const buttons = row();
         if (blocked) dialog.append(el('p', '', '请先切换到「' + pending.avatar + '」继续关联。'));
         if (draft) {
-            if (pending.install) dialog.append(el('p', '', '若有图片未传完，重新选择同一份资源包可以补传。'));
-            else if (pending.retry) dialog.append(el('p', '', '若有图片未传完，让助手用原来的工作区文件重新提交同一批图片。'));
+            if (pending.install) {
+                const change = replacement(other, entry);
+                dialog.append(el('p', '', '这里只安装图片，不会创建角色。若图片未传完，请重新选择同一份文件补图。' + (change?.warning ?? '')));
+            } else if (pending.retry) dialog.append(el('p', '', '若有图片未传完，让助手用原来的工作区文件重新提交同一批图片。'));
             else dialog.append(el('p', '', '如果图片已经传完，可以继续保存。若仍有未上传的图片，请放弃这次修改后重新选择文件。'));
-            if (!blocked) buttons.append(action(pending.avatar ? '继续关联' : '继续保存',
-                () => apply((progress, signal) => resume(owner, draft, progress, signal)), 'primary'));
+            if (!blocked) buttons.append(action(pending.install ? '仅安装图库' : pending.avatar ? '继续关联' : '继续保存',
+                () => apply((progress, signal) => {
+                    if (pending.install && owner?.link?.id === draft.id) assertRepair(draft, owner.link);
+                    return resume(owner, draft, progress, signal);
+                }), 'primary'));
             buttons.append(action('放弃修改', async () => {
                 if (!await form(root, '放弃这次修改？', [], '放弃修改', '仅清除这份未完成的修改。请先确认其他设备已经停止保存。')) return;
                 await apply((_, signal) => discardDraft(entry, signal));

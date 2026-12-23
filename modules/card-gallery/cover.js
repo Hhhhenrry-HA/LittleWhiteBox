@@ -1,4 +1,5 @@
 import { INVALID, validateBook } from './model.js';
+import { crc } from './checksum.js';
 
 // A complete, ordinary 1px PNG with one private, uncompressed UTF-8 iTXt
 // entry. Both host versions enumerate only images in the Sprites directory.
@@ -6,15 +7,6 @@ const pixel = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC
 const offset = pixel.length - 12;
 const encoder = new TextEncoder();
 const keyword = encoder.encode('iTXtLWB.CardGallery.1\0\0\0\0\0');
-
-function crc(bytes) {
-    let value = 0xffffffff;
-    for (const byte of bytes) {
-        value ^= byte;
-        for (let i = 0; i < 8; i++) value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0);
-    }
-    return (~value) >>> 0;
-}
 
 export function encodeCover(book) {
     const body = encoder.encode(JSON.stringify(book));

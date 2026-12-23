@@ -74,7 +74,7 @@ export async function runGallery(args, { signal, onWorkspaceObserved, progress }
         return { ok: true, avatar, version: saved.version, items: items.map(publicItem) };
     }
     if (unfinished) throw new Error(result.message);
-    if (action === 'export') return { ...result, ...await exportBook(book, progress, signal, owner) };
+    if (action === 'export') return { ...result, ...await exportBook(book, progress, signal, owner, args.format) };
     if (action === 'remove' || (action === 'rename' && args.newKey !== undefined && args.newKey !== key)) {
         const item = findItem(book, key);
         const question = action === 'remove' ? '删除「' + item.name + '」？' : '将引用名「' + key + '」改为「' + args.newKey + '」？';

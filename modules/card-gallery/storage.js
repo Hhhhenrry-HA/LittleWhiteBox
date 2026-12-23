@@ -95,13 +95,19 @@ export function createStore(request) {
         await retire([book], all.filter(row => revision(row) !== revision(book)), signal);
     }
 
-    async function finish(draft, parents, { bind, signal, warn } = {}) {
+    async function finish(draft, parents, { bind, signal, warn, beforeCommit } = {}) {
         const expected = [...parents, draft];
         const check = () => assertCurrent(draft.id, expected, signal);
         await check();
         if (draft.local.pending.avatar) {
             if (!bind) throw new Error(CONFLICT);
             await bind(draft, signal);
+            await check();
+        }
+        // The draft owns all new files. Keep the previous cover active until
+        // the caller has confirmed creation of the character using them.
+        if (beforeCommit) {
+            await beforeCommit();
             await check();
         }
         signal?.throwIfAborted();
@@ -177,7 +183,14 @@ export function createStore(request) {
         const release = published ? fingerprint(draft) : previous?.local?.published;
         if (!resolve && previous && fingerprint(previous) === fingerprint(draft) && uploads.size === 0
             && release === previous.local?.published
-            && !pending.avatar) return previous;
+            && !pending.avatar) {
+            // The same published gallery can accompany several different cards.
+            if (options.beforeCommit) {
+                await assertCurrent(draft.id, parents, signal);
+                await options.beforeCommit();
+            }
+            return previous;
+        }
         const existing = draft.items.filter(item => reusable.has(item.digest));
         if ((await missing({ id: draft.id, items: existing }, signal)).length) {
             throw new Error('图库中有图片缺失，请补齐后再保存。');

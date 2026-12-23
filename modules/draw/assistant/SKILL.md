@@ -17,7 +17,7 @@ When the images are shown to you, check subject, composition, visible text and a
 
 ## Using the images
 
-DrawImage leaves card publication to the author. For a separate image pack, use ReadSkill builtin-card-gallery and pass the chosen workspace paths to CardGallery. To ship images inside one card, read builtin-card-frontend and use CardAssets. Imported images work the same way.
+DrawImage leaves card publication to the author. For a complete CharX or separate image pack, use ReadSkill builtin-card-gallery and pass the chosen workspace paths to CardGallery. To embed images in a PNG card, read builtin-card-frontend and use CardAssets. Imported images work the same way.
 
 ## When something goes wrong
 
