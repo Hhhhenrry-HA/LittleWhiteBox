@@ -55,6 +55,7 @@ import { isLocalSourceFileModified } from '../shared/local-workspace-kernel.js';
 import { locateFile } from '../../card-workspace/files.js';
 import { isPrivateFile } from '../../card-workspace/project-paths.js';
 import { COPY as CARD_COPY } from '../../card-workspace/copy.js';
+import { CARD_SAVE_TIMEOUT_MS } from '../../card-workspace/save-timeout.js';
 import { createAttachmentsManager } from './attachments.js';
 import { applySidebarLayout, applyWorkspaceLayout, renderAppChrome, resolveWorkspaceWidth } from './ui/app-chrome.js';
 import { bindSettingsMenu } from './ui/settings-menu.js';
@@ -561,10 +562,11 @@ function requestHostTool(name, args) {
             resolve(value);
         };
 
+        const savingCard = name === TOOL_NAMES.CARD_FILES && args.action === 'save';
         timer = setTimeout(() => {
             post('xb-assistant:tool-abort', { requestId });
-            finishReject(new Error('tool_timeout'));
-        }, REQUEST_TIMEOUT_MS);
+            finishReject(new Error(savingCard ? CARD_COPY.unconfirmed : 'tool_timeout'));
+        }, savingCard ? CARD_SAVE_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
 
         pendingToolCalls.set(requestId, {
             cleanup,

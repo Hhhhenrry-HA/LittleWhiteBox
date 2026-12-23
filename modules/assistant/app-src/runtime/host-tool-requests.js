@@ -10,6 +10,8 @@ import { JSAPI_CANCEL_NOTICE } from '../../shared/jsapi-contract.js';
 import { hostToolErrorFacts } from '../../shared/host-tool-error.js';
 import { buildPatchFailureResult } from '../../../agent-core/tools/apply-patch-execution.js';
 import { DRAW_COPY } from '../../../draw/assistant/contract.js';
+import { COPY as CARD_COPY } from '../../../card-workspace/copy.js';
+import { CARD_SAVE_TIMEOUT_MS } from '../../../card-workspace/save-timeout.js';
 import { TOOL_NAMES } from '../tooling.js';
 
 export function createHostToolRequestController(deps) {
@@ -137,7 +139,7 @@ export function createHostToolRequestController(deps) {
             if (name !== TOOL_NAMES.DRAW_IMAGE) timer = setTimeout(() => {
                 if (dispatched) post('xb-assistant:tool-abort', { requestId });
                 finishReject(new Error('tool_timeout'));
-            }, REQUEST_TIMEOUT_MS);
+            }, name === TOOL_NAMES.CARD_FILES && args.action === 'save' ? CARD_SAVE_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
 
             pendingToolCalls.set(requestId, {
                 runId: options.runId,
@@ -189,6 +191,7 @@ export function createHostToolRequestController(deps) {
             raw,
             message: describeError(error),
             ...facts,
+            ...(toolName === TOOL_NAMES.CARD_FILES && args.action === 'save' && code === 'tool_timeout' ? { message: CARD_COPY.unconfirmed } : {}),
             ...(toolName === TOOL_NAMES.DRAW_IMAGE && ['tool_timeout', 'tool_aborted'].includes(code) ? { message: DRAW_COPY.cancelled } : {}),
             ...(toolName === TOOL_NAMES.RUN_JAVASCRIPT_API && ['tool_timeout', 'tool_aborted'].includes(code)
                 ? { message: `${describeError(error)} ${JSAPI_CANCEL_NOTICE}` } : {}),

@@ -728,8 +728,15 @@ export function formatToolResultDisplay(message) {
             ].join('\n\n'),
         };
         if (parsed.ok === true && parsed.draft && parsed.requiresWriteback) return {
-            summary: parsed.unchanged ? CARD_COPY.assetDraftUnchanged : CARD_COPY.assetDraftNote,
-            details: [parsed.asset?.key, parsed.taskPath].filter(Boolean).join('\n'),
+            summary: CARD_COPY.assetReceipt(parsed),
+            details: [
+                ...(Array.isArray(parsed.results) ? parsed.results.map(item => [
+                    CARD_COPY.assetPreparedLine(item.asset.key, item.originalSize, item.asset.size),
+                    CARD_COPY.assetRetained[item.reason],
+                ].filter(Boolean).join(' · ')) : [parsed.asset?.key]),
+                Number.isFinite(parsed.draftImageBytes) ? CARD_COPY.assetTotal(parsed.draftImageBytes) : '',
+                parsed.taskPath,
+            ].filter(Boolean).join('\n'),
         };
     }
 

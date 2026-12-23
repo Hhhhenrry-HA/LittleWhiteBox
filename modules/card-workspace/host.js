@@ -2,19 +2,21 @@ import { getContext } from '../../../../../extensions.js';
 import { DOMPurify } from '../../../../../../lib.js';
 import { getRequestHeaders, select_selected_character } from '../../../../../../script.js';
 import { worldInfoCache, world_info, newWorldInfoEntryTemplate, originalWIDataKeyMap, setWIOriginalDataValue, updateWorldInfoList } from '../../../../../world-info.js';
-import { saveCharacterTask } from '../scheduled-tasks/scheduled-tasks.js';
+import { runWithAbortDeadline, mergeAbortSignals } from '../../shared/common/abort-utils.js';
+import { CARD_WRITE_TIMEOUT_MS } from './save-timeout.js';
+import { publishCharacterTasks, runCharacterCardTransaction } from '../scheduled-tasks/scheduled-tasks.js';
 import { allowScopedScripts } from '../../../../../extensions/regex/engine.js';
 import { COPY } from './copy.js';
-import { assertUnchanged, equalJson, equalText } from './comparison.js';
+import { assertUnchanged, equalJson, equalText, jsonFingerprint } from './comparison.js';
 import { CARD_FIELDS, projectCard, projectItem, json } from './files.js';
-import { itemDocumentValue } from './item-document.js';
+import { itemDocumentValue, serializeItemDocument } from './item-document.js';
 import { CARD_EXTENSION } from '../variables/state3/definition/format.js';
 import { projectVariableFiles } from '../variables/state3/definition/card-files.js';
 import { variableCardHost } from '../variables/state3/definition/card-host.js';
 import { readDesign, writeDesign } from './design.js';
 import { readWorkFile, saveWorkFile } from './work-files.js';
 import { isPrivateFile } from './project-paths.js';
-import { compileAssetTask } from './asset-task.js';
+import { compileAssetTask, projectAssetTask } from './asset-task.js';
 import { readWorkspaceImage } from '../assistant/shared/workspace-images.js';
 
 const variableFiles = variableCardHost({ readCharacter, assertCard, request, publishCharacter, unconfirmed: COPY.unconfirmed });
@@ -33,7 +35,7 @@ function assertCard(avatar) {
 
 async function request(url, body, signal) {
     const response = await fetch(url, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body), signal, cache: 'no-store' });
-    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(`${url}: HTTP ${response.status}`), { status: response.status });
     return response;
 }
 
@@ -56,21 +58,41 @@ function parseSettings(content) {
     return value;
 }
 
-function publishCharacter(saved) {
+// A mixed save can include a greeting or settings alongside the image task.
+// Never overwrite a field the author has already changed in ST's editor.
+function syncCardForm(previous, saved, confirmed) {
+    const controls = document.getElementById('form_create')?.elements;
+    if (controls?.avatar_url?.value !== saved.avatar) return;
+    controls.json_data.value = saved.json_data;
+    const text = value => Array.isArray(value) ? value.join(', ') : String(value ?? '');
+    const update = (key, before, after) => {
+        const input = controls.namedItem(key === 'name' ? 'ch_name' : key);
+        if (input && equalText(input.value, text(before))) input.value = text(after);
+    };
+    for (const { target } of confirmed) {
+        if (target.kind === 'card') {
+            const before = projectCard(previous.data), after = projectCard(saved.data);
+            for (const key of Object.keys(after)) update(key, before[key], after[key]);
+        } else if (target.kind === 'field' || (target.kind === 'greeting' && target.index === 0)) {
+            update(target.field ?? 'first_mes', readValue(target, previous.data), readValue(target, saved.data));
+        }
+    }
+}
+
+function publishCharacter(saved, taskBatch) {
     const ctx = getContext(), index = ctx.characters.findIndex(card => card.avatar === saved.avatar);
     if (index < 0) return;
+    const previous = ctx.characters[index];
+    if (taskBatch?.every(({ target }) => target.kind === 'tasks')) {
+        publishCharacterTasks(previous, cardItems(saved.data, 'tasks'));
+        return;
+    }
     saved.name = DOMPurify.sanitize(saved.name);
     saved.chat = String(saved.chat);
     ctx.characters[index] = saved;
-    if (Number(ctx.characterId) === index) select_selected_character(index, { switchMenu: false });
-}
-
-async function mergeCharacter(avatar, data, signal) {
-    assertCard(avatar);
-    await request('/api/characters/merge-attributes', { avatar, data }, signal);
-    const saved = await readCharacter(avatar, signal);
-    publishCharacter(saved);
-    return saved.data;
+    if (Number(ctx.characterId) !== index) return;
+    if (taskBatch) syncCardForm(previous, saved, taskBatch);
+    else select_selected_character(index, { switchMenu: false });
 }
 
 function readValue(target, card) {
@@ -87,65 +109,164 @@ export async function readTarget(target, signal) {
     const card = (await readCharacter(target.avatar, signal)).data;
     if (target.kind === 'variables') return projectVariableFiles(target.root, card.extensions?.[CARD_EXTENSION]).find(file => file.path === target.root + target.relative)?.content ?? null;
     if (['card', 'field', 'greeting'].includes(target.kind)) return readValue(target, card);
-    const list = target.kind === 'regex' ? card.extensions?.regex_scripts : card.extensions?.['xiaobaix-tasks']?.tasks;
+    const list = cardItems(card, target.kind);
     return projectItem(target, list?.find(item => item.id === target.id));
+}
+
+function writeCheck(overwrite) {
+    return overwrite ? (file, actual, settings) => !equalText(actual, file.content, settings) : assertUnchanged;
+}
+
+function cardItems(card, kind) {
+    return kind === 'regex' ? card.extensions?.regex_scripts : card.extensions?.['xiaobaix-tasks']?.tasks;
+}
+
+async function prepareCardItem({ target, file, overwrite }, original, patch, signal, checkTask) {
+    const { kind, id } = target;
+    const previous = cardItems(original, kind)?.find(item => item.id === id) ?? null;
+    // Only immutable entries from this one preparation share byte validation.
+    const verified = new WeakSet();
+    const projected = kind === 'tasks' && previous ? projectAssetTask(previous, verified) : previous;
+    const before = previous ? serializeItemDocument(kind, projected, id) : null;
+    if (!writeCheck(overwrite)(file, before, kind)) return { content: before, unchanged: true };
+    const defaults = kind === 'regex'
+        ? { scriptName: id, findRegex: '', replaceString: '', trimStrings: [], placement: [2], disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: true, substituteRegex: 0, minDepth: null, maxDepth: null }
+        : { name: id, commands: '', disabled: false, interval: 1, floorType: 'all', triggerTiming: 'chat_changed' };
+    const edited = { ...defaults, ...previous, ...itemDocumentValue(kind, file.content), id };
+    const next = kind === 'tasks' ? await compileAssetTask(target, previous, edited, readWorkspaceImage, signal,
+        { projectedPrevious: projected, verified }) : edited;
+    if (kind === 'tasks') checkTask(id, previous);
+    const content = serializeItemDocument(kind, kind === 'tasks' ? projectAssetTask(next, verified) : next, id);
+    // Arrays replace rather than merge. Keep siblings from the latest server read.
+    let list = cardItems(patch, kind);
+    if (!list) {
+        list = [...(cardItems(original, kind) ?? [])];
+        patch.extensions ??= {};
+        if (kind === 'regex') patch.extensions.regex_scripts = list;
+        else patch.extensions['xiaobaix-tasks'] = { tasks: list };
+    }
+    const index = list.findIndex(item => item.id === id);
+    if (index < 0) list.push(next); else list[index] = next;
+    return { content, matches: saved => equalJson(cardItems(saved, kind)?.find(item => item.id === id), next) };
+}
+
+function prepareCardText({ target, file, overwrite }, original, patch) {
+    const settings = target.kind === 'card', before = readValue(target, original);
+    if (!writeCheck(overwrite)(file, before, settings)) return { content: before, unchanged: true };
+    if (settings) {
+        const value = parseSettings(file.content);
+        if (Object.keys(value).some(key => ![...CARD_FIELDS, 'world'].includes(key))) throw new Error(COPY.unsupportedSetting);
+        for (const key of CARD_FIELDS) if (Object.hasOwn(value, key)) patch[key] = value[key];
+        if (Object.hasOwn(value, 'world')) {
+            patch.extensions ??= {};
+            patch.extensions.world = value.world;
+        }
+    } else if (target.kind === 'field') patch[target.field] = file.content;
+    else if (target.index === 0) patch.first_mes = file.content;
+    else {
+        const greetings = patch.alternate_greetings ?? [...(original.alternate_greetings ?? [])];
+        if (target.index > greetings.length + 1) throw new Error(COPY.greetingGap);
+        greetings[target.index - 1] = file.content;
+        patch.alternate_greetings = greetings;
+    }
+    const content = readValue(target, { ...original, ...patch, extensions: { ...original.extensions, ...patch.extensions } });
+    return { content, matches: saved => equalText(readValue(target, saved), content, settings) };
+}
+
+function unconfirmed(cause) {
+    return Object.assign(new Error(COPY.unconfirmed, { cause }), { unconfirmed: true });
+}
+
+async function readForSave(avatar, signal) {
+    const card = await runWithAbortDeadline(deadline => readCharacter(avatar, mergeAbortSignals(signal, deadline)),
+        { timeoutMs: CARD_WRITE_TIMEOUT_MS });
+    if (card.avatar !== avatar || !card.data) throw new Error(COPY.invalidObject);
+    return card;
+}
+
+// Only retain fingerprints, never the embedded images, across a lost response.
+function pendingTaskCheck(expected) {
+    return tasks => expected.every(({ id, digest }) => {
+        const actual = tasks.find(task => task.id === id);
+        return actual && jsonFingerprint(actual) === digest;
+    });
+}
+
+// Keep the readback outside the write deadline. A lost response can mean the
+// card was already written; a successful HTTP response can also hide a failed write.
+async function writeAndVerify(avatar, patch, changes, signal, deferTasks) {
+    assertCard(avatar);
+    signal?.throwIfAborted();
+    let lostResponse;
+    try {
+        await runWithAbortDeadline(deadline => request('/api/characters/merge-attributes',
+            { avatar, data: patch }, mergeAbortSignals(signal, deadline)), { timeoutMs: CARD_WRITE_TIMEOUT_MS });
+    } catch (error) {
+        // A gateway timeout or upstream failure can arrive after the write.
+        if (error.status >= 400 && error.status < 500 && error.status !== 408) throw error;
+        lostResponse = error;
+    }
+    const defer = uncertain => {
+        const ids = uncertain.filter(({ target }) => target.kind === 'tasks').map(({ target }) => target.id);
+        if (!ids.length) return;
+        const matches = lostResponse && pendingTaskCheck(ids.map(id => ({
+            id, digest: jsonFingerprint(cardItems(patch, 'tasks').find(task => task.id === id)),
+        })));
+        deferTasks(ids, matches);
+    };
+    let saved;
+    try {
+        signal?.throwIfAborted();
+        saved = await readForSave(avatar, signal);
+    } catch (cause) {
+        defer(changes);
+        throw unconfirmed(cause);
+    }
+    for (const change of changes) {
+        if (!change.matches(saved.data)) change.error = unconfirmed(lostResponse);
+    }
+    defer(changes.filter(change => change.error));
+    const confirmed = changes.filter(change => !change.error);
+    if (confirmed.length) publishCharacter(saved, cardItems(patch, 'tasks') ? confirmed : undefined);
+    if (confirmed.some(({ target }) => target.kind === 'regex')) allowScopedScripts(saved);
+    return confirmed.filter(({ target }) => target.kind === 'tasks').map(({ target }) => target.id);
+}
+
+export async function saveCardBatch(entries, signal) {
+    const avatar = entries[0].target.avatar;
+    const taskIds = new Set(entries.filter(({ target }) => target.kind === 'tasks').map(({ target }) => target.id));
+    return runCharacterCardTransaction({ avatar, signal, taskIds, read: readForSave, run: async (original, checkTask, deferTasks) => {
+        assertCard(avatar);
+        const patch = {}, outcomes = [];
+        for (const entry of entries) {
+            signal?.throwIfAborted();
+            try {
+                const { kind } = entry.target;
+                const result = kind === 'regex' || kind === 'tasks'
+                    ? await prepareCardItem(entry, original, patch, signal, checkTask)
+                    : prepareCardText(entry, original, patch);
+                outcomes.push({ ...entry, ...result });
+            } catch (error) { outcomes.push({ ...entry, error }); }
+        }
+        const changes = outcomes.filter(item => item.matches);
+        let changedTaskIds = [];
+        if (changes.length) {
+            try { changedTaskIds = await writeAndVerify(avatar, patch, changes, signal, deferTasks); }
+            catch (error) { for (const change of changes) change.error ??= error; }
+        }
+        return { outcomes, changedTaskIds };
+    } });
 }
 
 export async function saveFile(target, file, signal, companions = [], overwrite = false) {
     assertCard(target.avatar);
-    const needsWrite = overwrite ? (draft, actual, settings) => !equalText(actual, draft.content, settings) : assertUnchanged;
+    const needsWrite = writeCheck(overwrite);
     if (isPrivateFile(target)) return savePrivateFile(target, file, signal, needsWrite);
     if (target.kind === 'world') return saveWorldFile(target, file, signal, needsWrite);
     if (target.kind === 'variables') return variableFiles.save(target, file, signal, companions);
-    const card = (await readCharacter(target.avatar, signal)).data;
-    if (['card', 'field', 'greeting'].includes(target.kind)) {
-        const before = readValue(target, card);
-        if (!needsWrite(file, before, target.kind === 'card')) return { content: before, unchanged: true };
-        let patch;
-        if (target.kind === 'card') {
-            const value = parseSettings(file.content);
-            if (Object.keys(value).some(key => ![...CARD_FIELDS, 'world'].includes(key))) throw new Error(COPY.unsupportedSetting);
-            patch = Object.fromEntries(CARD_FIELDS.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]]));
-            if (Object.hasOwn(value, 'world')) patch.extensions = { world: value.world };
-        } else if (target.kind === 'field') patch = { [target.field]: file.content };
-        else if (target.index === 0) patch = { first_mes: file.content };
-        else {
-            const greetings = [...(card.alternate_greetings || [])];
-            if (target.index > greetings.length + 1) throw new Error(COPY.greetingGap);
-            greetings[target.index - 1] = file.content;
-            patch = { alternate_greetings: greetings };
-        }
-        const saved = await mergeCharacter(target.avatar, patch, signal);
-        const content = readValue(target, saved);
-        const expected = readValue(target, { ...card, ...patch, extensions: { ...card.extensions, ...patch.extensions } });
-        if (!equalText(content, expected, target.kind === 'card')) throw new Error(COPY.unconfirmed);
-        return { content };
-    }
-    const field = target.kind === 'regex' ? 'regex_scripts' : 'xiaobaix-tasks';
-    const list = target.kind === 'regex' ? [...(card.extensions?.[field] || [])] : [...(card.extensions?.[field]?.tasks || [])];
-    const index = list.findIndex(item => item.id === target.id), previous = list[index] || null;
-    if (!needsWrite(file, projectItem(target, previous), target.kind)) return { content: projectItem(target, previous), unchanged: true };
-    const edit = itemDocumentValue(target.kind, file.content);
-    const defaults = target.kind === 'regex'
-        ? { scriptName: target.id, findRegex: '', replaceString: '', trimStrings: [], placement: [2], disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: true, substituteRegex: 0, minDepth: null, maxDepth: null }
-        : { name: target.id, commands: '', disabled: false, interval: 1, floorType: 'all', triggerTiming: 'chat_changed' };
-    const edited = { ...defaults, ...previous, ...edit, id: target.id };
-    const next = target.kind === 'tasks' ? await compileAssetTask(target, previous, edited, readWorkspaceImage, signal) : edited;
-    assertCard(target.avatar);
-    if (target.kind === 'tasks') {
-        // The task domain owns persistence, cancellation and its UI refresh.
-        await saveCharacterTask({ avatar: target.avatar, previous, task: next, signal });
-    } else {
-        if (index < 0) list.push(next); else list[index] = next;
-        const saved = await mergeCharacter(target.avatar, { extensions: { [field]: list } }, signal);
-        if (!equalJson(saved.extensions?.[field], list)) throw new Error(COPY.unconfirmed);
-        const ctx = getContext();
-        allowScopedScripts(ctx.characters.find(item => item.avatar === target.avatar));
-    }
-    const saved = (await readCharacter(target.avatar, signal)).data.extensions?.[field];
-    const savedItem = (target.kind === 'regex' ? saved : saved?.tasks)?.find(item => item.id === target.id);
-    if (!savedItem || !equalJson(savedItem, next)) throw new Error(COPY.unconfirmed);
-    return { content: projectItem(target, next) };
+    const { outcomes: [result] } = await saveCardBatch([{ target, file, overwrite }], signal);
+    if (result.error) throw result.error;
+    return result;
 }
 
 // Missing and emptied notes have the same empty baseline. An old nonempty

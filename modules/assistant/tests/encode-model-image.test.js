@@ -114,6 +114,40 @@ async function checkInBrowser() {
     ctx.putImageData(noisy, 0, 0);
     const overCap = await canvas.convertToBlob({ type: 'image/png' });
     expect(overCap.size > cap, 'PNG fixture must exceed the byte cap');
+    // Embedded art has different requirements from a model preview. Losing
+    // transparency or animation would permanently damage an exported card.
+    const { prepareCardImage } = await import('../../card-workspace/asset-image.js');
+    const embedded = await prepareCardImage(overCap);
+    expect(embedded.converted && embedded.blob.type === 'image/webp' && embedded.blob.size < overCap.size,
+        'Card image was not reduced to a smaller WebP');
+    const art = await createImageBitmap(embedded.blob);
+    try {
+        expect(art.width === canvas.width && art.height === canvas.height, 'Automatic conversion changed the dimensions');
+        const preview = new OffscreenCanvas(1, 1).getContext('2d');
+        preview.drawImage(art, 0, 0);
+        expect(preview.getImageData(0, 0, 1, 1).data[3] === 0, 'Card transparency was flattened');
+    } finally { art.close(); }
+    await sameBlob((await prepareCardImage(overCap, { mode: 'original' })).blob, overCap);
+    await sameBlob((await prepareCardImage(gif, { mode: 'webp' })).blob, gifBefore);
+    await sameBlob((await prepareCardImage(embedded.blob)).blob, embedded.blob);
+    // An explicit setting must take effect even for an existing WebP or when
+    // resizing makes a larger file (wrong artwork / repeated tool calls).
+    const requantized = await prepareCardImage(embedded.blob, { quality: 0.2 });
+    expect(requantized.converted && requantized.blob.size < embedded.blob.size, 'Explicit WebP quality ignored');
+    const scaled = await prepareCardImage(overCap, { maxEdge: 512 });
+    const small = await createImageBitmap(scaled.blob);
+    try { expect(small.width === 512 && small.height === 512, 'The requested card image size was not applied'); }
+    finally { small.close(); }
+    const encode = HTMLCanvasElement.prototype.toBlob;
+    try {
+        HTMLCanvasElement.prototype.toBlob = function (callback, ...args) {
+            encode.call(this, blob => callback(new Blob([blob, new Uint8Array(1024)], { type: blob.type })), ...args);
+        };
+        const resized = await prepareCardImage(await makeImage(12, 8, 'image/png'), { maxEdge: 6 });
+        const icon = await createImageBitmap(resized.blob);
+        try { expect(icon.width === 6 && icon.height === 4, 'Larger encoded copy lost the requested size'); }
+        finally { icon.close(); }
+    } finally { HTMLCanvasElement.prototype.toBlob = encode; }
     await inspect('over-budget PNG', await encodeModelImage(overCap), 'image/jpeg', 1200, 1200,
         ([r, g, b, a]) => r >= 250 && g >= 250 && b >= 250 && a === 255);
 

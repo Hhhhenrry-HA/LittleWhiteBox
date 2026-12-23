@@ -48,9 +48,23 @@ export const COPY = Object.freeze({
     duplicateIdentity: '有多个工作区文件指向同一个条目，请先合并编辑内容。',
     unnamed: '未命名', body: '正文', settings: '设置', script: '执行脚本', replacement: '替换内容', source: '完整文件',
     assetInvalid: '角色卡图片的资料或原文件不一致，请重新选图。',
+    assetOptions: '请检查图片处理选项：画质为 0 到 1，最长边为正整数。保留原图时请勿指定画质和尺寸。',
+    assetBatch: '请为每张图片填写不同的图片键和工作区路径。批量设置时，请把处理选项放在对应图片上。',
+    assetUnsupported: '当前浏览器无法生成 WebP，请选择保留原图。',
+    assetDecode: '图片无法解码，请检查原图。',
     damagedAsset: (position, key) => `第 ${position} 张图片${key ? `（${key}）` : ''}的资料损坏。原记录保留在角色卡中，可替换或移除。`,
     assetMissing: '找不到这个图片键的原图。',
     assetDraftNote: '草稿已更新，写回角色卡后生效',
+    assetReceipt: ({ unchanged, results }) => {
+        if (unchanged) return COPY.assetDraftUnchanged;
+        if (!Array.isArray(results)) return COPY.assetDraftNote;
+        const original = results.reduce((sum, item) => sum + item.originalSize, 0);
+        const saved = results.reduce((sum, item) => sum + item.asset.size, 0);
+        return `已准备 ${results.length} 张图片（${Math.ceil(original / 1024)} KB → ${Math.ceil(saved / 1024)} KB），写回角色卡后生效`;
+    },
+    assetTotal: size => `这张卡的草稿图片合计 ${Math.ceil(size / 1024)} KB`,
+    assetPreparedLine: (key, original, saved) => `${key}：${Math.ceil(original / 1024)} KB → ${Math.ceil(saved / 1024)} KB`,
+    assetRetained: { unsupported: '浏览器不支持 WebP 转换，保留原图', animated: '保留动画格式', 'not-smaller': '转换后没有变小，保留原图' },
     assetDraftUnchanged: '草稿内容未变；角色卡以写回结果为准',
     assetActions: { list: '查看角色卡图片', read: '预览角色卡图片', set: '设置角色卡图片草稿', remove: '移除角色卡图片草稿' },
     assetListIncomplete: '部分任务文件无法读取，请修复列出的文件后重新查看图片。',

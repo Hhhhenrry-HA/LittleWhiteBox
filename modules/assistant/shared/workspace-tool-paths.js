@@ -52,6 +52,9 @@ export async function callReadableWorkspaceTool(name, args, callHost) {
             };
         });
     }
+    if (name === TOOL_NAMES.CARD_ASSETS && Array.isArray(args.images)) {
+        hostArgs.images = args.images.map(item => typeof item?.sourcePath === 'string' ? { ...item, sourcePath: stored(item.sourcePath) } : item);
+    }
 
     function project(value) {
         if (!value || typeof value !== 'object') return value;
