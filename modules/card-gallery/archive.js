@@ -10,7 +10,7 @@ const TOO_LARGE = '资源包超过 512 MB，请先压缩图片。';
 const CHUNK = 16 * 1024;
 export class GalleryArchiveError extends Error {}
 
-export async function writeZip(items, read, progress, signal, headers) {
+export async function writeZip(items, read, progress, signal, headers, pathFor) {
     if (totalBytes(items) > MAX_BYTES) throw new Error(TOO_LARGE);
     const chunks = [];
     let size = 0;
@@ -27,14 +27,17 @@ export async function writeZip(items, read, progress, signal, headers) {
     };
     const prefix = headers?.has(CARD) ? ART : '';
     for (const [path, bytes] of headers ?? []) add(path, bytes);
+    let written = 0;
+    const total = totalBytes(items);
     for (const [index, item] of items.entries()) {
         signal?.throwIfAborted();
         const bytes = await read(item, index);
         signal?.throwIfAborted();
         verifyBytes(item, bytes);
         const path = zipPath(item);
-        add(headers ? prefix + path : path.slice('images/'.length), bytes);
-        progress?.(index + 1, items.length);
+        add(pathFor ? pathFor(item) : headers ? prefix + path : path.slice('images/'.length), bytes);
+        written += item.size;
+        progress?.(index + 1, items.length, { phase: 'export', name: item.name, bytes: written, totalBytes: total });
     }
     zip.end();
     return new Blob(chunks, { type: 'application/zip' });
@@ -127,14 +130,14 @@ export async function probeWork(file, signal) {
     if (!isCharX(file)) return;
     try {
         const header = await headerOf(file, signal);
-        return progress => unpack(file, dimensions, signal, progress, header);
+        return (progress, abort = signal, staged = false) => unpack(file, dimensions, abort, progress, header, staged);
     } catch {
         // No identifiable gallery manifest: leave all diagnostics to the host.
         return undefined;
     }
 }
 
-export async function unpack(file, inspect = dimensions, signal, progress, header) {
+export async function unpack(file, inspect = dimensions, signal, progress, header, staged = false) {
     let charx = isCharX(file);
     if (file.size > MAX_BYTES) throw new GalleryArchiveError(TOO_LARGE);
     try {
@@ -148,18 +151,32 @@ export async function unpack(file, inspect = dimensions, signal, progress, heade
         const read = name => readEntry(file, files.get(name), signal);
         const character = charx ? await readCharacterEntries(read, book, inspect) : undefined;
         const images = new Map();
+        const metadata = new Map();
+        const count = totalBytes(book.items);
+        let checked = 0;
         for (const [i, item] of book.items.entries()) {
             signal?.throwIfAborted();
             const path = (charx ? ART : '') + zipPath(item);
             if (files.get(path)?.size !== item.size) throw new Error(INVALID);
-            const entry = await read(path);
-            verifyBytes(item, new Uint8Array(await entry.arrayBuffer()));
-            const image = entry.slice(0, entry.size, item.mime);
-            const size = await inspect(image);
-            signal?.throwIfAborted();
-            if (size.width !== item.width || size.height !== item.height) throw new Error(INVALID);
-            images.set(item.digest, image);
-            progress?.(i + 1, book.items.length);
+            const signature = [item.mime, item.width, item.height, item.size].join('/');
+            if (metadata.has(item.digest) && metadata.get(item.digest) !== signature) throw new Error(INVALID);
+            metadata.set(item.digest, signature);
+            const load = async () => {
+                const entry = await read(path);
+                const image = entry.slice(0, entry.size, item.mime);
+                const size = await inspect(image);
+                signal?.throwIfAborted();
+                if (size.width !== item.width || size.height !== item.height) throw new GalleryArchiveError(INVALID);
+                return image;
+            };
+            if (staged) images.set(item.digest, load);
+            else {
+                const image = await load();
+                verifyBytes(item, new Uint8Array(await image.arrayBuffer()));
+                images.set(item.digest, image);
+            }
+            checked += item.size;
+            progress?.(i + 1, book.items.length, { phase: 'check', name: item.name, bytes: checked, totalBytes: count });
         }
         return { book, images, character };
     } catch (cause) {

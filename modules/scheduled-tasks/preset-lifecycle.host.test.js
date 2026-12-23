@@ -280,6 +280,7 @@ function harness(t, { taskStorage, initialSettings = {}, accountState = {}, date
     }
     const { EventEmitter: HostEventEmitter } = load(hostEventCode);
     imports['../../shared/common/abort-utils.js'] = load(compile('../../shared/common/abort-utils.js'));
+    imports['../../shared/common/character-write.js'] = load(compile('../../shared/common/character-write.js'));
     imports['./preset-task-events.js'] = load(eventCode);
     imports['./task-save-copy.js'] = load(compile('./task-save-copy.js'));
     imports['./task-trigger.js'] = load(compile('./task-trigger.js'));
@@ -1415,14 +1416,28 @@ test('queued task edits recover a missed card confirmation without replacing new
             },
         });
         await started.promise;
+        const published = [];
+        const publishing = h.api.runCharacterCardTransaction({
+            avatar, taskIds: new Set(), read, wholeCard: true,
+            run: async saved => {
+                published.push(saved.data.extensions['xiaobaix-tasks'].tasks);
+                return { changedTaskIds: [] };
+            },
+        });
+        const publication = delayed ? assert.rejects(publishing, { unconfirmed: true }) : publishing;
         const toggle = h.toggle('character', sibling.id, true).completion;
         const outcome = delayed ? assert.rejects(toggle, { unconfirmed: true }) : toggle;
         gate.resolve();
         await writing;
+        await publication;
+        assert.deepEqual(published, delayed ? [] : [[sibling, artwork]]);
         await outcome;
         if (delayed) {
             assert.equal(h.requests.includes('/api/characters/merge-attributes'), false);
+            assert.throws(() => h.api.pendingCharacterTaskCheck(avatar)(h.savedCharacter(avatar)), { unconfirmed: true });
             stored.tasks.push(artwork);
+            h.api.pendingCharacterTaskCheck(avatar)(h.savedCharacter(avatar));
+            assert.equal(h.api.pendingCharacterTaskCheck(avatar), undefined);
             await h.toggle('character', sibling.id, true).completion;
         }
         const expected = [{ ...sibling, disabled: true }, artwork];

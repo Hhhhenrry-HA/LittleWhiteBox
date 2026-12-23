@@ -1,12 +1,16 @@
 import styles from './gallery.css?inline';
 import { isGenerating } from '../../shared/common/sillytavern-generation-state.js';
-import { assertRepair, binding, fileName, fingerprint, FORMATS, label, MISSING, references, same, stem, totalBytes, uniqueName } from './model.js';
-import { active, addImage, assertTarget, bind, changed, checkBook, current, edit, exportBook, installBook, linkedBook, modify, store, target } from './service.js';
-import { imageUrl } from './sprites.js';
-import { download, unpack, writeZip } from './archive.js';
-import { button, choose, chooseAction, choosePackage, compression, copy, el, form, galleryProgress, input, modal, options, row, sizeText } from './controls.js';
-import { installWork, replacement } from './import-work.js';
-import { pickSource } from './sources.js';
+import { assertRepair, binding, CONFLICT, fileName, fingerprint, FORMATS, label, MISSING, references, same, stem, totalBytes, uniqueName } from './model.js';
+import { active, addImage, assertTarget, bind, changed, checkBook, current, edit, exportBook, installBook, linkedBook, modify, store, target, updates } from './service.js';
+import { releaseReview } from './release-review.js';
+import { imageWindow } from './thumbnails.js';
+import { task, taskPanel } from './tasks.js';
+import { management, showHistory, versionList } from './management.js';
+import { renameBatch, downloadParts, selectionBar } from './batch.js';
+import { unpack } from './archive.js';
+import { button, choose, chooseAction, choosePackage, compression, copy, el, form, input, modal, options, row, sizeText } from './controls.js';
+import { CheckCharacterError, installWork, replacement } from './import-work.js';
+import { drawingSources, pickSource } from './sources.js';
 import { preview } from './preview.js';
 import { reviewEdits, singleDraft } from './recovery.js';
 
@@ -17,7 +21,14 @@ const importLabel = '导入作品 / 资源包';
 const confirmRemove = '使用这些图片的页面将无法显示它们。';
 const linked = book => SillyTavern.getContext().characters.filter(card => binding(card)?.id === book.id);
 
-export function openGallery(importing = false) {
+export async function addDrawings(ids) {
+    const records = await drawingSources(ids);
+    if (!records.length) return;
+    if (document.getElementById('lwb-gallery')) throw new Error('请先关闭已打开的角色卡图库。');
+    openGallery(false, records);
+}
+
+export function openGallery(importing = false, drawings) {
     const existing = document.getElementById('lwb-gallery');
     if (existing) return existing.shadowRoot.querySelector('dialog');
     const host = el('div');
@@ -38,15 +49,30 @@ export function openGallery(importing = false) {
     const layout = el('div', 'layout'), selection = new Set();
     let records = [], books = [], owner, book, group = '', editing = false, busy = false, statusTimer, check, controller;
     const damaged = new Set();
-    dialog.oncancel = event => { if (busy) event.preventDefault(); };
+    const thumbs = imageWindow();
+    const sort = options([['default', '原顺序'], ['created', '最近添加'], ['modified', '最近修改'], ['name', '名称'], ['size', '大小']]);
+    const filterBy = options([['all', '全部图片'], ['missing', '仅缺失'], ['local', '未存酒馆'], ['edited', '有修改'], ['history', '有历史']]);
+    const batchBar = el('div', 'batch');
+    const cleanTasks = taskPanel(dialog);
+    let job, background = false, selecting = false, places, filtered = [], loaded = 24;
+    const close = dialog.querySelector('.close');
+    dialog.oncancel = event => { if (busy && !background) event.preventDefault(); };
+    let refreshNeeded = false;
+    const onUpdate = event => {
+        if (!dialog.open) return;
+        if (!busy) run(() => reload(book?.id));
+        else if (event.detail?.external) refreshNeeded = true;
+    };
+    updates.addEventListener('changed', onUpdate);
+    sort.onchange = filterBy.onchange = () => { grid.scrollTop = 0; loaded = 24; renderGrid(); };
     const title = button('选择作品', () => sidebar.classList.toggle('show'), 'switch');
-    const pickPackage = () => choosePackage(file => run(() => install(file)));
-    const repair = () => choosePackage(file => run(() => install(file, true)));
+    const pickPackage = () => choose('.zip,.charx', true, receive);
+    const repair = () => choosePackage(file => enqueue(file, true));
     const header = dialog.firstElementChild;
     header.insertBefore(title, header.lastChild);
     header.insertBefore(button(importLabel, pickPackage), header.lastChild);
     sidebar.append(search, entries);
-    main.append(tools, groups, grid);
+    main.append(tools, groups, grid, batchBar);
     layout.append(sidebar, main);
     const stop = button('停止', () => controller.abort(), 'danger');
     const refresh = button('重新载入', () => run(async () => {
@@ -59,9 +85,19 @@ export function openGallery(importing = false) {
     dialog.append(layout, row(status, refresh, stop));
     status.classList.add('grow');
     search.oninput = renderLibrary;
-    query.oninput = renderGrid;
+    query.oninput = sort.onchange;
+    grid.onscroll = () => {
+        if (loaded < filtered.length && grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 260) {
+            loaded += 24;
+            renderGrid();
+        }
+    };
     dialog.addEventListener('close', () => {
-        controller?.abort();
+        if (!background) controller?.abort();
+        for (const entry of queue.splice(0)) entry.job.finish(new Error('图库已收起，请重新确认导入。'));
+        cleanTasks();
+        thumbs.dispose();
+        updates.removeEventListener('changed', onUpdate);
         clearTimeout(statusTimer);
         for (const child of root.querySelectorAll('dialog[open]')) child.close();
         host.remove();
@@ -71,7 +107,22 @@ export function openGallery(importing = false) {
         status.textContent = text;
         if (!sticky) statusTimer = setTimeout(() => { status.textContent = ''; }, 3800);
     }
-    const progress = (...args) => message(galleryProgress(...args), true);
+    function progress(...args) {
+        if (!job) {
+            job = task(book?.title ?? owner?.name ?? '角色卡图库', controller.signal);
+            job.signal.addEventListener('abort', () => controller.abort(), { once: true });
+        }
+        job.progress(...args);
+        stop.hidden = true;
+        message('', true);
+    }
+    function allowBackground() {
+        close.setAttribute('aria-label', '收起图库，后台继续');
+        if (queue.length || !dialog.open) return;
+        background = true;
+        close.disabled = false;
+        close.textContent = '收起';
+    }
     function run(work) {
         if (busy || !dialog.open) return;
         busy = true;
@@ -79,8 +130,10 @@ export function openGallery(importing = false) {
         refresh.hidden = true;
         stop.hidden = false;
         layout.inert = true;
-        header.inert = true;
+        for (const child of header.children) if (child.tagName === 'BUTTON') child.disabled = true;
+        let failure;
         Promise.resolve().then(work).catch(error => {
+            failure = error;
             const stopped = controller.signal.aborted;
             if (!stopped) console.warn('[CardGallery]', error);
             if (!dialog.open) return;
@@ -90,7 +143,17 @@ export function openGallery(importing = false) {
             busy = false;
             stop.hidden = true;
             layout.inert = false;
-            header.inert = false;
+            job?.finish(failure, failure instanceof CheckCharacterError);
+            job = undefined;
+            if (refreshNeeded && dialog.open) {
+                refreshNeeded = false;
+                queueMicrotask(() => run(() => reload(book?.id)));
+            }
+            background = false;
+            queueMicrotask(drain);
+            close.textContent = '×';
+            close.setAttribute('aria-label', '关闭');
+            for (const child of header.children) if (child.tagName === 'BUTTON') child.disabled = false;
         }).catch(error => console.error(error));
     }
     const action = (text, handler, cls) => button(text, () => run(handler), cls);
@@ -110,6 +173,7 @@ export function openGallery(importing = false) {
         });
     }
     async function reload(id, reset = false) {
+        if (!dialog.open) return;
         damaged.clear();
         records = await store.list(undefined, controller.signal, { onDamaged(work, error) {
             damaged.add(work);
@@ -122,13 +186,17 @@ export function openGallery(importing = false) {
         if (!owner && !book) book = books[0];
         editing = !!owner && (book ? book.id === owner.link?.id : !owner.link
             && !records.some(row => row.local.pending?.avatar === owner.avatar));
-        check = await checkBook(book, book && !editing ? null : owner?.link, false, controller.signal);
+        places = book ? await store.locations(book, controller.signal) : undefined;
+        check = await checkBook(book, book && !editing ? null : owner?.link, false, controller.signal, undefined, places);
         if (reset) {
             query.value = '';
             group = '';
             grid.scrollTop = 0;
-        }
-        selection.clear();
+            selection.clear();
+            selecting = false;
+            loaded = 24;
+            filterBy.value = 'all';
+        } else for (const id of selection) if (!book?.items.some(item => item.id === id)) selection.delete(id);
         if (!book?.groups.includes(group)) group = '';
         sidebar.classList.toggle('show', !owner && !book);
         renderLibrary();
@@ -136,7 +204,7 @@ export function openGallery(importing = false) {
         renderGrid();
     }
     async function change(apply, config = {}) {
-        if (!editing) throw new Error(MISSING);
+        if (!editing || !owner) throw new Error(MISSING);
         const saved = await edit(owner, book, apply, { progress, signal: controller.signal, ...config });
         await reload(saved.book.id);
         message('已保存到「' + saved.book.title + '」');
@@ -157,8 +225,8 @@ export function openGallery(importing = false) {
         if (owner) entries.append(el('small', '', '当前角色'), action(owner.name, () => reload(null, true), (!book || activeId === book.id) ? 'active' : ''));
         const rest = books.filter((entry, index) => entry.id !== activeId && books.findIndex(row => row.id === entry.id) === index
             && entry.title.toLowerCase().includes(filter));
-        for (const [caption, matches] of [['已关联作品', true], ['其他资源包', false]]) {
-            const rows = rest.filter(entry => !!linked(entry).length === matches);
+        for (const [caption, matches] of [['我的作品', true], ['已安装作品', false]]) {
+            const rows = rest.filter(entry => (!entry.local.installed && entry.local.device === true) === matches);
             if (!rows.length) continue;
             entries.append(el('small', '', caption));
             for (const entry of rows) entries.append(action(entry.title + ' · ' + entry.items.length, () => reload(entry.id, true), book === entry ? 'active' : ''));
@@ -173,31 +241,23 @@ export function openGallery(importing = false) {
         sidebar.querySelector('footer')?.remove();
         const footer = el('footer');
         footer.append(el('small', '', '图库共 ' + sizeText(books.reduce((n, entry) => n + totalBytes(entry.items), 0))),
-            action('存储管理', manage));
+            action('存储与清理', manage));
         sidebar.append(footer);
     }
-    async function manage() {
-        const panel = modal(root, '存储管理', 'sheet');
-        for (const entry of books) {
-            const remove = button('卸载', () => {
-                panel.close();
-                run(async () => {
-                    const names = linked(entry).map(card => card.name);
-                    if (!await form(root, '卸载「' + entry.title + '」？', [], '卸载',
-                        (names.length ? '关联角色：' + names.join('、') + '。' : '') + '同账号下使用此包的角色都会缺图。请先导出需要保留的图片。')) return;
-                    await store.discard(entry, controller.signal);
-                    changed();
-                    await reload();
-                    message('已卸载资源包');
-                });
-            }, 'danger');
-            panel.append(row(el('span', 'grow', entry.title + ' · ' + sizeText(totalBytes(entry.items))), remove));
-        }
-        if (!books.length) panel.append(el('p', '', '暂无已安装的图片资源包'));
+    function manage() {
+        return management(root, books, linked, work => run(async () => {
+            try { await work(progress, controller.signal); }
+            finally { changed(); await reload(book?.id); }
+        }), controller.signal);
     }
-    async function install(file, repairing = false) {
+    async function install(file, repairing, queued) {
         message('正在检查资源包…', true);
-        const incoming = await unpack(file, undefined, controller.signal, progress);
+        job = queued;
+        if (job.signal.aborted) controller.abort();
+        job.signal.addEventListener('abort', () => controller.abort(), { once: true });
+        controller.signal.throwIfAborted();
+        progress(0, 0, { phase: 'read' });
+        const incoming = await unpack(file, undefined, controller.signal, progress, undefined, true);
         const { book: next, images, character } = incoming;
         if (repairing) assertRepair(next, owner?.link);
         const old = linkedBook(await store.list(next.id, controller.signal), next);
@@ -216,12 +276,15 @@ export function openGallery(importing = false) {
             const mode = await chooseAction(root, '导入「' + character.name + '」', detail + summary + warning, choices);
             if (!mode) return message('已取消');
             if (mode === 'create') {
-                await installWork(old, incoming, { progress, signal: controller.signal, generating: isGenerating, creating() {
+                allowBackground();
+                const installed = await installWork(old, incoming, { progress, signal: controller.signal, generating: isGenerating, stay: () => !dialog.open, creating() {
+                    progress(0, 0, { phase: 'create' });
                     stop.hidden = true;
                     message('正在创建角色…', true);
                 } });
-                dialog.close();
-                toastr.success('角色和图库已导入。');
+                if (queue.length) await reload(null, true);
+                else dialog.close();
+                toastr.success('角色和图库已导入。' + installed.notice, '', { escapeHtml: true });
                 return;
             }
         } else if (replacing) {
@@ -232,9 +295,10 @@ export function openGallery(importing = false) {
             assertTarget(owner);
             if (!repairing) assertRepair(next, owner.link);
         }
+        allowBackground();
         await installBook(old, next, images, progress, controller.signal);
         await reload(next.id, true);
-        if (file === importing && editing && check.ready) {
+        if (dialog.open && file === importing && editing && check.ready) {
             dialog.close();
             toastr.success('图片已补齐，可以继续游玩。');
             return;
@@ -252,25 +316,40 @@ export function openGallery(importing = false) {
 
     async function add(records, replace) {
         if (!records.length) return;
+        if (!editing || !owner) throw new Error(MISSING);
+        assertTarget(owner);
         const settings = compression(), name = input('图片名称', replace?.name || stem(records[0].name));
         const folder = input('不分组', group);
         const conflicts = options([['keep', '保留两张'], ['replace', '替换同名图片'], ['skip', '跳过']]);
-        const fields = replace ? [] : [...(records.length === 1 ? [['名称', name]] : []), ['分组', folder], ['同组重名', conflicts]];
+        const names = records.map(record => records.length === 1 ? name : input('图片名称', stem(record.name)));
+        const fields = [];
+        if (!replace) {
+            if (names.length === 1) fields.push(['名称', names[0]]);
+            else {
+                const rename = el('details');
+                rename.append(el('summary', '', '修改 ' + names.length + ' 个名称'));
+                const list = el('div', 'differences');
+                for (const box of names) list.append(box);
+                rename.append(list);
+                fields.push(['图片名称', rename]);
+            }
+            fields.push(['分组', folder], ['同组重名', conflicts]);
+        }
         if (!await form(root, replace ? '替换「' + replace.name + '」' : '添加 ' + records.length + ' 张图片',
             [...fields, ...settings.fields], replace ? '替换' : '添加', replace ? '已有引用保持不变。' : '')) return;
         const skipped = [];
         await change(async (draft, images) => {
             let n = 0, original = 0, savedBytes = 0;
-            for (const record of records) {
+            for (const [index, record] of records.entries()) {
                 controller.signal.throwIfAborted();
                 const groupName = folder.value ? label(folder.value) : '';
-                const desired = records.length > 1 ? stem(record.name) : label(name.value);
+                const desired = label(names[index].value);
                 const match = title => draft.items.find(item => item.group.toLowerCase() === groupName.toLowerCase() && item.name.toLowerCase() === title.toLowerCase());
                 const clash = match(desired);
                 if (!replace && clash && conflicts.value === 'skip') { skipped.push(desired); continue; }
                 const use = replace || (conflicts.value === 'replace' && clash);
                 const blob = await record.read(controller.signal);
-                const item = await addImage(draft, images, { name: use ? desired : uniqueName(desired, match), group: groupName, replace: use?.key },
+                const item = await addImage(draft, images, { name: use ? desired : uniqueName(desired, match), group: groupName, source: record.source ?? '本机图片', replace: use?.key },
                     blob, settings.value());
                 original += blob.size;
                 savedBytes += item.size;
@@ -280,10 +359,13 @@ export function openGallery(importing = false) {
         if (skipped.length) message('已跳过 ' + skipped.length + ' 张同名图片');
     }
     function receive(files) {
-        if (files.length === 1 && /\.zip$/i.test(files[0].name)) run(() => install(files[0]));
+        if (!files.length) return;
+        if (files.every(file => /\.(zip|charx)$/i.test(file.name))) {
+            for (const file of files) enqueue(file, false);
+        }
         else if (!editing) message('请选择当前角色，再添加图片。');
         else if (files.some(file => !Object.hasOwn(FORMATS, file.type) && !/\.(png|jpe?g|gif|webp)$/i.test(file.name))) {
-            message('请选择 PNG、JPEG、WebP、GIF 图片，或单个 ZIP 资源包。');
+            message('请选择 PNG、JPEG、WebP、GIF 图片，或单个 ZIP / CharX 文件。');
         } else run(() => add(localFiles(files)));
     }
     const capture = event => { event.preventDefault(); event.stopPropagation(); };
@@ -295,7 +377,15 @@ export function openGallery(importing = false) {
             receive([...event.clipboardData.files]);
         }
     };
-    async function batch(items, operation) {
+    async function batch(items, operation, destination) {
+        if (operation === 'rename' && items.length > 1) {
+            const apply = await renameBatch(root, book, items);
+            if (apply) {
+                await change(apply);
+                select('end');
+            }
+            return;
+        }
         const fields = [], args = {}, first = items[0];
         const folder = input('不分组', group || first.group), name = input('名称', first.name), key = input('引用名', first.key);
         const settings = compression(true);
@@ -306,27 +396,75 @@ export function openGallery(importing = false) {
         const detail = operation === 'remove' ? confirmRemove + '\n' + items.map(item => item.name).join('、')
             : operation === 'rename' ? '只改名称会保留现有引用。修改引用名后，需要同步修改前端代码。'
                 : operation === 'compress' ? '压缩后将替换图库中的静态图片。动图保持原样。' : '';
-        if (!await form(root, labels[operation] + ' ' + items.length + ' 张图片', fields, '确认' + labels[operation], detail)) return;
+        if (destination === undefined && !await form(root, labels[operation] + ' ' + items.length + ' 张图片', fields, '确认' + labels[operation], detail)) return;
         if (operation === 'rename') Object.assign(args, { name: name.value, newKey: key.value });
-        if (operation === 'move') args.group = folder.value;
+        if (operation === 'move') args.group = destination ?? folder.value;
         if (operation === 'compress') Object.assign(args, settings.value());
-        await change(async (draft, images) => {
-            for (const [i, item] of items.entries()) {
-                controller.signal.throwIfAborted();
+        if (operation === 'move' && args.group) args.group = label(args.group);
+        const failures = new Map();
+        const draft = structuredClone(book), images = new Map();
+        for (const [i, item] of items.entries()) {
+            controller.signal.throwIfAborted();
+            try {
+                if (operation === 'move') {
+                    const taken = value => draft.items.some(other => other.id !== item.id && other.group === args.group
+                        && other.name.toLowerCase() === value.toLowerCase());
+                    draft.items.find(row => row.id === item.id).name = uniqueName(item.name, taken);
+                }
                 await modify(draft, images, item.key, operation, args, controller.signal);
-                progress(i + 1, items.length);
+            } catch (error) {
+                controller.signal.throwIfAborted();
+                failures.set(item.id, item.name + '：' + error.message);
+            }
+            progress(i + 1, items.length, { phase: 'prepare', name: item.name });
+        }
+        if (operation === 'compress' && failures.size < items.length) {
+            const picked = new Set(items.map(item => item.id));
+            const summary = sizeText(totalBytes(items)) + ' → ' + sizeText(totalBytes(draft.items.filter(item => picked.has(item.id))));
+            if (!await form(root, '确认压缩？', [], '保存并保留原图', summary + ' · 可在历史中恢复。')) return;
+        }
+        if (failures.size < items.length) await change((next, data) => {
+            Object.assign(next, draft);
+            for (const [digest, blob] of images) data.set(digest, blob);
+        });
+        for (const item of items) if (!failures.has(item.id)) selection.delete(item.id);
+        for (const id of failures.keys()) selection.add(id);
+        selecting = selection.size > 0;
+        renderTools();
+        renderGrid();
+        if (failures.size) message('未完成 ' + failures.size + ' 张，已保留勾选。' + [...failures.values()].join('；'), true);
+    }
+    function downloads(items) {
+        return downloadParts(root, book, items, progress, controller.signal);
+    }
+    function select(mode) {
+        selecting = mode !== 'end';
+        if (mode === 'none' || !selecting) selection.clear();
+        else for (const item of filtered) {
+            if (mode === 'invert' && selection.has(item.id)) selection.delete(item.id);
+            else selection.add(item.id);
+        }
+        renderTools();
+        renderGrid();
+    }
+    async function editGroup() {
+        const name = input('分组名称', group);
+        const operation = options([['rename', '重命名'], ['left', '向前移动'], ['right', '向后移动'], ['remove', '删除分组，保留图片']]);
+        if (!await form(root, '管理「' + group + '」', [['操作', operation], ['名称', name]], '应用')) return;
+        const value = operation.value === 'remove' ? '' : operation.value === 'rename' ? label(name.value) : group;
+        await change(draft => {
+            const index = draft.groups.indexOf(group);
+            draft.groups.splice(index, 1);
+            if (value) draft.groups.splice(Math.max(0, index + (operation.value === 'left' ? -1 : operation.value === 'right' ? 1 : 0)), 0, value);
+            for (const item of draft.items) if (item.group === group) {
+                item.name = uniqueName(item.name, title => draft.items.some(other => other.group === value && other.id !== item.id
+                    && other.name.toLowerCase() === title.toLowerCase()));
+                item.group = value;
             }
         });
-    }
-    async function downloads(items) {
-        if (items.length === 1) {
-            const item = items[0];
-            download(new Blob([await store.read(book, item, controller.signal)], { type: item.mime }), fileName(item));
-        } else {
-            const zip = await writeZip(items, item => store.read(book, item, controller.signal), progress, controller.signal);
-            download(zip, '选中的图片.zip');
-        }
-        message('已生成下载文件');
+        group = value;
+        renderTools();
+        renderGrid();
     }
     async function createGroup() {
         const field = input('例如：角色立绘');
@@ -337,15 +475,30 @@ export function openGallery(importing = false) {
         renderTools();
         renderGrid();
     }
+    function addMenu() {
+        const panel = modal(root, '添加图片', 'sheet');
+        const choice = (title, work) => panel.append(button(title, () => { panel.close(); work(); }));
+        choice('从本地选择', () => choose(accept, true, receive));
+        choice('从画图图库选择', () => run(async () => add(await pickSource(root, true))));
+        choice('从助手工作区选择', () => run(async () => add(await pickSource(root, false))));
+        choice('粘贴图片', () => run(async () => {
+            if (!navigator.clipboard?.read) throw new Error('请直接在图库中粘贴图片。');
+            const records = [];
+            for (const item of await navigator.clipboard.read()) {
+                const type = item.types.find(type => Object.hasOwn(FORMATS, type));
+                if (type) records.push({ name: '剪贴板图片', read: () => item.getType(type) });
+            }
+            if (!records.length) throw new Error('剪贴板里没有图片。');
+            await add(records);
+        }));
+    }
     function more() {
         const panel = modal(root, '图库操作', 'sheet');
         function entry(text, work) {
             panel.append(button(text, () => { panel.close(); run(work); }));
         }
+        if (book?.local.device) entry('保存到酒馆', saveToServer);
         if (editing) {
-            entry('从画图记录添加', async () => add(await pickSource(root, true)));
-            entry('从助手工作区添加', async () => add(await pickSource(root, false)));
-            entry('新建分组', createGroup);
             if (book && !same(owner.link.keys, book.items.map(item => item.key))) entry('同步角色卡引用', attach);
             if (book) entry('复制为独立图库', async () => {
                 if (await form(root, '为当前角色复制一份图库？', [], '复制并关联', '其他角色仍使用原图库。')) {
@@ -369,18 +522,23 @@ export function openGallery(importing = false) {
         }
     }
 
+    async function saveToServer() {
+        allowBackground();
+        try { await store.sync(book, progress, controller.signal); }
+        finally { changed(); await reload(book.id); }
+        message('已保存到酒馆');
+    }
     async function publish() {
-        const format = editing ? await chooseAction(root, '导出「' + owner.name + '」', '', [
-            ['charx', '完整作品 · CharX', '保存当前角色卡，连同头像和全部图库图片一起导出。'],
-            ['zip', '仅图片资源包 · ZIP', '包含全部图库图片。首次发布时请另外分享角色卡。'],
-        ]) : 'zip';
-        if (!format) return;
-        const result = await exportBook(book, progress, controller.signal, editing ? owner : undefined, format);
+        const settings = await releaseReview(root, book, editing ? current() : undefined, check);
+        if (!settings) return;
+        const { format } = settings;
+        const result = await exportBook(book, progress, controller.signal, editing ? owner : undefined, format, settings);
         await reload(book.id);
         message(format === 'charx' ? '已生成「' + result.name + '」。玩家直接拖进酒馆或用角色导入按钮打开即可。' : '资源包已生成，请连同角色卡一起分享。');
     }
     function renderTools() {
         tools.replaceChildren();
+        groups.dataset.scroll = String(groups.querySelector('.tabs')?.scrollLeft ?? 0);
         groups.replaceChildren();
         for (const rows of issues()) {
             if (rows[0].id !== (book?.id ?? owner?.link?.id)
@@ -390,24 +548,23 @@ export function openGallery(importing = false) {
             tools.append(row(el('span', 'warn grow', '「' + rows[0].title + '」' + label), button(conflict ? '查看差异' : '继续处理', () => review(rows))));
         }
         title.textContent = (editing || !book ? owner?.name : book.title) || '选择作品';
-        if (selection.size) {
-            const items = book.items.filter(item => selection.has(item));
-            const bar = row(el('strong', 'grow', '已选 ' + selection.size + ' 张'), action('下载', () => downloads(items)));
-            if (editing) bar.append(action('移动', () => batch(items, 'move')), action('压缩', () => batch(items, 'compress')),
-                action('删除', () => batch(items, 'remove'), 'danger'));
-            bar.append(button('取消', () => { selection.clear(); renderTools(); renderGrid(); }));
-            tools.append(bar);
-        } else {
+        batchBar.replaceChildren();
+        if (selecting && book) {
+            const items = book.items.filter(item => selection.has(item.id));
+            batchBar.append(selectionBar(items, editing, action, batch, downloads, select));
+        }
+        {
             const info = el('div', 'grow');
             info.append(el('strong', '', (editing || !book ? owner?.name : book.title) || '选择作品'));
             if (book) {
                 const release = !book.local.published ? '尚未发布' : 'v' + book.version + (book.local.published === fingerprint(book) ? '' : ' · 有修改');
-                info.append(el('small', '', book.items.length + ' 张 · ' + sizeText(totalBytes(book.items)) + ' · ' + release));
+                info.append(el('small', '', book.items.length + ' 张 · ' + sizeText(totalBytes(book.items)) + ' · ' + release + ' · ' + (check.missing.length ? '图片缺失' : book.items.every(item => places.tavern.has(item.digest)) ? '酒馆' : book.local.server ? '待同步' : '本机')));
             }
             const bar = row(info);
-            if (editing) bar.append(button('＋ 添加图片', () => choose(accept, true, receive), 'primary'));
+            if (editing) bar.append(button('＋ 添加图片', addMenu, 'primary'));
             else if (book && owner && !owner.link) bar.append(action('关联当前角色', attach));
-            if (book) bar.append(action(editing ? '导出' : '导出资源包', publish));
+            if (book && !selecting) bar.append(button('批量管理', () => select('none')));
+            if (book) bar.append(action(editing ? '发布作品' : '导出资源包', publish));
             if (editing || book) bar.append(button('更多', more));
             tools.append(bar);
         }
@@ -420,23 +577,56 @@ export function openGallery(importing = false) {
         }
         if (book) {
             const tabs = el('div', 'tabs');
+            const tabScroll = Number(groups.dataset.scroll);
             for (const folder of ['', ...book.groups]) tabs.append(button(folder || '全部', () => {
                 group = folder;
                 grid.scrollTop = 0;
                 renderTools();
                 renderGrid();
             }, group === folder ? 'active' : ''));
+            if (editing) {
+                for (const [index, tab] of [...tabs.children].entries()) {
+                    if (!index) continue;
+                    const destination = book.groups[index - 1];
+                    tab.ondragover = event => event.preventDefault();
+                    tab.ondrop = event => {
+                        capture(event);
+                        const id = event.dataTransfer.getData('application/x-lwb-item');
+                        const items = book.items.filter(item => selection.has(id) ? selection.has(item.id) : item.id === id);
+                        if (items.length) run(() => batch(items, 'move', destination));
+                    };
+                }
+                if (group) tabs.append(action('管理分组', editGroup));
+            }
             if (editing) tabs.append(action('＋ 分组', createGroup));
-            groups.append(tabs, query, size);
+            groups.append(tabs, query, filterBy, sort, size);
+            tabs.scrollLeft = tabScroll;
         }
     }
 
     function renderGrid() {
         const scroll = grid.scrollTop;
-        grid.replaceChildren();
+        const displayed = book;
+        const stillCurrent = () => {
+            if (displayed?.id !== book?.id || displayed?.local.revision !== book?.local.revision) throw new Error(CONFLICT);
+        };
+        const tiles = new Map([...grid.querySelectorAll('.tile')].map(node => [node.dataset.id, node]));
+        grid.querySelector('.empty')?.remove();
         const filter = query.value.toLowerCase();
-        const items = (book?.items ?? []).filter(item => (!group || item.group === group)
+        const release = new Map(book?.local.release?.map(item => [item.id, item]));
+        const dirty = item => {
+            const old = release.get(item.id);
+            return !old || ['digest', 'name', 'group', 'key'].some(key => old[key] !== item[key]);
+        };
+        const saved = item => places.tavern.has(item.digest);
+        const history = item => versionList(book, item).length;
+        const match = { missing: item => check.missing.includes(item.key), local: item => !saved(item),
+            edited: dirty, history, all: () => true }[filterBy.value];
+        const items = (book?.items ?? []).filter(item => (!group || item.group === group) && match(item)
             && (item.name + ' ' + item.key).toLowerCase().includes(filter));
+        if (sort.value === 'name') items.sort((a, b) => a.name.localeCompare(b.name, 'zh'));
+        else if (sort.value !== 'default') items.sort((a, b) => (b[sort.value] ?? 0) - (a[sort.value] ?? 0));
+        filtered = items;
         if (!items.length) {
             const empty = el('div', 'empty');
             empty.append(el('strong', '', !owner && !book ? '选择角色或导入资源包' : filter ? '找不到匹配的图片' : '这里还没有图片'));
@@ -444,45 +634,112 @@ export function openGallery(importing = false) {
             if (!book) empty.append(owner?.link ? button(noticeMissing, repair) : button(importLabel, pickPackage));
             grid.append(empty);
         }
-        for (const [index, item] of items.entries()) {
-            const tile = el('div', 'tile'), img = el('img');
-            img.alt = item.name;
-            img.loading = 'lazy';
-            img.decoding = 'async';
+        for (const [index, item] of items.slice(0, loaded).entries()) {
+            const id = item.id;
+            const tile = tiles.get(id) ?? el('div', 'tile');
+            tiles.delete(id);
+            tile.dataset.id = id;
+            const img = tile.querySelector('img') ?? el('img');
             const missing = check.missing.includes(item.key);
-            if (!missing) img.src = imageUrl(book, item);
+            img.alt = item.name;
+            img.decoding = 'async';
+            if (!missing) thumbs.artwork(img, book, item);
+            else delete img.dataset.galleryId;
+            const view = tile.querySelector('.view') ?? button('', null, 'view');
+            const tick = tile.querySelector('.tick') ?? button('✓', null, 'tick');
+            const caption = view.querySelector('span') ?? el('span');
+            const status = view.querySelector('small') ?? el('small');
+            caption.textContent = fileName(item);
+            status.className = missing ? 'warn' : '';
+            status.textContent = [missing ? '缺失' : saved(item) ? '酒馆' : book.local.server ? '待同步' : '本机',
+                history(item) ? '历史 ' + history(item) : '', item.animated ? '动图' : '',
+                dirty(item) ? '有修改' : ''].filter(Boolean).join(' · ');
+            if (!view.children.length) {
+                view.append(img, caption, status);
+                tile.append(view, tick);
+            }
             const toggle = () => {
-                if (selection.has(item)) selection.delete(item); else selection.add(item);
-                tile.classList.toggle('active', selection.has(item));
-                tick.setAttribute('aria-pressed', String(selection.has(item)));
+                selecting = true;
+                if (selection.has(id)) selection.delete(id); else selection.add(id);
+                tile.classList.toggle('active', selection.has(id));
+                tick.setAttribute('aria-pressed', String(selection.has(id)));
                 renderTools();
             };
             const show = () => preview(root, book, items, index, editing, (entry, operation) => {
-                if (operation === 'replace') choose(accept, false, files => run(() => add(localFiles(files), entry)));
+                if (book !== displayed) {
+                    message(CONFLICT, true);
+                    return;
+                }
+                if (operation === 'replace') choose(accept, false, files => run(() => {
+                    stillCurrent();
+                    return add(localFiles(files), entry);
+                }));
                 else if (operation === 'download') run(() => downloads([entry]));
+                else if (operation === 'sync') run(saveToServer);
+                else if (operation === 'history') showHistory(root, book, entry, run, old => change(draft => {
+                    stillCurrent();
+                    const current = draft.items.find(item => item.id === entry.id);
+                    for (const key of ['mime', 'size', 'digest', 'width', 'height', 'source', 'animated']) current[key] = old[key];
+                }), () => reload(book.id));
                 else run(() => batch([entry], operation));
-            });
+            }, places);
             let timer, held = false;
-            const view = button('', () => {
-                if (held) { held = false; return; }
-                if (selection.size) toggle(); else show();
-            }, 'view');
+            view.onclick = event => {
+                if (held || event.target.title && !img.hasAttribute('src')) { held = false; return; }
+                if (selecting) toggle(); else show();
+            };
+            view.draggable = editing;
+            img.draggable = false;
+            view.ondragstart = event => event.dataTransfer.setData('application/x-lwb-item', id);
             view.oncontextmenu = event => { event.preventDefault(); if (!held) show(); };
             view.onpointerdown = event => {
                 held = false;
                 if (event.pointerType === 'touch') timer = setTimeout(() => { held = true; toggle(); }, 550);
             };
             view.onpointerup = view.onpointercancel = view.onpointermove = () => clearTimeout(timer);
-            const tick = button('✓', toggle, 'tick');
+            tick.onclick = toggle;
             tick.setAttribute('aria-label', '选择 ' + item.name);
-            tick.setAttribute('aria-pressed', String(selection.has(item)));
-            tile.classList.toggle('active', selection.has(item));
-            view.append(img, el('span', missing ? 'warn' : '', (missing ? '缺失 · ' : '') + fileName(item)));
-            tile.append(view, tick);
-            grid.append(tile);
+            tick.setAttribute('aria-pressed', String(selection.has(id)));
+            tile.classList.toggle('active', selection.has(id));
+            if (grid.children[index] !== tile) grid.insertBefore(tile, grid.children[index] ?? null);
         }
+        for (const tile of tiles.values()) tile.remove();
+        thumbs.sync(grid);
         grid.scrollTop = scroll;
+        if (loaded < items.length && grid.clientHeight && grid.scrollHeight <= grid.clientHeight) {
+            loaded += 24;
+            requestAnimationFrame(() => { if (dialog.open) renderGrid(); });
+        }
     }
-    run(async () => { await reload(null, true); if (importing) await install(importing, true); });
+    const queue = [];
+    function enqueue(file, repairing) {
+        const entry = { file, repairing, job: task(file.name, undefined, {
+            '继续': () => openGallery().dispatchEvent(new CustomEvent('install', { detail: { file, repairing } })),
+            '重新选择文件': () => choosePackage(next => openGallery().dispatchEvent(new CustomEvent('install', { detail: { file: next, repairing } }))),
+        }) };
+        queue.push(entry);
+        drain();
+    }
+    function drain() {
+        if (busy || !queue.length || !dialog.open) return;
+        const entry = queue.shift();
+        run(() => install(entry.file, entry.repairing, entry.job));
+    }
+    dialog.addEventListener('install', event => enqueue(event.detail.file, event.detail.repairing));
+    run(async () => {
+        await reload(null, true);
+        if (drawings) {
+            const ctx = SillyTavern.getContext();
+            const picker = options(ctx.characters.map(card => [card.avatar, card.name + ' · ' + card.avatar]));
+            if (owner) picker.value = owner.avatar;
+            if (!await form(root, '添加到角色卡图库', [['目标角色', picker]], '继续', '选择其他角色会切换当前聊天。')) return;
+            if (picker.value !== owner?.avatar) {
+                await ctx.selectCharacterById(ctx.characters.findIndex(card => card.avatar === picker.value));
+                await reload(null, true);
+            }
+            if (owner?.avatar !== picker.value || !editing) throw new Error(MISSING);
+            await add(drawings);
+        } else if (importing) enqueue(importing, true);
+    });
     return dialog;
 }

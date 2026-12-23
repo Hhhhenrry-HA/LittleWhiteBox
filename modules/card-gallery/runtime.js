@@ -87,9 +87,19 @@ export function createRuntime(open) {
         if (session !== state || disposed || current()?.avatar !== state.avatar) return;
         state.book = book;
         state.status = status;
-        for (const item of book?.items ?? []) if (!status.missing.includes(item.key)) {
-            state.urls.set(item.key, new URL(imageUrl(book, item), location.origin).href);
+        const items = book?.items.filter(item => !status.missing.includes(item.key)) ?? [];
+        // CSS custom properties can be referenced without a matching DOM
+        // node. Create handles only, never decode or arrayBuffer all images.
+        for (let i = 0; i < items.length; i += 24) {
+            signal.throwIfAborted();
+            await Promise.all(items.slice(i, i + 24).map(async item => {
+                const url = store.url ? await store.url(book, item) : imageUrl(book, item);
+                if (!url) return;
+                if (signal.aborted) URL.revokeObjectURL(url);
+                else state.urls.set(item.key, new URL(url, location.origin).href);
+            }));
         }
+        signal.throwIfAborted();
         if (state.link) {
             observe(document);
             for (const frame of document.querySelectorAll('iframe.xiaobaix-iframe')) observe(frame.contentDocument);
@@ -99,6 +109,11 @@ export function createRuntime(open) {
             try { Promise.resolve(callback(structuredClone(status))).catch(report); }
             catch (error) { report(error); }
         }
+    }
+
+    function clearSession() {
+        session?.controller.abort();
+        for (const url of session?.urls.values() ?? []) if (url.startsWith('blob:')) URL.revokeObjectURL(url);
     }
 
     function reset() {
@@ -112,7 +127,7 @@ export function createRuntime(open) {
                 }
             }
         }
-        session?.controller.abort();
+        clearSession();
         const state = { avatar: card?.avatar, link: isGallery(link) ? link : undefined, urls: new Map(), controller: new AbortController() };
         notice.remove();
         for (const watcher of documents.values()) watcher.disconnect();
@@ -157,7 +172,7 @@ export function createRuntime(open) {
     document.addEventListener('load', onLoad, true);
     return { api, reset, dispose() {
         disposed = true;
-        session?.controller.abort();
+        clearSession();
         notice.remove();
         callbacks.clear();
         updates.removeEventListener('changed', reset);

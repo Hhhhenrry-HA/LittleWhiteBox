@@ -1,5 +1,5 @@
 import { createIdentifier } from '../../shared/common/identifier.js';
-import { CONFLICT, fingerprint, FORMATS, GalleryImageError, INVALID, same, uuid, validateBook, verifyBytes } from './model.js';
+import { CONFLICT, fingerprint, FORMATS, GalleryImageError, INVALID, same, uuid, totalBytes, validateBook, verifyBytes } from './model.js';
 import { decodeCover, encodeCover } from './cover.js';
 import { folder, INDEX, newFilename, ownedImage, spriteFiles } from './sprites.js';
 
@@ -141,7 +141,8 @@ export function createStore(request) {
                 if (!image || parents.some(book => book.items.some(row => row.file === item.file))) {
                     throw new Error('图片「' + item.name + '」未传完。请重新导入原资源包，或放弃本次修改后重试。');
                 }
-                const data = typeof image === 'function' ? await image() : new Uint8Array(await image.arrayBuffer());
+                const input = typeof image === 'function' ? await image() : image;
+                const data = input instanceof Blob ? new Uint8Array(await input.arrayBuffer()) : input;
                 verifyBytes(item, data);
                 await files.write(folder(draft.id), item.file, data, signal);
             }
@@ -199,6 +200,27 @@ export function createStore(request) {
         // Reserve filenames so a failed upload can be located and discarded
         // even after reload. Only a confirmed cover becomes visible to readers.
         await files.write(INDEX, filename(draft), encodeCover(draft), signal);
+        if (options.batch) {
+            const items = [...uploads.keys()];
+            const total = totalBytes(items);
+            let done = 0, bytes = 0;
+            for (let i = 0; i < items.length;) {
+                const part = [items[i++]];
+                let size = part[0].size;
+                while (i < items.length && part.length < 24 && size + items[i].size <= 12 * 1024 * 1024) {
+                    size += items[i].size;
+                    part.push(items[i++]);
+                }
+                progress?.(done, items.length, { phase: 'sync', bytes, totalBytes: total, name: part[0].name });
+                await files.batch(folder(draft.id), part, item => uploads.get(item)(), signal);
+                for (const item of part) {
+                    await read(draft, item, signal);
+                    bytes += item.size;
+                    progress?.(++done, items.length, { phase: 'sync', bytes, totalBytes: total, name: item.name });
+                }
+            }
+            return finish(draft, parents, options);
+        }
         let done = 0;
         for (const [item, input] of uploads) {
             signal?.throwIfAborted();

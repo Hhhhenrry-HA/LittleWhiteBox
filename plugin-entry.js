@@ -7,7 +7,7 @@ import { EXT_ID, extensionFolderPath } from "./core/constants.js";
 import { executeSlashCommand } from "./core/slash-command.js";
 import { EventCenter } from "./core/event-manager.js";
 import { initPluginUpdate } from "./modules/plugin-update/plugin-update.js";
-import { initTasks, initTaskSettings } from "./modules/scheduled-tasks/scheduled-tasks.js";
+import { initTasks, initTaskSettings, pendingCharacterTaskCheck } from "./modules/scheduled-tasks/scheduled-tasks.js";
 import { initMessagePreview, addHistoryButtonsDebounced, removeOwnedHistoryButtons } from "./modules/message-preview.js";
 import { mountReplyProgressSettings } from './modules/reply-progress/index.js';
 import { createReplyProgressHostRuntime } from './modules/reply-progress/host.js';
@@ -80,6 +80,7 @@ import { initTts, cleanupTts, installTtsPublicApi } from "./modules/tts/tts.js";
 import { initEnaPlanner, cleanupEnaPlanner } from "./modules/ena-planner/ena-planner.js";
 import { initAssistant, cleanupAssistant, syncAssistantWorkspaceDirectory } from "./modules/assistant/assistant.js";
 import { watchCardLifecycle } from "./modules/card-workspace/lifecycle.js";
+import { connectNativeCardSaves } from "./modules/card-workspace/native-save.js";
 import { rootFor as cardWorkspaceRoot } from "./modules/card-workspace/paths.js";
 import { createPublicAgentApi } from './modules/agent-core/public-api.js';
 import { loadSharedAgentSettings, onSharedAgentSettingsSaved } from './modules/agent-core/settings-repository.js';
@@ -1256,6 +1257,10 @@ jQuery(observeAsyncCallback(async () => {
         document.head.appendChild(styleElement);
 
         await setupSettings();
+        connectNativeCardSaves(document.getElementById('form_create'), {
+            enabled: () => isXiaobaixEnabled,
+            pending: pendingCharacterTaskCheck,
+        });
         observeBackgroundTask(watchCardLifecycle(window.SillyTavern.getContext(), (from, to) => syncAssistantWorkspaceDirectory(cardWorkspaceRoot(from), to ? cardWorkspaceRoot(to) : null)),
             { source: import.meta.url, operation: 'restoreCardWorkspace' });
         initPluginUpdate();

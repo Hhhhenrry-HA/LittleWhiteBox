@@ -24,6 +24,7 @@ import { confirmTaskSettingsSave, saveCharacterTasksConfirmed, savePresetTaskCon
 import { runTaskSave, waitTaskSave } from './task-save-operation.js';
 import { prepareGlobalTaskScripts, retainUncertainGlobalScripts, finishGlobalTaskScripts, taskScriptId } from './global-task-scripts.js';
 import { throwIfSignalAborted } from '../../shared/common/abort-utils.js';
+import { runCardMerge } from '../../shared/common/character-write.js';
 import { TASK_SAVE_COPY } from './task-save-copy.js';
 import { PRESET_START_TIMING, PRESET_START_LABEL, getTaskTriggerTiming, setTaskTriggerTiming } from './task-trigger.js';
 import { PRESET_TASK_FIELD, PRESET_PROMPT_ORDER_CHARACTER_ID } from './task-storage-fields.js';
@@ -313,11 +314,17 @@ const pendingTaskReads = new Map();
 
 // All editors of the same card share one queue, including batches that
 // publish a new host character object after verifying the persisted card.
-function queueCharacterWrite(avatar, signal, identities, operation) {
+function queueCharacterWrite(avatar, signal, identities, operation, wholeCard = false) {
     const previous = characterTaskWrites.get(avatar);
     const work = (previous?.tail || Promise.resolve()).then(() => {
         throwIfSignalAborted(signal);
-        return operation();
+        // Publication calls the native form save itself, so it must never
+        // hold the merge slot while awaiting that form.
+        if (wholeCard) return operation();
+        return runCardMerge(avatar, () => {
+            throwIfSignalAborted(signal);
+            return operation();
+        });
     });
     const release = () => {
         if (characterTaskWrites.get(avatar) === write) characterTaskWrites.delete(avatar);
@@ -362,7 +369,18 @@ function pendingTaskError(cause) {
     return Object.assign(new Error(TASK_SAVE_COPY.pending, { cause }), { unconfirmed: true });
 }
 
-export function runCharacterCardTransaction({ avatar, signal, taskIds, read, run }) {
+// The host editor can also replace the entire list after an uncertain
+// upload. Reuse exactly the evidence required for the next task edit.
+export function pendingCharacterTaskCheck(avatar) {
+    const pending = pendingTaskReads.get(avatar);
+    if (!pending) return;
+    return saved => {
+        const character = characters.find(card => card.avatar === avatar);
+        if (!character || !recoverCharacterTasks(character, saved, pending)) throw pendingTaskError();
+    };
+}
+
+export function runCharacterCardTransaction({ avatar, signal, taskIds, read, run, wholeCard = false }) {
     const identities = characterTaskWrites.get(avatar)?.identities || new WeakMap();
     return queueCharacterWrite(avatar, signal, identities, async () => {
         const character = characters[this_chid];
@@ -370,20 +388,23 @@ export function runCharacterCardTransaction({ avatar, signal, taskIds, read, run
         const saved = await read(avatar, signal);
         const pending = pendingTaskReads.get(avatar);
         const blocked = pending && !recoverCharacterTasks(character, saved, pending);
+        // A native form save replaces the entire task list, even when the
+        // caller is only exporting the card and didn't edit any tasks.
+        if (blocked && wholeCard) throw pendingTaskError();
         const runtimes = new Map();
         if (taskIds.size && !blocked && characters[this_chid]?.avatar === avatar) {
             for (const task of getCharacterTasks(resolveTaskCharacter(character))) {
                 if (taskIds.has(task.id)) runtimes.set(task.id, captureTaskRuntime(task, 'character'));
             }
         }
-        const result = await run(saved.data, (id, previous) => {
+        const result = await run(saved, (id, previous) => {
             if (blocked) throw pendingTaskError();
             const active = getCharacterTasks(resolveTaskCharacter(character)).find(task => task.id === id) ?? null;
             if (JSON.stringify(active) !== JSON.stringify(previous)) throw new Error(TASK_SAVE_COPY.changed);
         }, (ids, matches) => pendingTaskReads.set(avatar, { ids, matches, read }));
         finishCharacterTaskChanges(runtimes, result.changedTaskIds);
         return result;
-    });
+    }, wholeCard);
 }
 
 function resolveTaskCharacter(character) {

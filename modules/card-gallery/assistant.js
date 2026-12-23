@@ -1,9 +1,11 @@
+import { referencesIn, summary } from './release-review.js';
+import { task } from './tasks.js';
 import { sha256 } from '../../libs/js-sha256.mjs';
 import { workspaceRepository } from '../assistant/shared/workspace-repository.js';
 import { findLocalSourceFileByPath } from '../assistant/shared/local-workspace-kernel.js';
 import { readWorkspaceImage, readWorkspaceImageById, workspaceImageObservations, writeWorkspaceImages } from '../assistant/shared/workspace-images.js';
-import { addImage, assertTarget, checkBook, edit, exportBook, linkedBook, modify, resume, store, target } from './service.js';
-import { CONFLICT, fileName, findItem, MISSING, prepare, publicItem, references, stem, verifyBytes } from './model.js';
+import { addImage, assertTarget, checkBook, current, edit, exportBook, linkedBook, modify, resume, store, target } from './service.js';
+import { assignItem, CONFLICT, fileName, findItem, MISSING, prepare, publicItem, references, stem, verifyBytes } from './model.js';
 
 async function sourceBatch(args) {
     const { localSources } = await workspaceRepository.readWorkspace();
@@ -17,7 +19,24 @@ async function sourceBatch(args) {
     return { batch, token };
 }
 
-export async function runGallery(args, { signal, onWorkspaceObserved, progress } = {}) {
+export async function runGallery(args, options = {}) {
+    if (['list', 'read', 'reference'].includes(args.action)) return execute(args, options);
+    const job = task('小白助手 · 角色卡图库', options.signal);
+    try {
+        job.progress(0, 0, { phase: 'read' });
+        const result = await execute(args, { ...options, signal: job.signal, progress(...params) {
+            job.progress(...params);
+            options.progress?.(...params);
+        } });
+        job.finish();
+        return result;
+    } catch (error) {
+        job.finish(error);
+        throw error;
+    }
+}
+
+async function execute(args, { signal, onWorkspaceObserved, progress } = {}) {
     const { action, key } = args;
     const owner = target();
     const avatar = owner.avatar;
@@ -39,6 +58,11 @@ export async function runGallery(args, { signal, onWorkspaceObserved, progress }
     if (action === 'check') {
         const status = await checkBook(book, owner.link, true, signal, progress);
         assertTarget(owner);
+        if (book) {
+            const { large, duplicates, metadata } = summary(book);
+            const refs = referencesIn(book, current()?.data);
+            result.review = { large, duplicates, metadata, missingReferences: refs.missing, dynamicReferences: refs.dynamic };
+        }
         return { ...result, ...status, ready: status.ready && !unfinished };
     }
     if (!book && action !== 'add') throw new Error(MISSING);
@@ -74,7 +98,7 @@ export async function runGallery(args, { signal, onWorkspaceObserved, progress }
         return { ok: true, avatar, version: saved.version, items: items.map(publicItem) };
     }
     if (unfinished) throw new Error(result.message);
-    if (action === 'export') return { ...result, ...await exportBook(book, progress, signal, owner, args.format) };
+    if (action === 'export') return { ...result, ...await exportBook(book, progress, signal, owner, args.format, args) };
     if (action === 'remove' || (action === 'rename' && args.newKey !== undefined && args.newKey !== key)) {
         const item = findItem(book, key);
         const question = action === 'remove' ? '删除「' + item.name + '」？' : '将引用名「' + key + '」改为「' + args.newKey + '」？';
@@ -83,18 +107,40 @@ export async function runGallery(args, { signal, onWorkspaceObserved, progress }
         }
     }
     const saved = await edit(owner, book, async (draft, images) => {
+        if (action === 'compress' && args.keys) {
+            const items = [];
+            for (const name of new Set(args.keys)) {
+                signal.throwIfAborted();
+                items.push(await modify(draft, images, name, action, args, signal));
+                progress(items.length, args.keys.length, { phase: 'prepare', name });
+            }
+            return items;
+        }
         if (action !== 'add' && action !== 'replace') return [await modify(draft, images, key, action, args, signal)];
         const changes = [];
         const { batch } = sources;
+        const prepared = new Map();
         let original = 0, savedBytes = 0;
         for (const { entry, file } of batch) {
             signal?.throwIfAborted();
-            const blob = await readWorkspaceImageById(file.blobId);
-            signal?.throwIfAborted();
+            const cached = prepared.get(file.blobId);
             if (action === 'replace') findItem(draft, entry.key);
-            changes.push(await addImage(draft, images, action === 'replace' ? { replace: entry.key }
-                : { name: stem(entry.name ?? file.name), key: entry.key, group: entry.group ?? args.group }, blob, args));
-            original += blob.size;
+            const spec = action === 'replace' ? { replace: entry.key }
+                : { name: stem(entry.name ?? file.name), key: entry.key, group: entry.group ?? args.group };
+            if (cached) {
+                const item = assignItem(draft, spec, cached.metadata);
+                item.source = cached.source;
+                changes.push(item);
+                original += cached.original;
+            } else {
+                const blob = await readWorkspaceImageById(file.blobId);
+                signal?.throwIfAborted();
+                const item = await addImage(draft, images, { ...spec, source: '助手工作区' }, blob, args);
+                const { digest, mime, size, width, height, source } = item;
+                prepared.set(file.blobId, { metadata: { digest, mime, size, width, height }, source, original: blob.size });
+                changes.push(item);
+                original += blob.size;
+            }
             savedBytes += changes.at(-1).size;
             progress?.(changes.length, batch.length, { original, savedBytes });
         }

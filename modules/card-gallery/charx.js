@@ -43,6 +43,7 @@ const archiveUri = entry => /^(?:embeded:\/\/|embedded:\/\/|__asset:)/i.test(ent
 export async function characterEntries({ card, portrait }, book, owner) {
     if (!same(binding(card), owner.link) || owner.link?.id !== book.id) throw new Error(CONFLICT);
     const data = { group_only_greetings: [], ...card.data };
+    if (data.character_book === null) delete data.character_book;
     const extra = (data.assets ?? []).filter(entry => entry.type !== TYPE
         && !(entry.type === 'icon' && (entry.name === 'main' || entry.uri === 'ccdefault:')));
     if (extra.some(archiveUri)) throw new Error('角色卡还引用了其他包内素材。请先整理这些素材，以免导出时丢失。');
@@ -71,10 +72,20 @@ export async function readCharacterEntries(read, book, inspect) {
     // Both host versions import the icon. Do not send gallery bytes a second
     // time or let newer hosts store renamed copies in the chat image folder.
     data.assets = [icon, ...extra];
+    const linked = data.extensions.world;
+    const world = data.character_book && (linked || data.character_book.name || data.name + "'s Lorebook");
+    if (world && typeof world !== 'string') throw new Error(INVALID_CHARX);
     return {
         name: data.name,
-        async upload() {
-            const zip = zipSync({ [CARD]: encode({ ...spec, data }), [ICON]: new Uint8Array(await portrait.arrayBuffer()) }, { level: 0 });
+        world,
+        linked: Boolean(linked),
+        async upload(name = world) {
+            const payload = { ...data };
+            if (name) {
+                payload.character_book = { ...data.character_book, name };
+                if (linked) payload.extensions = { ...data.extensions, world: name };
+            }
+            const zip = zipSync({ [CARD]: encode({ ...spec, data: payload }), [ICON]: new Uint8Array(await portrait.arrayBuffer()) }, { level: 0 });
             return new Blob([zip], { type: 'application/zip' });
         },
     };

@@ -1,6 +1,7 @@
 import { mergeAbortSignals } from '../../shared/common/abort-utils.js';
 import { CARD_WRITE_TIMEOUT_MS } from '../card-workspace/save-timeout.js';
 import { createIdentifier } from '../../shared/common/identifier.js';
+import { writeZip } from './archive.js';
 import { FORMATS, INVALID, uuid } from './model.js';
 
 export const INDEX = 'LWB_GalleryIndex';
@@ -34,7 +35,7 @@ export async function request(url, body, signal) {
             body: multipart ? body : JSON.stringify(body) }),
     });
     if (!response.ok && !(response.status === 404 && (!body || url === '/api/sprites/delete'))) {
-        throw new Error('酒馆图片操作失败（' + response.status + '），请检查连接和存储空间。');
+        throw Object.assign(new Error('酒馆图片操作失败（' + response.status + '），请检查连接和存储空间。'), { status: response.status });
     }
     return response;
 }
@@ -78,5 +79,12 @@ export function spriteFiles(send) {
         const stem = file.slice(0, file.lastIndexOf('.'));
         await send('/api/sprites/delete', { name: directory, label: stem, spriteName: stem }, signal);
     }
-    return { names, read, write, remove };
+    async function batch(directory, items, load, signal) {
+        const archive = await writeZip(items, load, undefined, signal, undefined, item => item.file);
+        const form = new FormData();
+        form.set('name', directory);
+        form.set('avatar', archive, 'gallery.zip');
+        await send('/api/sprites/upload-zip', form, signal);
+    }
+    return { names, read, write, remove, batch };
 }

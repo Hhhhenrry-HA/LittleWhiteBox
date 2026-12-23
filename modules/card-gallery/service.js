@@ -1,13 +1,35 @@
+import { assertCharacterWriteTarget } from '../../shared/common/character-write.js';
+import { openLibrary } from './database.js';
+import { createLibrary } from './library.js';
 import { createStore } from './storage.js';
 import { request } from './sprites.js';
 import { assignItem, binding, CONFLICT, FIELD, findItem, fingerprint, GalleryImageError, isGallery, keys, label, linkFor, MISSING, newBook, NO_CARD, prepare, publication, requirements, same, validateBook } from './model.js';
+import { outputImage } from './artwork.js';
 import { download, pack } from './archive.js';
 import { characterEntries } from './charx.js';
 import { publicationSource } from './publication.js';
 
-export const store = createStore(request);
+const server = createStore(request);
+export const store = { ...server };
+let channel;
+export function connectLibrary(account) {
+    const db = openLibrary(account);
+    Object.assign(store, createLibrary(db, server, error => toastr.warning('已保存在本机，保存到酒馆失败：' + error.message, '', { escapeHtml: true })));
+    if (typeof BroadcastChannel === 'function') {
+        channel = new BroadcastChannel(db.name);
+        channel.onmessage = () => updates.dispatchEvent(new CustomEvent('changed', { detail: { external: true } }));
+    }
+    return () => {
+        channel?.close();
+        channel = undefined;
+        db.close().catch(error => console.warn('[CardGallery]', error));
+    };
+}
 export const updates = new EventTarget();
-export const changed = () => updates.dispatchEvent(new Event('changed'));
+export function changed() {
+    updates.dispatchEvent(new Event('changed'));
+    channel?.postMessage(null);
+}
 const warn = error => toastr.warning('图库已保存，旧文件清理未完成。' + error.message, '', { escapeHtml: true });
 export const active = books => books.filter(book => !book.local?.pending);
 
@@ -30,11 +52,11 @@ export function linkedBook(books, link) {
     return active(books).find(book => book.id === link?.id);
 }
 
-export async function checkBook(book, link, deep = false, signal, progress) {
+export async function checkBook(book, link, deep = false, signal, progress, places) {
     if (!book) return { ready: !link, installed: false, missing: Array.isArray(link?.keys) ? link.keys : [], outdated: false };
     const required = requirements(book, link);
     const missing = new Set(required.missing);
-    for (const item of await store.missing(book, signal)) missing.add(item.key);
+    for (const item of await store.missing(book, signal, places)) missing.add(item.key);
     if (deep) {
         let done = 0;
         for (const item of book.items) {
@@ -64,10 +86,13 @@ async function writeLink(owner, book, signal) {
     owner.link = next;
 }
 
+export function matchesDraft(owner, book) {
+    return !!owner && (same(book.local.pending.expected, owner.link) || same(owner.link, linkFor(book)));
+}
+
 function assertBinding(owner, book) {
     const pending = book.local?.pending;
-    if (pending?.avatar && (pending.avatar !== owner?.avatar
-        || (!same(pending.expected, owner.link) && !same(owner.link, linkFor(book))))) throw new Error(CONFLICT);
+    if (pending?.avatar && (pending.avatar !== owner?.avatar || !matchesDraft(owner, book))) throw new Error(CONFLICT);
 }
 
 export async function bind(owner, book, signal) {
@@ -88,14 +113,76 @@ export async function resume(owner, draft, progress, signal, repair) {
     finally { changed(); }
 }
 
-export async function discardDraft(draft, signal) {
+async function lookupCard(avatar, signal) {
+    try {
+        const card = await (await request('/api/characters/get', { avatar_url: avatar }, signal)).json();
+        if (card.avatar !== avatar || !card.data) throw new Error(CONFLICT);
+        return card;
+    } catch (error) {
+        if (error.status !== 404) throw error;
+    }
+}
+
+// Check loaded rows first. Lazy accounts can hold hundreds of large cards;
+// fetch only rows lacking the requested metadata and release each small group.
+export async function inspectCards(cards, signal, inspect, needsDetails, progress) {
+    const pending = [];
+    for (const card of cards) {
+        if (card.shallow && needsDetails(card)) pending.push(card.avatar);
+        else inspect(card);
+    }
+    const limit = 4;
+    for (let i = 0; i < pending.length; i += limit) {
+        progress?.(i, pending.length, { checkingCards: true });
+        const group = await Promise.all(pending.slice(i, i + limit).map(avatar => lookupCard(avatar, signal)));
+        for (const card of group) {
+            if (!card) throw new Error(CONFLICT);
+            inspect(card);
+        }
+    }
+}
+
+// Only an explicit choice in the recovery sheet may retarget an upload.
+// Retain the original revision on disk until the new binding is confirmed.
+export async function resumeRenamed(owner, draft, progress, signal) {
+    assertTarget(owner);
+    const { avatar } = draft.local.pending;
+    // A reused filename cannot block finishing a link already saved under
+    // the new name. Never infer a move from two unlinked cards.
+    if (await lookupCard(avatar, signal)) {
+        const next = linkFor(draft);
+        if (!same(owner.link, next) || !same(binding(await lookupCard(owner.avatar, signal)), next)) {
+            throw new Error('原角色仍在，请切换到「' + avatar + '」继续关联。');
+        }
+    }
+    const moved = structuredClone(draft);
+    moved.local.pending.avatar = owner.avatar;
+    return resume(owner, moved, progress, signal);
+}
+
+async function checkDraftUsers(draft, signal, progress) {
+    // An unlinked replacement at the old filename looks exactly like the
+    // original before its first bind. Check other cards on disk in both cases.
+    const cards = await (await request('/api/characters/all', {}, signal)).json();
+    const next = linkFor(draft);
+    await inspectCards(cards, signal, card => {
+        if (!card?.data) throw new Error(CONFLICT);
+        const link = binding(card);
+        if (link?.id === next.id && link.version === next.version && same(link.keys, next.keys)) {
+            throw new Error('「' + card.avatar + '」已关联这份修改，请打开该角色，在图库的「待处理」中继续关联。');
+        }
+        if (card.avatar === draft.local.pending.avatar && !same(link, draft.local.pending.expected)) throw new Error(CONFLICT);
+    }, () => true, progress);
+}
+
+export async function discardDraft(draft, signal, progress) {
     const { avatar, expected } = draft.local.pending;
     if (avatar) {
-        const { readCharacter } = await import('../card-workspace/host.js');
-        const card = await readCharacter(avatar, signal);
-        if (card.avatar !== avatar || !card.data || !same(binding(card), expected)) {
+        const card = await lookupCard(avatar, signal);
+        if (card && !same(binding(card), expected)) {
             throw new Error('角色卡关联已经变化，请先核对角色卡，或选择继续关联。');
         }
+        await checkDraftUsers(draft, signal, progress);
     }
     await store.discard(draft, signal);
     changed();
@@ -158,6 +245,7 @@ export async function edit(owner, previous, change, { progress, signal, fork = f
     validateBook(book);
     assertTarget(owner);
     const requiresBinding = fork || !previous || !same(keys(previous), keys(book));
+    if (requiresBinding) assertCharacterWriteTarget(owner.avatar);
     if (requiresBinding && owner.link && previous.version < owner.link.version) throw new Error('请先导入这张卡所需的新版资源包。');
     if (requiresBinding && owner.link?.keys?.some(key => !previous.items.some(item => item.key === key))) {
         throw new Error('当前资源包缺少卡片引用，请先导入完整资源包，或在「更多」中确认同步角色卡引用。');
@@ -173,6 +261,7 @@ export async function edit(owner, previous, change, { progress, signal, fork = f
 export async function addImage(book, images, spec, blob, options) {
     const { bytes, metadata } = await prepare(blob, options);
     const item = assignItem(book, spec, metadata);
+    if (spec.source) item.source = spec.source;
     images.set(item.digest, new Blob([bytes], { type: item.mime }));
     return item;
 }
@@ -197,13 +286,16 @@ export async function modify(book, images, key, action, args, signal) {
 async function exportCharacter(owner, book, signal) {
     const { createOrEditCharacter } = await import('../../../../../../script.js');
     const { worldInfoCache } = await import('../../../../../world-info.js');
-    assertTarget(owner);
-    const source = await publicationSource(owner.avatar, signal, createOrEditCharacter, worldInfoCache);
+    const { withCardForPublication } = await import('../card-workspace/host.js');
+    const source = await withCardForPublication(owner.avatar, signal, stored => {
+        assertTarget(owner);
+        return publicationSource(stored, signal, createOrEditCharacter, worldInfoCache);
+    });
     assertTarget(owner);
     return characterEntries(source, book, owner);
 }
 
-export async function exportBook(book, progress, signal, owner, format = 'zip') {
+export async function exportBook(book, progress, signal, owner, format = 'zip', settings = {}) {
     if (!['zip', 'charx'].includes(format)) throw new Error('请选择 CharX 或 ZIP。');
     const complete = format === 'charx';
     if (complete && !owner) throw new Error(NO_CARD);
@@ -214,12 +306,32 @@ export async function exportBook(book, progress, signal, owner, format = 'zip') 
     }
     await store.assertCurrent(book.id, [book], signal);
     const next = publication(book);
+    const output = settings.optimize || settings.strip ? JSON.stringify([!!settings.optimize, !!settings.strip]) : 'original';
+    if (book.local.published && next.version === book.version && output !== (book.local.output ?? 'original')) next.version++;
+    const copies = new Map();
+    if (output !== 'original') {
+        for (const [index, item] of next.items.entries()) {
+            signal?.throwIfAborted();
+            const original = book.items[index];
+            if (!copies.has(original.digest)) {
+                const bytes = await store.read(book, original, signal);
+                const image = await outputImage(item, bytes, settings);
+                copies.set(original.digest, { metadata: image.metadata, blob: new Blob([image.bytes]) });
+            }
+            Object.assign(item, copies.get(original.digest).metadata);
+            progress?.(index + 1, next.items.length, { phase: 'prepare', name: item.name });
+        }
+    }
     const character = complete ? await exportCharacter(owner, next, signal) : undefined;
-    const blob = await pack(next, (_, index) => store.read(book, book.items[index], signal), progress, signal, character);
+    const blob = await pack(next, async (_, index) => {
+        const item = book.items[index];
+        const copy = copies.get(item.digest);
+        return copy ? new Uint8Array(await copy.blob.arrayBuffer()) : store.read(book, item, signal);
+    }, progress, signal, character);
     signal?.throwIfAborted();
     if (owner) assertTarget(owner);
     if (next.version !== book.version || !book.local.published) {
-        await store.save(book, { ...book, version: next.version }, new Map(), { signal, published: true, warn });
+        await store.save(book, { ...book, version: next.version }, new Map(), { signal, published: true, output, warn });
         changed();
     } else await store.assertCurrent(book.id, [book], signal);
     signal?.throwIfAborted();

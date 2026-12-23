@@ -80,8 +80,10 @@ export function choose(accept, multiple, receive) {
 }
 export const sizeText = bytes => bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.ceil(bytes / 1024) + ' KB';
 export function galleryProgress(done, total, sizes) {
-    const prefix = sizes ? '处理图片 ' : '图库进度 ';
-    return prefix + done + ' / ' + total + (sizes ? ' · ' + sizeText(sizes.original) + ' → ' + sizeText(sizes.savedBytes) : '');
+    if (sizes?.checkingCards) return '正在核对角色关联 ' + done + ' / ' + total;
+    if (sizes?.totalBytes) return done + ' / ' + total + ' 张 · ' + sizeText(sizes.bytes) + ' / ' + sizeText(sizes.totalBytes);
+    const prefix = sizes?.original !== undefined ? '处理图片 ' : '图库进度 ';
+    return prefix + done + ' / ' + total + (sizes?.original !== undefined ? ' · ' + sizeText(sizes.original) + ' → ' + sizeText(sizes.savedBytes) : '');
 }
 export function compression(custom = false) {
     const mode = options(custom ? [['webp', 'WebP']] : [['auto', '自动压缩大图'], ['original', '保留原图'], ['webp', '自定义 WebP']]);

@@ -1,33 +1,28 @@
 import { GalleryArchiveError, isCharX, probeWork } from './archive.js';
-import { CheckCharacterError, installWork, replacement } from './import-work.js';
+import { CheckCharacterError, installCharacter, openImported, queueWorkImport, replacement } from './import-work.js';
 import { linkedBook, store } from './service.js';
+import { task } from './tasks.js';
 
-export function connectImports(input, drop, generating, { importTags, notifyPicker } = {}) {
+export function connectImports(input, drop, generating, { importTags, notifyPicker, selected } = {}) {
     const controller = new AbortController();
     const { signal } = controller;
     const handle = files => !signal.aborted && files.some(isCharX) && !generating();
     const report = error => console.error('[CardGallery] Character import', error);
 
-    async function install(file, read) {
-        let toast;
-        const close = () => {
-            if (toast) toastr.clear(toast, { force: true });
-            toast = undefined;
-        };
-        function progress(done, total) {
-            if (signal.aborted) return;
-            if (!toast) toast = toastr.info('正在安装角色图片…', '', { timeOut: 0, extendedTimeOut: 0 });
-            toast?.find('.toast-message').text('正在处理角色图片 ' + done + ' / ' + total);
-        }
+    async function install(file, read, batch, job) {
+        const { signal, progress } = job;
+        let failure;
         try {
-            const incoming = await read(progress);
+            signal.throwIfAborted();
+            progress(0, 0, { phase: 'read' });
+            const incoming = await read(progress, signal, !!store.db);
             const { book, character } = incoming;
             const old = linkedBook(await store.list(book.id, signal), book);
             const change = replacement(old, book);
             if (change && !window.confirm('导入「' + character.name + '」？\n' + change.warning)) return;
-            await installWork(old, incoming, { progress, signal, generating, importTags, creating: close });
-            toastr.success('已导入「' + character.name + '」和图库。', '', { escapeHtml: true });
+            return await installCharacter(old, incoming, { progress, signal, generating, batch, creating: () => progress(0, 0, { phase: 'create' }) });
         } catch (error) {
+            failure = error;
             if (signal.aborted) return;
             const options = { escapeHtml: true, timeOut: 12000 };
             if (error instanceof CheckCharacterError) {
@@ -38,7 +33,7 @@ export function connectImports(input, drop, generating, { importTags, notifyPick
             toastr.warning('已跳过「' + file.name + '」。' + reason + ' 点击重新选择文件。', '', {
                 ...options, onclick: () => input.click(),
             });
-        } finally { close(); }
+        } finally { job.finish(failure, failure instanceof CheckCharacterError); }
     }
 
     async function route(files, forward) {
@@ -50,9 +45,35 @@ export function connectImports(input, drop, generating, { importTags, notifyPick
             try { await forward(ordinary); }
             catch (error) { report(error); }
         }
+        if (readers.some(Boolean)) {
+            const start = selected?.();
+            const jobs = readers.map((read, i) => read && task(files[i].name, signal, {
+                '继续': () => route([files[i]], forward).catch(report),
+                '重新选择文件': () => input?.click(),
+            }));
+            return queueWorkImport(batch => installBatch(files, readers, batch, jobs, start));
+        }
+    }
+
+    async function installBatch(files, readers, batch, jobs, start) {
+        const installed = [];
         for (const [i, read] of readers.entries()) {
             if (signal.aborted) return;
-            if (read) await install(files[i], read);
+            if (!read) continue;
+            const result = await install(files[i], read, batch, jobs[i]);
+            if (result) installed.push(result);
+        }
+        if (!installed.length || signal.aborted) return;
+        // ST's lorebook prompt refers to the currently selected character.
+        // Never switch it out from under a pending prompt for a sibling card.
+        try {
+            await openImported(installed, { signal, generating, importTags, stay: () => selected?.() !== start });
+        } catch (error) {
+            if (!signal.aborted) toastr.warning(error.message, '', { escapeHtml: true, timeOut: 12000 });
+            return;
+        }
+        for (const { name, notice } of installed) {
+            toastr.success('已导入「' + name + '」和图库。' + notice, '', { escapeHtml: true });
         }
     }
 

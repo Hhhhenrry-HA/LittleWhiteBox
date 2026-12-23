@@ -1,8 +1,12 @@
 import { charDragDropHandler } from '../../../../../../script.js';
+import { getCurrentUserHandle, currentUser, accountsEnabled } from '../../../../../user.js';
+import { connectLibrary, current } from './service.js';
 import { importTags } from '../../../../../tags.js';
 import { isGenerating } from '../../shared/common/sillytavern-generation-state.js';
 import { connectImports } from './native-import.js';
 import { createRuntime } from './runtime.js';
+import styles from './gallery.css?inline';
+import { mountTasks } from './tasks.js';
 import { choosePackage } from './controls.js';
 
 let cleanup;
@@ -29,9 +33,11 @@ export function initCardGallery() {
     }
     const click = () => open();
     const select = id => { if (id === option.id) open(); };
+    const disconnectLibrary = connectLibrary(accountsEnabled ? currentUser?.handle : getCurrentUserHandle());
+    const unmountTasks = mountTasks(styles);
     const runtime = createRuntime(open);
     const disconnectImports = connectImports(document.getElementById('character_import_file'), charDragDropHandler, isGenerating, {
-        importTags, notifyPicker: input => $(input).triggerHandler('change'),
+        importTags, selected: () => current()?.avatar, notifyPicker: input => $(input).triggerHandler('change'),
     });
     window.xiaobaixCardGallery = runtime.api;
     button?.addEventListener('click', click);
@@ -45,6 +51,8 @@ export function initCardGallery() {
         disconnectImports();
         app?.close();
         runtime.dispose();
+        disconnectLibrary();
+        unmountTasks();
         button?.removeEventListener('click', click);
         option.remove();
         if (eventTypes.CHARACTER_MANAGEMENT_DROPDOWN) eventSource.removeListener(eventTypes.CHARACTER_MANAGEMENT_DROPDOWN, select);

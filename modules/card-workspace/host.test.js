@@ -6,6 +6,8 @@ import { Buffer } from 'node:buffer';
 import { runInNewContext } from 'node:vm';
 import { COPY } from './copy.js';
 import { runWithAbortDeadline, mergeAbortSignals } from '../../shared/common/abort-utils.js';
+import { assertCharacterWriteTarget } from '../../shared/common/character-write.js';
+import { editedGreetings, rebaseFields } from './editor-fields.js';
 import { CARD_WRITE_TIMEOUT_MS } from './save-timeout.js';
 import { assertUnchanged, equalJson, equalText, jsonFingerprint } from './comparison.js';
 import { CARD_FIELDS, TEXT_FIELDS, cardFiles, locateFile, projectCard, projectItem, json } from './files.js';
@@ -35,15 +37,15 @@ function harness({ writeResponse, readResponse, controls } = {}) {
     const reversed = obj => Object.fromEntries(Object.entries(obj).reverse());
     const source = readFileSync(new URL('./host.js', import.meta.url), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '');
     const api = runInNewContext(source + '\n({assertUnchanged,saveFile,saveCardBatch,readTarget,saveGalleryBinding})', {
-        COPY, assertUnchanged, equalJson, equalText, jsonFingerprint, CARD_FIELDS, projectCard, projectItem, json, structuredClone, ITEM_KINDS, itemDocumentValue,
+        COPY, assertUnchanged, equalJson, equalText, jsonFingerprint, CARD_FIELDS, editedGreetings, rebaseFields, projectCard, projectItem, json, structuredClone, ITEM_KINDS, itemDocumentValue,
         compileAssetTask, projectAssetTask, serializeItemDocument, readWorkspaceImage, isPrivateFile, readWorkFile, saveWorkFile,
-        runCharacterCardTransaction: async ({ avatar, signal, read, run }) => run((await read(avatar, signal)).data, (id, previous) => {
+        assertCharacterWriteTarget, runCharacterCardTransaction: async ({ avatar, signal, read, run }) => run(await read(avatar, signal), (id, previous) => {
             const task = card.data.extensions['xiaobaix-tasks']?.tasks.find(item => item.id === id);
             assert.deepEqual(task ?? null, previous);
         }, (ids, matches) => pending.push({ ids, matches })), runWithAbortDeadline, mergeAbortSignals, CARD_WRITE_TIMEOUT_MS,
         variableCardHost: () => ({}), getContext: () => ctx, getRequestHeaders: () => ({}), readDesign: async () => design,
         writeDesign: async (avatar, content) => { writes++; design = content.trim() ? content : null; },
-        document: { getElementById: () => ({ elements: controls }) },
+        document: { getElementById: () => ({ elements: controls }), querySelector: () => null },
         publishCharacterTasks(character, tasks) { character.data.extensions['xiaobaix-tasks'] = { tasks }; },
         DOMPurify: { sanitize: v => v }, select_selected_character() { if (controls) controls.description.value = card.data.description; }, allowScopedScripts() {},
         newWorldInfoEntryTemplate: {}, originalWIDataKeyMap: {}, setWIOriginalDataValue() {},
@@ -144,6 +146,33 @@ test('metadata rebased after a host rename can save unrelated edits without reve
     assert.equal(host.card().data.creator, 'new author');
 });
 
+// Unlinking a primary book must remove its embedded text from future exports,
+// without deleting the account book or a standalone, unlinked embedded book.
+test('changing a primary world clears only the previously linked copy', async () => {
+    for (const [from, to] of [['原书', ''], ['原书', '新书'], ['', '']]) {
+        const host = harness(), data = host.card().data;
+        const original = structuredClone(host.book());
+        data.character_book = { name: '原书', entries: Object.values(original.entries) };
+        data.extensions.world = from;
+        const originalContent = json(projectCard(data));
+        const content = json({ ...projectCard(data), creator: '作者', world: to });
+        await host.saveFile({ avatar: 'fixture.png', kind: 'card' }, { originalContent, content });
+        assert.equal(data.extensions.world, to);
+        assert.equal(Boolean(data.character_book), !from);
+        assert.deepEqual(host.book(), original);
+    }
+});
+
+// ST strips the first .png, which can select a different character on disk.
+test('ambiguous filenames never reach the merge endpoint or become pending writes', async () => {
+    const host = harness(), avatar = '小晴.png2.png';
+    host.live().avatar = host.card().avatar = avatar;
+    await assert.rejects(host.saveFile({ avatar, kind: 'field', field: 'description' }, { originalContent: '', content: '新描述' }));
+    await assert.rejects(host.saveGalleryBinding(avatar, 'gallery', undefined, { id: 'work', keys: [], version: 1 }));
+    assert.equal(host.writes(), 0);
+    assert.equal(host.pending.length, 0);
+});
+
 test('C1: regex and worldbook saves confirm equal JSON despite reordered response keys', async () => {
     const host = harness();
     for (const target of [{ avatar: 'fixture.png', kind: 'regex', id: 'one' },
@@ -224,12 +253,18 @@ test('two portable images, a regex and a greeting survive one write and a lost r
     await db.delete(); await db.open();
     try {
         const controls = { avatar_url: { value: 'fixture.png' }, json_data: {}, description: { value: '' },
-            first_mes: { value: '' }, namedItem(key) { return this[key]; } };
+            first_mes: { value: '' }, personality: { value: '旧性格' }, namedItem(key) { return this[key]; } };
         const host = harness({ controls, writeResponse() {
             controls.description.value = 'typed during upload';
+            host.live().data.alternate_greetings = ['正在写的新内容', '第一条'];
             return { ok: false, status: 504 };
         } });
         const { avatar, data } = host.card(), root = rootFor(avatar), taskPath = root + 'tasks/Art.md';
+        data.alternate_greetings = ['第一条', '第二条'];
+        host.live().data.alternate_greetings = [...data.alternate_greetings];
+        host.live().json_data = JSON.stringify(host.live());
+        host.live().data.personality = '旧性格';
+        data.personality = '另一台设备保存的新性格';
         const run = createCardAssetActions({ repository: workspaceRepository });
         const images = [{ key: 'scene', sourcePath: 'local/bg.png' }, { key: 'actor', sourcePath: 'local/actor.gif' }];
         const args = { action: 'set', rootPath: root, taskPath, images };
@@ -260,8 +295,15 @@ test('two portable images, a regex and a greeting survive one write and a lost r
         assert.equal(data.extensions.regex_scripts[0].replaceString, 'updated');
         assert.equal(data.description, undefined);
         assert.equal(controls.description.value, 'typed during upload');
+        assert.equal(controls.personality.value, data.personality);
         assert.equal(controls.first_mes.value, 'Welcome');
         assert.deepEqual(JSON.parse(controls.json_data.value).data, data);
+        assert.deepEqual(host.live().data.alternate_greetings, ['正在写的新内容', '第一条']);
+        assert.deepEqual(JSON.parse(host.live().json_data).data.alternate_greetings, data.alternate_greetings);
+        await assert.rejects(host.saveFile({ kind: 'greeting', avatar, index: 1 }, {
+            content: '助手也在改', originalContent: data.alternate_greetings[0],
+        }));
+        assert.equal(host.writes(), 1);
         assert.equal(host.pending.length, 0);
         const imported = JSON.parse(JSON.stringify(data));
         const assets = imported.extensions['xiaobaix-tasks'].tasks[0].x[ASSET_FIELD];

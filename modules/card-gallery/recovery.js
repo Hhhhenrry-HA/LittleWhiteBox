@@ -1,8 +1,8 @@
 import { button, el, form, modal, row, sizeText } from './controls.js';
 import { assertRepair, same, totalBytes } from './model.js';
 import { replacement } from './import-work.js';
-import { copyBook, discardDraft, resolveEdits, resume } from './service.js';
-import { imageUrl } from './sprites.js';
+import { copyBook, discardDraft, matchesDraft, resolveEdits, resume, resumeRenamed } from './service.js';
+import { imageWindow } from './thumbnails.js';
 
 export function singleDraft(rows) {
     return rows.find(draft => draft.local.pending && same(draft.local.parents,
@@ -26,6 +26,8 @@ function compare(reference, chosen) {
 export function reviewEdits(root, rows, owner, run, apply) {
     const draft = singleDraft(rows);
     const dialog = modal(root, draft ? '继续处理' : '选择要保留的版本', 'sheet');
+    const thumbs = imageWindow();
+    dialog.addEventListener('close', thumbs.dispose, { once: true });
     const reference = rows.find(entry => !entry.local.pending) ?? rows[0];
     const action = (label, work, cls) => button(label, () => {
         dialog.close();
@@ -46,15 +48,16 @@ export function reviewEdits(root, rows, owner, run, apply) {
                 const image = el('img');
                 image.loading = 'lazy';
                 image.alt = item.name;
-                image.src = imageUrl(entry, item);
+                thumbs.artwork(image, other.items.includes(item) ? other : entry, item);
                 list.append(row(image, el('span', 'grow', kind + ' · ' + [item.group, item.name].filter(Boolean).join(' / ') + '（' + item.key + '）')));
             }
             if (list.children.length) dialog.append(list);
         }
         const buttons = row();
-        if (blocked) dialog.append(el('p', '', '请先切换到「' + pending.avatar + '」继续关联。'));
+        if (blocked) dialog.append(el('p', '', '原角色：' + pending.avatar + '。请切换到原角色或改名后的角色继续关联。'));
         if (draft) {
             if (pending.install) {
+                if (pending.creating) dialog.append(el('p', 'warn', '已尝试创建角色，请先查看角色列表。已有角色时仅安装图库，确认未创建时放弃修改后重新导入。'));
                 const change = replacement(other, entry);
                 dialog.append(el('p', '', '这里只安装图片，不会创建角色。若图片未传完，请重新选择同一份文件补图。' + (change?.warning ?? '')));
             } else if (pending.retry) dialog.append(el('p', '', '若有图片未传完，让助手用原来的工作区文件重新提交同一批图片。'));
@@ -64,9 +67,14 @@ export function reviewEdits(root, rows, owner, run, apply) {
                     if (pending.install && owner?.link?.id === draft.id) assertRepair(draft, owner.link);
                     return resume(owner, draft, progress, signal);
                 }), 'primary'));
+            if (blocked && matchesDraft(owner, draft)) buttons.append(action('改名后继续关联', async () => {
+                if (!await form(root, '确认角色已改名？', [], '继续关联',
+                    '请确认「' + pending.avatar + '」已改名为「' + owner.avatar + '」。这份修改将关联到当前角色。')) return;
+                await apply((progress, signal) => resumeRenamed(owner, draft, progress, signal));
+            }, 'primary'));
             buttons.append(action('放弃修改', async () => {
                 if (!await form(root, '放弃这次修改？', [], '放弃修改', '仅清除这份未完成的修改。请先确认其他设备已经停止保存。')) return;
-                await apply((_, signal) => discardDraft(entry, signal));
+                await apply((progress, signal) => discardDraft(entry, signal, progress));
             }, 'danger'));
         } else {
             if (!blocked) buttons.append(action('使用此版', async () => {
@@ -78,4 +86,5 @@ export function reviewEdits(root, rows, owner, run, apply) {
         buttons.append(action('保留为副本', () => apply((progress, signal) => copyBook(entry, progress, signal))));
         dialog.append(buttons);
     }
+    thumbs.sync(dialog);
 }
