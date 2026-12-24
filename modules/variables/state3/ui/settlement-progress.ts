@@ -1,4 +1,4 @@
-import { COPY, playerErrorText, parameterIssueText, providerErrorText } from './copy.js';
+import { COPY, parameterIssueText, providerErrorText } from './copy.js';
 import { parameterIssues } from '../definition/schema-fields.js';
 import type { Definition, Result } from '../types.js';
 import type { ErrorObject } from 'ajv';
@@ -13,7 +13,7 @@ function stepLabel(step: Step, definition?: Definition) {
     if (issue) {
         const fields = issue.code === 'state-schema' && Array.isArray(issue.errors)
             ? parameterIssues(definition?.schema ?? {}, issue.errors as ErrorObject[]).map(parameterIssueText) : [];
-        const reason = issue.code === 'constraint' ? issue.description : fields.length ? fields.join('；') : playerErrorText(issue, definition);
+        const reason = fields.length ? fields.join('；') : issueSummary(issue, definition);
         return [reason, COPY.phaseLabel(step)].filter(Boolean).join(' · ');
     }
     const reason = step.phase === 'requesting' ? step.reason ? providerErrorText({ code: step.reason, status: step.status }) : COPY.retryFormat

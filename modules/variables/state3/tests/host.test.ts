@@ -523,7 +523,11 @@ test('recomputing replaces live explanations with the committed change path, wit
     assert.equal(capped.unchanged?.kind, 'corrected');
     assert.equal(capped.unchanged?.paths[0].at(-1)?.source.id, 'health-cap');
     assert.equal((await update([-5])).unchanged, undefined);
-    assert.equal(h.requests(), 5);
+    // The new batch has no effects, but it revoked the earlier loss of health.
+    const cleared = await update([]);
+    assert.equal(cleared.rewound, true);
+    assert.equal(cleared.unchanged?.kind, 'empty');
+    assert.equal(h.requests(), 6);
 });
 
 test('long chats release old diagnostics while keeping edit tracking, pending saves and recent retries', () => {

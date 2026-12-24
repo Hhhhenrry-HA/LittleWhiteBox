@@ -108,6 +108,8 @@ export const COPY = {
     rollbackPending: '已撤销原结算，撤销结果尚未确认保存。请先重试保存。',
     failurePending: '结算失败，失败记录尚未确认保存。请先重试保存。',
     rollbackFailed: '重算失败', rollbackEffect: '原结算已撤销，本次操作未生效。',
+    rollbackEmpty: '原结算已撤销，本次没有新变化',
+    rollbackUnchanged: (reason: string) => `原结算已撤销 · 本次${reason}`,
     keptEdits: '本楼已有修改仍然生效。', existingChanges: '本楼已生效的修改',
     failedBatch: (n: number) => `本次提交的 ${n} 条操作均未生效。`,
     batchCheck: '整批校验失败', submittedList: '本次提交', failureDetails: '错误详情',

@@ -75,7 +75,7 @@ export function showChanges(root: HTMLElement, result: Success, definition?: Def
         if (!related.length && !notes.length) {root.append(element('div', label, 'lwb-state3-action-name')); continue;}
         const section = fold(label, body => {
             for (const note of notes) {body.append(expandableText(note, brief(note, 60), 'lwb-state3-reason'));}
-            showFields(body, related, state, definition);
+            showFields(body, related.map(row => row.sources?.length === 1 ? { ...row, sources: undefined } : row), state, definition);
         }, 'lwb-state3-change-group', !compact && ['action', 'input'].includes(source.kind));
         const first = related[0]?.change;
         if (first && compact) {

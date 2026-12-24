@@ -26,12 +26,14 @@ export function outcome(result?: Result, task?: Timeline) {
     const issue = failure?.diagnostics[0];
     const cancelled = issue?.code === 'cancelled';
     const kind = task?.unchanged?.kind;
-    const unchanged = kind && kind !== 'empty' ? COPY.unchanged[kind] : kind ? COPY.noActions : undefined;
+    const unchanged = kind && kind !== 'empty'
+        ? task?.rewound ? COPY.rollbackUnchanged(COPY.unchanged[kind]) : COPY.unchanged[kind]
+        : task?.rewound ? COPY.rollbackEmpty : COPY.noActions;
     const title = () => {
         if (unsaved) {return COPY.phases.unsaved;}
         if (cancelled) {return COPY.phases.cancelled;}
         if (failure) {return task?.rewound ? COPY.rollbackFailed : COPY.steps.failed;}
-        if (!result) {return unchanged ?? (task?.steps.at(-1)?.phase === 'success' ? COPY.phases.success : COPY.unsettled);}
+        if (!result) {return kind ? unchanged : task?.steps.at(-1)?.phase === 'success' ? COPY.phases.success : COPY.unsettled;}
         if (!result.ok) {return COPY.steps.failed;}
         if (!result.committed) {return COPY.previewLabel;}
         if (result.restoration?.length) {return restorationLabel(result);}
@@ -40,8 +42,8 @@ export function outcome(result?: Result, task?: Timeline) {
         if (lastReview(result.breakdown)) {return COPY.reviewSaved;}
         if (resultStage(result) === 'opening') {return COPY.openingInitialized;}
         if (result.restoration) {return restorationLabel(result);}
-        if (unchanged && !result.changes.length) {return unchanged;}
-        return result.actions.length || result.changes.length ? COPY.success : COPY.noActions;
+        if (!result.changes.length && (kind || !result.actions.length)) {return unchanged;}
+        return COPY.success;
     };
     const warning = unsaved || before?.outcome === 'rejected' || result?.ok && (result.restoration?.length || result.diagnostics.length);
     const tone = failure && !cancelled ? 'failure' : warning ? 'warning' : result?.ok && result.committed && !['skipped', 'undone'].includes(before?.outcome ?? '') ? 'success' : 'neutral';

@@ -56,7 +56,9 @@ export function showFields(root: HTMLElement, rows: ChangeRow[], state: Json, de
     for (const group of changeTree(rows, depth)) {
         const { change } = group.items[0];
         const path = change.path;
-        if (group.items.length > 1 && group.depth < path.length) {
+        // A short comparison already fits inside its action. Avoid an extra
+        // click through a namespace just to see two or three fields.
+        if (group.items.length > 3 && group.depth < path.length) {
             const render = (body: HTMLElement) => showFields(body, group.items, state, definition, group.depth);
             if (group.root) {render(root); continue;}
             const label = fieldLabel(path.slice(0, group.depth), state, definition, depth);
