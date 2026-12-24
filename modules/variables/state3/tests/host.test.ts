@@ -454,7 +454,7 @@ test('four rejected updates replay against frozen input and verify a draft witho
         const report = await h.api.replayFailure(scene.id, { attempt, operation: 1 });
         assert.equal(report.status, 'reproduced');
         assert.deepEqual('statuses' in report && report.statuses, ['passed', 'rejected', 'unchecked']);
-        assert.deepEqual('trace' in report && report.trace.events.find(event => event.kind === 'call')?.reads,
+        assert.deepEqual('trace' in report && report.trace.events.find((event: Record<string, unknown>) => event.kind === 'call')?.reads,
             [{ path: ['hero', 'health'], before: false, value: 79 - attempt }]);
     }
     const root = 'card/';
