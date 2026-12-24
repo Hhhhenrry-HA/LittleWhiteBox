@@ -15813,7 +15813,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/tests/host.test.ts",
       "relativePath": "modules/variables/state3/tests/host.test.ts",
       "extension": ".ts",
-      "sizeBytes": 153409
+      "sizeBytes": 153620
     },
     {
       "source": "littlewhitebox",
@@ -16037,7 +16037,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/change-detail.ts",
       "relativePath": "modules/variables/state3/ui/change-detail.ts",
       "extension": ".ts",
-      "sizeBytes": 4108
+      "sizeBytes": 4255
     },
     {
       "source": "littlewhitebox",
@@ -16051,7 +16051,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/copy.ts",
       "relativePath": "modules/variables/state3/ui/copy.ts",
       "extension": ".ts",
-      "sizeBytes": 34857
+      "sizeBytes": 35006
     },
     {
       "source": "littlewhitebox",
@@ -16079,7 +16079,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/result-changes.ts",
       "relativePath": "modules/variables/state3/ui/result-changes.ts",
       "extension": ".ts",
-      "sizeBytes": 7295
+      "sizeBytes": 7372
     },
     {
       "source": "littlewhitebox",
@@ -16100,7 +16100,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/result-outcome.ts",
       "relativePath": "modules/variables/state3/ui/result-outcome.ts",
       "extension": ".ts",
-      "sizeBytes": 4137
+      "sizeBytes": 4195
     },
     {
       "source": "littlewhitebox",
@@ -16128,7 +16128,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/settlement-progress.ts",
       "relativePath": "modules/variables/state3/ui/settlement-progress.ts",
       "extension": ".ts",
-      "sizeBytes": 4872
+      "sizeBytes": 4802
     },
     {
       "source": "littlewhitebox",
