@@ -1,5 +1,5 @@
 (function() {
-	var Xx = Object.create, f0 = Object.defineProperty, Yx = Object.getOwnPropertyDescriptor, Wx = Object.getOwnPropertyNames, zx = Object.getPrototypeOf, x8 = Object.prototype.hasOwnProperty, q0 = (x, A, F) => () => {
+	var Xx = Object.create, j0 = Object.defineProperty, Yx = Object.getOwnPropertyDescriptor, Wx = Object.getOwnPropertyNames, zx = Object.getPrototypeOf, x8 = Object.prototype.hasOwnProperty, d0 = (x, A, F) => () => {
 		if (F) throw F[0];
 		try {
 			return x && (A = x(x = 0)), A;
@@ -8,46 +8,46 @@
 		}
 	}, vx = (x, A) => () => (A || (x((A = { exports: {} }).exports, A), x = null), A.exports), A8 = (x, A) => {
 		let F = {};
-		for (var v in x) f0(F, v, {
+		for (var v in x) j0(F, v, {
 			get: x[v],
 			enumerable: !0
 		});
-		return A || f0(F, Symbol.toStringTag, { value: "Module" }), F;
+		return A || j0(F, Symbol.toStringTag, { value: "Module" }), F;
 	}, F8 = (x, A, F, v) => {
-		if (A && typeof A == "object" || typeof A == "function") for (var E = Wx(A), t = 0, b = E.length, e; t < b; t++) e = E[t], !x8.call(x, e) && e !== F && f0(x, e, {
+		if (A && typeof A == "object" || typeof A == "function") for (var f = Wx(A), t = 0, b = f.length, e; t < b; t++) e = f[t], !x8.call(x, e) && e !== F && j0(x, e, {
 			get: ((n) => A[n]).bind(null, e),
 			enumerable: !(v = Yx(A, e)) || v.enumerable
 		});
 		return x;
-	}, v8 = (x, A, F) => (F = x != null ? Xx(zx(x)) : {}, F8(A || !x || !x.__esModule ? f0(F, "default", {
+	}, v8 = (x, A, F) => (F = x != null ? Xx(zx(x)) : {}, F8(A || !x || !x.__esModule ? j0(F, "default", {
 		value: x,
 		enumerable: !0
 	}) : F, x));
 	function Bx(x) {
 		const A = /* @__PURE__ */ new WeakSet();
-		function F(E) {
-			if (E === null || [
+		function F(f) {
+			if (f === null || [
 				"string",
 				"boolean",
 				"undefined"
-			].includes(typeof E)) return E;
-			if (typeof E == "number") return Number.isFinite(E) ? E : String(E);
-			if (typeof E != "object") return String(E);
-			if (A.has(E)) return "[Circular]";
-			if (E instanceof Error) return v(E);
-			A.add(E);
+			].includes(typeof f)) return f;
+			if (typeof f == "number") return Number.isFinite(f) ? f : String(f);
+			if (typeof f != "object") return String(f);
+			if (A.has(f)) return "[Circular]";
+			if (f instanceof Error) return v(f);
+			A.add(f);
 			try {
-				return Array.isArray(E) ? E.map(F) : Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(E)).filter(([, t]) => t.enumerable && "value" in t).map(([t, b]) => [t, F(b.value)]));
+				return Array.isArray(f) ? f.map(F) : Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(f)).filter(([, t]) => t.enumerable && "value" in t).map(([t, b]) => [t, F(b.value)]));
 			} finally {
-				A.delete(E);
+				A.delete(f);
 			}
 		}
-		function v(E) {
-			if (!E || typeof E != "object") return { message: String(E) };
-			if (A.has(E)) return { message: "[Circular]" };
-			A.add(E);
+		function v(f) {
+			if (!f || typeof f != "object") return { message: String(f) };
+			if (A.has(f)) return { message: "[Circular]" };
+			A.add(f);
 			try {
-				const { code: t, message: b, name: e, stack: n, status: m, details: c, cause: s } = E, G = {
+				const { code: t, message: b, name: e, stack: n, status: m, details: c, cause: s } = f, G = {
 					errorName: e,
 					stack: n,
 					code: t,
@@ -59,7 +59,7 @@
 				};
 				return s !== void 0 && (y.cause = s && typeof s == "object" && !s.name ? F(s) : v(s)), y;
 			} finally {
-				A.delete(E);
+				A.delete(f);
 			}
 		}
 		return v(x);
@@ -80,8 +80,8 @@
 			...Bx(x)
 		};
 	}
-	var O, d0, j0, L, x0, Ex = q0((() => {
-		O = {
+	var L, h0, t0, J, A0, Ex = d0((() => {
+		L = {
 			JS_EVAL_TYPE_GLOBAL: 0,
 			JS_EVAL_TYPE_MODULE: 1,
 			JS_EVAL_TYPE_DIRECT: 2,
@@ -91,7 +91,7 @@
 			JS_EVAL_FLAG_STRIP: 16,
 			JS_EVAL_FLAG_COMPILE_ONLY: 32,
 			JS_EVAL_FLAG_BACKTRACE_BARRIER: 64
-		}, d0 = {
+		}, h0 = {
 			BaseObjects: 1,
 			Date: 2,
 			Eval: 4,
@@ -108,11 +108,11 @@
 			BigDecimal: 8192,
 			OperatorOverloading: 16384,
 			BignumExt: 32768
-		}, j0 = {
+		}, t0 = {
 			Pending: 0,
 			Fulfilled: 1,
 			Rejected: 2
-		}, L = {
+		}, J = {
 			JS_GPN_STRING_MASK: 1,
 			JS_GPN_SYMBOL_MASK: 2,
 			JS_GPN_PRIVATE_MASK: 4,
@@ -120,34 +120,34 @@
 			JS_GPN_SET_ENUM: 32,
 			QTS_GPN_NUMBER_MASK: 64,
 			QTS_STANDARD_COMPLIANT_NUMBER: 128
-		}, x0 = {
+		}, A0 = {
 			IsStrictlyEqual: 0,
 			IsSameValue: 1,
 			IsSameValueZero: 2
 		};
 	}));
-	function A0(...x) {
-		e0 && console.log("quickjs-emscripten:", ...x);
+	function F0(...x) {
+		b0 && console.log("quickjs-emscripten:", ...x);
 	}
 	function* fx(x) {
 		return yield x;
 	}
 	function r8(x) {
-		return fx(h0(x));
+		return fx(m0(x));
 	}
 	function jx(x, A) {
-		return (...F) => h0(A.call(x, D0, ...F));
+		return (...F) => m0(A.call(x, n0, ...F));
 	}
 	function E8(x, A) {
-		return h0(A.call(x, D0));
+		return m0(A.call(x, n0));
 	}
-	function h0(x) {
+	function m0(x) {
 		function A(F) {
 			return F.done ? F.value : F.value instanceof Promise ? F.value.then((v) => A(x.next(v)), (v) => A(x.throw(v))) : A(x.next(F.value));
 		}
 		return A(x.next());
 	}
-	function m0(x, A) {
+	function G0(x, A) {
 		let F;
 		try {
 			x.dispose();
@@ -164,12 +164,12 @@
 	function f8(x) {
 		let A = x ? Array.from(x) : [];
 		function F() {
-			return A.forEach((E) => E.alive ? E.dispose() : void 0);
+			return A.forEach((f) => f.alive ? f.dispose() : void 0);
 		}
 		function v() {
-			return A.some((E) => E.alive);
+			return A.some((f) => f.alive);
 		}
-		return Object.defineProperty(A, n0, {
+		return Object.defineProperty(A, i0, {
 			configurable: !0,
 			enumerable: !1,
 			value: F
@@ -183,36 +183,36 @@
 			get: v
 		}), A;
 	}
-	function t0(x) {
+	function e0(x) {
 		return !!(x && (typeof x == "object" || typeof x == "function") && "alive" in x && typeof x.alive == "boolean" && "dispose" in x && typeof x.dispose == "function");
 	}
 	function j8(x) {
 		if (!x) return 0;
 		let A = 0;
 		for (let [F, v] of Object.entries(x)) {
-			if (!(F in d0)) throw new g0(F);
-			v && (A |= d0[F]);
+			if (!(F in h0)) throw new T0(F);
+			v && (A |= h0[F]);
 		}
 		return A;
 	}
 	function t8(x) {
 		if (typeof x == "number") return x;
 		if (x === void 0) return 0;
-		let { type: A, strict: F, strip: v, compileOnly: E, backtraceBarrier: t } = x, b = 0;
-		return A === "global" && (b |= O.JS_EVAL_TYPE_GLOBAL), A === "module" && (b |= O.JS_EVAL_TYPE_MODULE), F && (b |= O.JS_EVAL_FLAG_STRICT), v && (b |= O.JS_EVAL_FLAG_STRIP), E && (b |= O.JS_EVAL_FLAG_COMPILE_ONLY), t && (b |= O.JS_EVAL_FLAG_BACKTRACE_BARRIER), b;
+		let { type: A, strict: F, strip: v, compileOnly: f, backtraceBarrier: t } = x, b = 0;
+		return A === "global" && (b |= L.JS_EVAL_TYPE_GLOBAL), A === "module" && (b |= L.JS_EVAL_TYPE_MODULE), F && (b |= L.JS_EVAL_FLAG_STRICT), v && (b |= L.JS_EVAL_FLAG_STRIP), f && (b |= L.JS_EVAL_FLAG_COMPILE_ONLY), t && (b |= L.JS_EVAL_FLAG_BACKTRACE_BARRIER), b;
 	}
 	function e8(x) {
 		if (typeof x == "number") return x;
 		if (x === void 0) return 0;
-		let { strings: A, symbols: F, quickjsPrivate: v, onlyEnumerable: E, numbers: t, numbersAsStrings: b } = x, e = 0;
-		return A && (e |= L.JS_GPN_STRING_MASK), F && (e |= L.JS_GPN_SYMBOL_MASK), v && (e |= L.JS_GPN_PRIVATE_MASK), E && (e |= L.JS_GPN_ENUM_ONLY), t && (e |= L.QTS_GPN_NUMBER_MASK), b && (e |= L.QTS_STANDARD_COMPLIANT_NUMBER), e;
+		let { strings: A, symbols: F, quickjsPrivate: v, onlyEnumerable: f, numbers: t, numbersAsStrings: b } = x, e = 0;
+		return A && (e |= J.JS_GPN_STRING_MASK), F && (e |= J.JS_GPN_SYMBOL_MASK), v && (e |= J.JS_GPN_PRIVATE_MASK), f && (e |= J.JS_GPN_ENUM_ONLY), t && (e |= J.QTS_GPN_NUMBER_MASK), b && (e |= J.QTS_STANDARD_COMPLIANT_NUMBER), e;
 	}
 	function b8(...x) {
 		let A = [];
 		for (let F of x) F !== void 0 && (A = A.concat(F));
 		return A;
 	}
-	function G0(x) {
+	function _0(x) {
 		return x >> 8;
 	}
 	function tx(x, A) {
@@ -221,48 +221,48 @@
 	function ex(x, A) {
 		A.moduleLoader && x.setModuleLoader(A.moduleLoader), A.shouldInterrupt && x.setInterruptHandler(A.shouldInterrupt), A.memoryLimitBytes !== void 0 && x.setMemoryLimit(A.memoryLimitBytes), A.maxStackSizeBytes !== void 0 && x.setMaxStackSize(A.maxStackSizeBytes);
 	}
-	var bx, Cx, e0, Dx, b0, _0, C0, Q0, $0, S0, nx, ix, g0, T0, y0, H0, N, D0, T, n0, N0, d, w, I0, S, i0, ox, sx, J, ax, w0, lx, ux, R0, P0, F0, px, M0, kx, cx, qx, dx, O0, hx, mx = q0((() => {
+	var bx, Cx, b0, Dx, C0, Q0, D0, $0, S0, g0, nx, ix, T0, y0, H0, N0, N, n0, T, i0, I0, d, R, w0, S, o0, ox, sx, V, ax, R0, lx, ux, P0, M0, v0, px, O0, kx, cx, qx, dx, L0, hx, mx = d0((() => {
 		Ex(), bx = Object.defineProperty, Cx = (x, A) => {
 			for (var F in A) bx(x, F, {
 				get: A[F],
 				enumerable: !0
 			});
-		}, e0 = !1, Dx = {}, Cx(Dx, {
-			QuickJSAsyncifyError: () => $0,
-			QuickJSAsyncifySuspended: () => S0,
-			QuickJSEmptyGetOwnPropertyNames: () => y0,
+		}, b0 = !1, Dx = {}, Cx(Dx, {
+			QuickJSAsyncifyError: () => S0,
+			QuickJSAsyncifySuspended: () => g0,
+			QuickJSEmptyGetOwnPropertyNames: () => H0,
 			QuickJSEmscriptenModuleError: () => ix,
 			QuickJSHostRefInvalid: () => N,
-			QuickJSHostRefRangeExceeded: () => H0,
+			QuickJSHostRefRangeExceeded: () => N0,
 			QuickJSMemoryLeakDetected: () => nx,
-			QuickJSNotImplemented: () => Q0,
-			QuickJSPromisePending: () => T0,
-			QuickJSUnknownIntrinsic: () => g0,
-			QuickJSUnwrapError: () => b0,
-			QuickJSUseAfterFree: () => C0,
-			QuickJSWrongOwner: () => _0
-		}), b0 = class extends Error {
+			QuickJSNotImplemented: () => $0,
+			QuickJSPromisePending: () => y0,
+			QuickJSUnknownIntrinsic: () => T0,
+			QuickJSUnwrapError: () => C0,
+			QuickJSUseAfterFree: () => D0,
+			QuickJSWrongOwner: () => Q0
+		}), C0 = class extends Error {
 			constructor(x, A) {
 				let F = typeof x == "object" && x && "message" in x ? String(x.message) : String(x);
 				super(F), this.cause = x, this.context = A, this.name = "QuickJSUnwrapError";
 			}
-		}, _0 = class extends Error {
+		}, Q0 = class extends Error {
 			constructor() {
 				super(...arguments), this.name = "QuickJSWrongOwner";
 			}
-		}, C0 = class extends Error {
+		}, D0 = class extends Error {
 			constructor() {
 				super(...arguments), this.name = "QuickJSUseAfterFree";
 			}
-		}, Q0 = class extends Error {
+		}, $0 = class extends Error {
 			constructor() {
 				super(...arguments), this.name = "QuickJSNotImplemented";
 			}
-		}, $0 = class extends Error {
+		}, S0 = class extends Error {
 			constructor() {
 				super(...arguments), this.name = "QuickJSAsyncifyError";
 			}
-		}, S0 = class extends Error {
+		}, g0 = class extends Error {
 			constructor() {
 				super(...arguments), this.name = "QuickJSAsyncifySuspended";
 			}
@@ -274,19 +274,19 @@
 			constructor() {
 				super(...arguments), this.name = "QuickJSEmscriptenModuleError";
 			}
-		}, g0 = class extends TypeError {
+		}, T0 = class extends TypeError {
 			constructor() {
 				super(...arguments), this.name = "QuickJSUnknownIntrinsic";
 			}
-		}, T0 = class extends Error {
+		}, y0 = class extends Error {
 			constructor() {
 				super(...arguments), this.name = "QuickJSPromisePending";
 			}
-		}, y0 = class extends Error {
+		}, H0 = class extends Error {
 			constructor() {
 				super(...arguments), this.name = "QuickJSEmptyGetOwnPropertyNames";
 			}
-		}, H0 = class extends Error {
+		}, N0 = class extends Error {
 			constructor() {
 				super(...arguments), this.name = "QuickJSHostRefRangeExceeded";
 			}
@@ -294,15 +294,15 @@
 			constructor() {
 				super(...arguments), this.name = "QuickJSHostRefInvalid";
 			}
-		}, D0 = fx, D0.of = r8, T = class {
+		}, n0 = fx, n0.of = r8, T = class {
 			[Symbol.dispose]() {
 				return this.dispose();
 			}
-		}, n0 = Symbol.dispose ?? Symbol.for("Symbol.dispose"), N0 = T.prototype, N0[n0] || (N0[n0] = function() {
+		}, i0 = Symbol.dispose ?? Symbol.for("Symbol.dispose"), I0 = T.prototype, I0[i0] || (I0[i0] = function() {
 			return this.dispose();
 		}), d = class Kx extends T {
-			constructor(A, F, v, E) {
-				super(), this._value = A, this.copier = F, this.disposer = v, this._owner = E, this._alive = !0, this._constructorStack = e0 ? (/* @__PURE__ */ new Error("Lifetime constructed")).stack : void 0;
+			constructor(A, F, v, f) {
+				super(), this._value = A, this.copier = F, this.disposer = v, this._owner = f, this._alive = !0, this._constructorStack = b0 ? (/* @__PURE__ */ new Error("Lifetime constructed")).stack : void 0;
 			}
 			get alive() {
 				return this._alive;
@@ -335,11 +335,11 @@
 				this.assertAlive(), this.disposer && this.disposer(this._value), this._alive = !1;
 			}
 			assertAlive() {
-				if (!this.alive) throw this._constructorStack ? new C0(`Lifetime not alive
+				if (!this.alive) throw this._constructorStack ? new D0(`Lifetime not alive
 ${this._constructorStack}
-Lifetime used`) : new C0("Lifetime not alive");
+Lifetime used`) : new D0("Lifetime not alive");
 			}
-		}, w = class extends d {
+		}, R = class extends d {
 			constructor(x, A) {
 				super(x, void 0, void 0, A);
 			}
@@ -350,47 +350,47 @@ Lifetime used`) : new C0("Lifetime not alive");
 				return this;
 			}
 			dispose() {}
-		}, I0 = class extends d {
+		}, w0 = class extends d {
 			constructor(x, A, F, v) {
 				super(x, A, F, v);
 			}
 			dispose() {
 				this._alive = !1;
 			}
-		}, S = class c0 extends T {
+		}, S = class q0 extends T {
 			constructor() {
 				super(...arguments), this._disposables = new d(/* @__PURE__ */ new Set()), this.manage = (A) => (this._disposables.value.add(A), A);
 			}
 			static withScope(A) {
-				let F = new c0(), v;
+				let F = new q0(), v;
 				try {
 					return A(F);
-				} catch (E) {
-					throw v = E, E;
+				} catch (f) {
+					throw v = f, f;
 				} finally {
-					m0(F, v);
+					G0(F, v);
 				}
 			}
 			static withScopeMaybeAsync(A, F) {
 				return E8(void 0, function* (v) {
-					let E = new c0(), t;
+					let f = new q0(), t;
 					try {
-						return yield* v.of(F.call(A, v, E));
+						return yield* v.of(F.call(A, v, f));
 					} catch (b) {
 						throw t = b, b;
 					} finally {
-						m0(E, t);
+						G0(f, t);
 					}
 				});
 			}
 			static async withScopeAsync(A) {
-				let F = new c0(), v;
+				let F = new q0(), v;
 				try {
 					return await A(F);
-				} catch (E) {
-					throw v = E, E;
+				} catch (f) {
+					throw v = f, f;
 				} finally {
-					m0(F, v);
+					G0(F, v);
 				}
 			}
 			get alive() {
@@ -401,7 +401,7 @@ Lifetime used`) : new C0("Lifetime not alive");
 				for (let F of A) F.alive && F.dispose();
 				this._disposables.dispose();
 			}
-		}, i0 = class Ux extends T {
+		}, o0 = class Ux extends T {
 			static success(A) {
 				return new ox(A);
 			}
@@ -411,15 +411,15 @@ Lifetime used`) : new C0("Lifetime not alive");
 			static is(A) {
 				return A instanceof Ux;
 			}
-		}, ox = class extends i0 {
+		}, ox = class extends o0 {
 			constructor(x) {
 				super(), this.value = x;
 			}
 			get alive() {
-				return t0(this.value) ? this.value.alive : !0;
+				return e0(this.value) ? this.value.alive : !0;
 			}
 			dispose() {
-				t0(this.value) && this.value.dispose();
+				e0(this.value) && this.value.dispose();
 			}
 			unwrap() {
 				return this.value;
@@ -427,15 +427,15 @@ Lifetime used`) : new C0("Lifetime not alive");
 			unwrapOr(x) {
 				return this.value;
 			}
-		}, sx = class extends i0 {
+		}, sx = class extends o0 {
 			constructor(x, A) {
 				super(), this.error = x, this.onUnwrap = A;
 			}
 			get alive() {
-				return t0(this.error) ? this.error.alive : !0;
+				return e0(this.error) ? this.error.alive : !0;
 			}
 			dispose() {
-				t0(this.error) && this.error.dispose();
+				e0(this.error) && this.error.dispose();
 			}
 			unwrap() {
 				throw this.onUnwrap(this), this.error;
@@ -443,7 +443,7 @@ Lifetime used`) : new C0("Lifetime not alive");
 			unwrapOr(x) {
 				return x;
 			}
-		}, J = i0, ax = class extends T {
+		}, V = o0, ax = class extends T {
 			constructor(x) {
 				super(), this.resolve = (A) => {
 					this.resolveHandle.alive && (this.context.unwrapResult(this.context.callFunction(this.resolveHandle, this.context.undefined, A || this.context.undefined)).dispose(), this.disposeResolvers(), this.onSettled());
@@ -461,19 +461,19 @@ Lifetime used`) : new C0("Lifetime not alive");
 			disposeResolvers() {
 				this.resolveHandle.alive && this.resolveHandle.dispose(), this.rejectHandle.alive && this.rejectHandle.dispose();
 			}
-		}, w0 = class {
+		}, R0 = class {
 			constructor(x) {
 				this.module = x;
 			}
 			toPointerArray(x) {
-				let A = new Int32Array(x.map((E) => E.value)), F = A.length * A.BYTES_PER_ELEMENT, v = this.module._malloc(F);
-				return new Uint8Array(this.module.HEAPU8.buffer, v, F).set(new Uint8Array(A.buffer)), new d(v, void 0, (E) => this.module._free(E));
+				let A = new Int32Array(x.map((f) => f.value)), F = A.length * A.BYTES_PER_ELEMENT, v = this.module._malloc(F);
+				return new Uint8Array(this.module.HEAPU8.buffer, v, F).set(new Uint8Array(A.buffer)), new d(v, void 0, (f) => this.module._free(f));
 			}
 			newTypedArray(x, A) {
-				let F = new x(new Array(A).fill(0)), v = F.length * F.BYTES_PER_ELEMENT, E = this.module._malloc(v), t = new x(this.module.HEAPU8.buffer, E, A);
+				let F = new x(new Array(A).fill(0)), v = F.length * F.BYTES_PER_ELEMENT, f = this.module._malloc(v), t = new x(this.module.HEAPU8.buffer, f, A);
 				return t.set(F), new d({
 					typedArray: t,
-					ptr: E
+					ptr: f
 				}, void 0, (b) => this.module._free(b.ptr));
 			}
 			newMutablePointerArray(x) {
@@ -484,7 +484,7 @@ Lifetime used`) : new C0("Lifetime not alive");
 				return this.module.stringToUTF8(x, v, F), new d({
 					ptr: v,
 					strlen: A
-				}, void 0, (E) => this.module._free(E.ptr));
+				}, void 0, (f) => this.module._free(f.ptr));
 			}
 			newHeapBufferPointer(x) {
 				let A = x.byteLength, F = this.module._malloc(A);
@@ -553,42 +553,42 @@ Lifetime used`) : new C0("Lifetime not alive");
 			callIteratorMethod(x, A) {
 				let F = A ? this.context.callFunction(x, this.handle, A) : this.context.callFunction(x, this.handle);
 				if (F.error) return this.dispose(), { value: F };
-				let v = this.context.getProp(F.value, "done").consume((t) => this.context.dump(t)), E = this.context.getProp(F.value, "value");
+				let v = this.context.getProp(F.value, "done").consume((t) => this.context.dump(t)), f = this.context.getProp(F.value, "value");
 				return F.value.dispose(), v && this.dispose(), {
-					value: J.success(E),
+					value: V.success(f),
 					done: v
 				};
 			}
-		}, R0 = -2147483648, P0 = 2147483647, F0 = 0, px = class {
+		}, P0 = -2147483648, M0 = 2147483647, v0 = 0, px = class {
 			constructor() {
-				this.nextId = R0, this.freelist = [], this.groups = /* @__PURE__ */ new Map();
+				this.nextId = P0, this.freelist = [], this.groups = /* @__PURE__ */ new Map();
 			}
 			put(x) {
-				let A = this.allocateId(), F = G0(A), v = this.groups.get(F);
+				let A = this.allocateId(), F = _0(A), v = this.groups.get(F);
 				return v || (v = /* @__PURE__ */ new Map(), this.groups.set(F, v)), v.set(A, x), A;
 			}
 			get(x) {
-				if (x === F0) throw new N("no host reference id defined");
-				let A = G0(x), F = this.groups.get(A);
+				if (x === v0) throw new N("no host reference id defined");
+				let A = _0(x), F = this.groups.get(A);
 				if (!F) throw new N(`host reference id ${x} is not defined`);
 				let v = F.get(x);
 				if (!v) throw new N(`host reference id ${x} is not defined`);
 				return v;
 			}
 			delete(x) {
-				if (x === F0) throw new N("no host reference id defined");
-				let A = G0(x), F = this.groups.get(A);
+				if (x === v0) throw new N("no host reference id defined");
+				let A = _0(x), F = this.groups.get(A);
 				if (!F) throw new N(`host reference id ${x} is not defined`);
 				F.delete(x), F.size === 0 && this.groups.delete(A), this.freelist.push(x);
 			}
 			allocateId() {
 				if (this.freelist.length > 0) return this.freelist.shift();
-				if (this.nextId === F0 && this.nextId++, this.nextId > P0) throw new H0(`HostRefMap: too many host refs created without disposing. Max simultaneous host refs: ${P0 - R0}`);
+				if (this.nextId === v0 && this.nextId++, this.nextId > M0) throw new N0(`HostRefMap: too many host refs created without disposing. Max simultaneous host refs: ${M0 - P0}`);
 				return this.nextId++;
 			}
-		}, M0 = class extends T {
+		}, O0 = class extends T {
 			constructor(x, A, F) {
-				if (F === F0) throw new N("cannot create HostRef with undefined id");
+				if (F === v0) throw new N("cannot create HostRef with undefined id");
 				super(), this.runtime = x, this.handle = A, this.id = F;
 			}
 			get alive() {
@@ -600,7 +600,7 @@ Lifetime used`) : new C0("Lifetime not alive");
 			get value() {
 				return this.runtime.hostRefs.get(this.id);
 			}
-		}, kx = class extends w0 {
+		}, kx = class extends R0 {
 			constructor(x) {
 				super(x.module), this.scope = new S(), this.copyJSValue = (A) => this.ffi.QTS_DupValuePointer(this.ctx.value, A), this.freeJSValue = (A) => {
 					this.ffi.QTS_FreeValuePointer(this.ctx.value, A);
@@ -629,18 +629,18 @@ Lifetime used`) : new C0("Lifetime not alive");
 				return new d(x, this.copyJSValue, F, this.owner);
 			}
 			staticHeapValueHandle(x) {
-				return this.manage(this.heapValueHandle(x)), new w(x, this.owner);
+				return this.manage(this.heapValueHandle(x)), new R(x, this.owner);
 			}
 		}, cx = class extends T {
 			constructor(x) {
-				super(), this._undefined = void 0, this._null = void 0, this._false = void 0, this._true = void 0, this._global = void 0, this._BigInt = void 0, this._Symbol = void 0, this._SymbolIterator = void 0, this._SymbolAsyncIterator = void 0, this.cToHostCallbacks = { callFunction: (A, F, v, E, t) => {
+				super(), this._undefined = void 0, this._null = void 0, this._false = void 0, this._true = void 0, this._global = void 0, this._BigInt = void 0, this._Symbol = void 0, this._SymbolIterator = void 0, this._SymbolAsyncIterator = void 0, this.cToHostCallbacks = { callFunction: (A, F, v, f, t) => {
 					if (A !== this.ctx.value) throw new Error("QuickJSContext instance received C -> JS call with mismatched ctx");
 					let b = this.getFunction(t);
 					return S.withScopeMaybeAsync(this, function* (e, n) {
-						let m = n.manage(new I0(F, this.memory.copyJSValue, this.memory.freeJSValue, this.runtime)), c = new Array(v);
+						let m = n.manage(new w0(F, this.memory.copyJSValue, this.memory.freeJSValue, this.runtime)), c = new Array(v);
 						for (let s = 0; s < v; s++) {
-							let G = this.ffi.QTS_ArgvGetJSValueConstPointer(E, s);
-							c[s] = n.manage(new I0(G, this.memory.copyJSValue, this.memory.freeJSValue, this.runtime));
+							let G = this.ffi.QTS_ArgvGetJSValueConstPointer(f, s);
+							c[s] = n.manage(new w0(G, this.memory.copyJSValue, this.memory.freeJSValue, this.runtime));
 						}
 						try {
 							let s = yield* e(b.apply(m, c));
@@ -668,22 +668,22 @@ Lifetime used`) : new C0("Lifetime not alive");
 			get undefined() {
 				if (this._undefined) return this._undefined;
 				let x = this.ffi.QTS_GetUndefined();
-				return this._undefined = new w(x);
+				return this._undefined = new R(x);
 			}
 			get null() {
 				if (this._null) return this._null;
 				let x = this.ffi.QTS_GetNull();
-				return this._null = new w(x);
+				return this._null = new R(x);
 			}
 			get true() {
 				if (this._true) return this._true;
 				let x = this.ffi.QTS_GetTrue();
-				return this._true = new w(x);
+				return this._true = new R(x);
 			}
 			get false() {
 				if (this._false) return this._false;
 				let x = this.ffi.QTS_GetFalse();
-				return this._false = new w(x);
+				return this._false = new R(x);
 			}
 			get global() {
 				if (this._global) return this._global;
@@ -711,7 +711,7 @@ Lifetime used`) : new C0("Lifetime not alive");
 			newBigInt(x) {
 				if (!this._BigInt) {
 					let v = this.getProp(this.global, "BigInt");
-					this.memory.manage(v), this._BigInt = new w(v.value, this.runtime);
+					this.memory.manage(v), this._BigInt = new R(v.value, this.runtime);
 				}
 				let A = this._BigInt, F = String(x);
 				return this.newString(F).consume((v) => this.unwrapResult(this.callFunction(A, this.undefined, v)));
@@ -731,7 +731,7 @@ Lifetime used`) : new C0("Lifetime not alive");
 			}
 			newPromise(x) {
 				let A = S.withScope((F) => {
-					let v = F.manage(this.memory.newMutablePointerArray(2)), E = this.ffi.QTS_NewPromiseCapability(this.ctx.value, v.value.ptr), t = this.memory.heapValueHandle(E), [b, e] = Array.from(v.value.typedArray).map((n) => this.memory.heapValueHandle(n));
+					let v = F.manage(this.memory.newMutablePointerArray(2)), f = this.ffi.QTS_NewPromiseCapability(this.ctx.value, v.value.ptr), t = this.memory.heapValueHandle(f), [b, e] = Array.from(v.value.typedArray).map((n) => this.memory.heapValueHandle(n));
 					return new ax({
 						context: this,
 						promiseHandle: t,
@@ -762,7 +762,7 @@ Lifetime used`) : new C0("Lifetime not alive");
 				});
 			}
 			newFunctionWithOptions(x) {
-				let { name: A, length: F, isConstructor: v, fn: E } = x, t = this.runtime.hostRefs.put(E);
+				let { name: A, length: F, isConstructor: v, fn: f } = x, t = this.runtime.hostRefs.put(f);
 				try {
 					return this.memory.heapValueHandle(this.ffi.QTS_NewFunction(this.ctx.value, A ?? "", F, v, t));
 				} catch (b) {
@@ -777,14 +777,14 @@ Lifetime used`) : new C0("Lifetime not alive");
 				let A = this.runtime.hostRefs.put(x);
 				try {
 					let F = this.memory.heapValueHandle(this.ffi.QTS_NewHostRef(this.ctx.value, A));
-					return new M0(this.runtime, F, A);
+					return new O0(this.runtime, F, A);
 				} catch (F) {
 					throw this.runtime.hostRefs.delete(A), F;
 				}
 			}
 			toHostRef(x) {
 				let A = this.ffi.QTS_GetHostRefId(x.value);
-				if (A !== 0) return this.runtime.hostRefs.get(A), new M0(this.runtime, x.dup(), A);
+				if (A !== 0) return this.runtime.hostRefs.get(A), new O0(this.runtime, x.dup(), A);
 			}
 			unwrapHostRef(x) {
 				let A = this.ffi.QTS_GetHostRefId(x.value);
@@ -824,18 +824,18 @@ Lifetime used`) : new C0("Lifetime not alive");
 					value: x,
 					notAPromise: !0
 				};
-				if (A === j0.Pending) return {
+				if (A === t0.Pending) return {
 					type: "pending",
 					get error() {
-						return new T0("Cannot unwrap a pending promise");
+						return new y0("Cannot unwrap a pending promise");
 					}
 				};
 				let F = this.ffi.QTS_PromiseResult(this.ctx.value, x.value), v = this.memory.heapValueHandle(F);
-				if (A === j0.Fulfilled) return {
+				if (A === t0.Fulfilled) return {
 					type: "fulfilled",
 					value: v
 				};
-				if (A === j0.Rejected) return {
+				if (A === t0.Rejected) return {
 					type: "rejected",
 					error: v
 				};
@@ -844,35 +844,35 @@ Lifetime used`) : new C0("Lifetime not alive");
 			resolvePromise(x) {
 				this.runtime.assertOwned(x);
 				let A = S.withScope((F) => {
-					let v = F.manage(this.getProp(this.global, "Promise")), E = F.manage(this.getProp(v, "resolve"));
-					return this.callFunction(E, v, x);
+					let v = F.manage(this.getProp(this.global, "Promise")), f = F.manage(this.getProp(v, "resolve"));
+					return this.callFunction(f, v, x);
 				});
 				return A.error ? Promise.resolve(A) : new Promise((F) => {
 					S.withScope((v) => {
-						let E = v.manage(this.newFunction("resolve", (n) => {
+						let f = v.manage(this.newFunction("resolve", (n) => {
 							F(this.success(n && n.dup()));
 						})), t = v.manage(this.newFunction("reject", (n) => {
 							F(this.fail(n && n.dup()));
 						})), b = v.manage(A.value), e = v.manage(this.getProp(b, "then"));
-						this.callFunction(e, b, E, t).unwrap().dispose();
+						this.callFunction(e, b, f, t).unwrap().dispose();
 					});
 				});
 			}
-			isEqual(x, A, F = x0.IsStrictlyEqual) {
+			isEqual(x, A, F = A0.IsStrictlyEqual) {
 				if (x === A) return !0;
 				this.runtime.assertOwned(x), this.runtime.assertOwned(A);
 				let v = this.ffi.QTS_IsEqual(this.ctx.value, x.value, A.value, F);
-				if (v === -1) throw new Q0("WASM variant does not expose equality");
+				if (v === -1) throw new $0("WASM variant does not expose equality");
 				return !!v;
 			}
 			eq(x, A) {
-				return this.isEqual(x, A, x0.IsStrictlyEqual);
+				return this.isEqual(x, A, A0.IsStrictlyEqual);
 			}
 			sameValue(x, A) {
-				return this.isEqual(x, A, x0.IsSameValue);
+				return this.isEqual(x, A, A0.IsSameValue);
 			}
 			sameValueZero(x, A) {
-				return this.isEqual(x, A, x0.IsSameValueZero);
+				return this.isEqual(x, A, A0.IsSameValueZero);
 			}
 			getProp(x, A) {
 				this.runtime.assertOwned(x);
@@ -888,19 +888,19 @@ Lifetime used`) : new C0("Lifetime not alive");
 			}) {
 				this.runtime.assertOwned(x), x.value;
 				let F = e8(A);
-				if (F === 0) throw new y0("No options set, will return an empty array");
+				if (F === 0) throw new H0("No options set, will return an empty array");
 				return S.withScope((v) => {
-					let E = v.manage(this.memory.newMutablePointerArray(1)), t = this.ffi.QTS_GetOwnPropertyNames(this.ctx.value, E.value.ptr, this.uint32Out.value.ptr, x.value, F);
+					let f = v.manage(this.memory.newMutablePointerArray(1)), t = this.ffi.QTS_GetOwnPropertyNames(this.ctx.value, f.value.ptr, this.uint32Out.value.ptr, x.value, F);
 					if (t) return this.fail(this.memory.heapValueHandle(t));
-					let b = this.uint32Out.value.typedArray[0], e = E.value.typedArray[0], n = new Uint32Array(this.module.HEAP8.buffer, e, b), m = Array.from(n).map((c) => this.memory.heapValueHandle(c));
+					let b = this.uint32Out.value.typedArray[0], e = f.value.typedArray[0], n = new Uint32Array(this.module.HEAP8.buffer, e, b), m = Array.from(n).map((c) => this.memory.heapValueHandle(c));
 					return this.ffi.QTS_FreeVoidPointer(this.ctx.value, e), this.success(f8(m));
 				});
 			}
 			getIterator(x) {
 				let A = this._SymbolIterator ?? (this._SymbolIterator = this.memory.manage(this.getWellKnownSymbol("iterator")));
 				return S.withScope((F) => {
-					let v = F.manage(this.getProp(x, A)), E = this.callFunction(v, x);
-					return E.error ? E : this.success(new ux(E.value, this));
+					let v = F.manage(this.getProp(x, A)), f = this.callFunction(v, x);
+					return f.error ? f : this.success(new ux(f.value, this));
 				});
 			}
 			setProp(x, A, F) {
@@ -908,14 +908,14 @@ Lifetime used`) : new C0("Lifetime not alive");
 			}
 			defineProp(x, A, F) {
 				this.runtime.assertOwned(x), S.withScope((v) => {
-					let E = v.manage(this.borrowPropertyKey(A)), t = F.value || this.undefined, b = !!F.configurable, e = !!F.enumerable, n = !!F.value, m = F.get ? v.manage(this.newFunction(F.get.name, F.get)) : this.undefined, c = F.set ? v.manage(this.newFunction(F.set.name, F.set)) : this.undefined;
-					this.ffi.QTS_DefineProp(this.ctx.value, x.value, E.value, t.value, m.value, c.value, b, e, n);
+					let f = v.manage(this.borrowPropertyKey(A)), t = F.value || this.undefined, b = !!F.configurable, e = !!F.enumerable, n = !!F.value, m = F.get ? v.manage(this.newFunction(F.get.name, F.get)) : this.undefined, c = F.set ? v.manage(this.newFunction(F.set.name, F.set)) : this.undefined;
+					this.ffi.QTS_DefineProp(this.ctx.value, x.value, f.value, t.value, m.value, c.value, b, e, n);
 				});
 			}
 			callFunction(x, A, ...F) {
 				this.runtime.assertOwned(x);
-				let v, E = F[0];
-				E === void 0 || Array.isArray(E) ? v = E ?? [] : v = F;
+				let v, f = F[0];
+				f === void 0 || Array.isArray(f) ? v = f ?? [] : v = F;
 				let t = this.memory.toPointerArray(v).consume((e) => this.ffi.QTS_Call(this.ctx.value, x.value, A.value, v.length, e.value)), b = this.ffi.QTS_ResolveException(this.ctx.value, t);
 				return b ? (this.ffi.QTS_FreeValuePointer(this.ctx.value, t), this.fail(this.memory.heapValueHandle(b))) : this.success(this.memory.heapValueHandle(t));
 			}
@@ -923,14 +923,14 @@ Lifetime used`) : new C0("Lifetime not alive");
 				return this.getProp(x, A).consume((v) => this.callFunction(v, x, F));
 			}
 			evalCode(x, A = "eval.js", F) {
-				let v = F === void 0 ? 1 : 0, E = t8(F), t = this.memory.newHeapCharPointer(x).consume((e) => this.ffi.QTS_Eval(this.ctx.value, e.value.ptr, e.value.strlen, A, v, E)), b = this.ffi.QTS_ResolveException(this.ctx.value, t);
+				let v = F === void 0 ? 1 : 0, f = t8(F), t = this.memory.newHeapCharPointer(x).consume((e) => this.ffi.QTS_Eval(this.ctx.value, e.value.ptr, e.value.strlen, A, v, f)), b = this.ffi.QTS_ResolveException(this.ctx.value, t);
 				return b ? (this.ffi.QTS_FreeValuePointer(this.ctx.value, t), this.fail(this.memory.heapValueHandle(b))) : this.success(this.memory.heapValueHandle(t));
 			}
 			throw(x) {
 				return this.errorToHandle(x).consume((A) => this.ffi.QTS_Throw(this.ctx.value, A.value));
 			}
 			borrowPropertyKey(x) {
-				return typeof x == "number" ? this.newNumber(x) : typeof x == "string" ? this.newString(x) : new w(x.value, this.runtime);
+				return typeof x == "number" ? this.newNumber(x) : typeof x == "string" ? this.newString(x) : new R(x.value, this.runtime);
 			}
 			getMemory(x) {
 				if (x === this.rt.value) return this.memory;
@@ -965,13 +965,13 @@ Lifetime used`) : new C0("Lifetime not alive");
 				if (x.error) {
 					let A = "context" in x.error ? x.error.context : this, F = x.error.consume((v) => this.dump(v));
 					if (F && typeof F == "object" && typeof F.message == "string") {
-						let { message: v, name: E, stack: t, ...b } = F, e = new b0(F, A);
-						typeof E == "string" && (e.name = F.name), e.message = v;
+						let { message: v, name: f, stack: t, ...b } = F, e = new C0(F, A);
+						typeof f == "string" && (e.name = F.name), e.message = v;
 						let n = e.stack;
-						throw typeof t == "string" && (e.stack = `${E}: ${v}
+						throw typeof t == "string" && (e.stack = `${f}: ${v}
 ${F.stack}Host: ${n}`), Object.assign(e, b), e;
 					}
-					throw new b0(F);
+					throw new C0(F);
 				}
 				return x.value;
 			}
@@ -995,10 +995,10 @@ ${F.stack}Host: ${n}`), Object.assign(e, b), e;
 				return this.memory.heapValueHandle(A);
 			}
 			success(x) {
-				return J.success(x);
+				return V.success(x);
 			}
 			fail(x) {
-				return J.fail(x, (A) => this.unwrapResult(A));
+				return V.fail(x, (A) => this.unwrapResult(A));
 			}
 		}, qx = class extends T {
 			constructor(x) {
@@ -1013,13 +1013,13 @@ ${F.stack}Host: ${n}`), Object.assign(e, b), e;
 						if (!F) throw new Error("QuickJSContext had no interrupt handler");
 						return F(this) ? 1 : 0;
 					},
-					loadModuleSource: jx(this, function* (A, F, v, E) {
+					loadModuleSource: jx(this, function* (A, F, v, f) {
 						let t = this.moduleLoader;
 						if (!t) throw new Error("Runtime has no module loader");
 						if (F !== this.rt.value) throw new Error("Runtime pointer mismatch");
 						let b = this.contextMap.get(v) ?? this.newContext({ contextPointer: v });
 						try {
-							let e = yield* A(t(E, b));
+							let e = yield* A(t(f, b));
 							if (typeof e == "object" && "error" in e && e.error) throw this.debugLog("cToHostLoadModule: loader returned error", e.error), e.error;
 							let n = typeof e == "string" ? e : "value" in e ? e.value : e;
 							return this.memory.newHeapCharPointer(n).value.ptr;
@@ -1027,13 +1027,13 @@ ${F.stack}Host: ${n}`), Object.assign(e, b), e;
 							return this.debugLog("cToHostLoadModule: caught error", e), b.throw(e), 0;
 						}
 					}),
-					normalizeModule: jx(this, function* (A, F, v, E, t) {
+					normalizeModule: jx(this, function* (A, F, v, f, t) {
 						let b = this.moduleNormalizer;
 						if (!b) throw new Error("Runtime has no module normalizer");
 						if (F !== this.rt.value) throw new Error("Runtime pointer mismatch");
 						let e = this.contextMap.get(v) ?? this.newContext({ contextPointer: v });
 						try {
-							let n = yield* A(b(E, t, e));
+							let n = yield* A(b(f, t, e));
 							if (typeof n == "object" && "error" in n && n.error) throw this.debugLog("cToHostNormalizeModule: normalizer returned error", n.error), n.error;
 							let m = typeof n == "string" ? n : n.value;
 							return e.getMemory(this.rt.value).newHeapCharPointer(m).value.ptr;
@@ -1041,7 +1041,7 @@ ${F.stack}Host: ${n}`), Object.assign(e, b), e;
 							return this.debugLog("normalizeModule: caught error", n), e.throw(n), 0;
 						}
 					})
-				}, x.ownedLifetimes?.forEach((A) => this.scope.manage(A)), this.module = x.module, this.memory = new w0(this.module), this.ffi = x.ffi, this.rt = x.rt, this.callbacks = x.callbacks, this.scope.manage(this.rt), this.callbacks.setRuntimeCallbacks(this.rt.value, this.cToHostCallbacks), this.executePendingJobs = this.executePendingJobs.bind(this), e0 && this.setDebugMode(!0);
+				}, x.ownedLifetimes?.forEach((A) => this.scope.manage(A)), this.module = x.module, this.memory = new R0(this.module), this.ffi = x.ffi, this.rt = x.rt, this.callbacks = x.callbacks, this.scope.manage(this.rt), this.callbacks.setRuntimeCallbacks(this.rt.value, this.cToHostCallbacks), this.executePendingJobs = this.executePendingJobs.bind(this), b0 && this.setDebugMode(!0);
 			}
 			get alive() {
 				return this.scope.alive;
@@ -1050,8 +1050,8 @@ ${F.stack}Host: ${n}`), Object.assign(e, b), e;
 				return this.scope.dispose();
 			}
 			newContext(x = {}) {
-				let A = j8(x.intrinsics), F = new d(x.contextPointer || this.ffi.QTS_NewContext(this.rt.value, A), void 0, (E) => {
-					this.contextMap.delete(E), this.callbacks.deleteContext(E), this.ffi.QTS_FreeContext(E);
+				let A = j8(x.intrinsics), F = new d(x.contextPointer || this.ffi.QTS_NewContext(this.rt.value, A), void 0, (f) => {
+					this.contextMap.delete(f), this.callbacks.deleteContext(f), this.ffi.QTS_FreeContext(f);
 				}), v = new cx({
 					module: this.module,
 					ctx: F,
@@ -1081,14 +1081,14 @@ ${F.stack}Host: ${n}`), Object.assign(e, b), e;
 			}
 			executePendingJobs(x = -1) {
 				let A = this.memory.newMutablePointerArray(1), F = this.ffi.QTS_ExecutePendingJob(this.rt.value, x ?? -1, A.value.ptr), v = A.value.typedArray[0];
-				if (A.dispose(), v === 0) return this.ffi.QTS_FreeValuePointerRuntime(this.rt.value, F), J.success(0);
-				let E = this.contextMap.get(v) ?? this.newContext({ contextPointer: v }), t = E.getMemory(this.rt.value).heapValueHandle(F);
-				if (E.typeof(t) === "number") {
-					let b = E.getNumber(t);
-					return t.dispose(), J.success(b);
+				if (A.dispose(), v === 0) return this.ffi.QTS_FreeValuePointerRuntime(this.rt.value, F), V.success(0);
+				let f = this.contextMap.get(v) ?? this.newContext({ contextPointer: v }), t = f.getMemory(this.rt.value).heapValueHandle(F);
+				if (f.typeof(t) === "number") {
+					let b = f.getNumber(t);
+					return t.dispose(), V.success(b);
 				} else {
-					let b = Object.assign(t, { context: E });
-					return J.fail(b, (e) => E.unwrapResult(e));
+					let b = Object.assign(t, { context: f });
+					return V.fail(b, (e) => f.unwrapResult(e));
 				}
 			}
 			setMemoryLimit(x) {
@@ -1107,7 +1107,7 @@ ${F.stack}Host: ${n}`), Object.assign(e, b), e;
 				this.ffi.QTS_RuntimeSetMaxStackSize(this.rt.value, x);
 			}
 			assertOwned(x) {
-				if (x.owner && x.owner.rt !== this.rt) throw new _0(`Handle is not owned by this runtime: ${x.owner.rt.value} != ${this.rt.value}`);
+				if (x.owner && x.owner.rt !== this.rt) throw new Q0(`Handle is not owned by this runtime: ${x.owner.rt.value} != ${this.rt.value}`);
 			}
 			setDebugMode(x) {
 				this._debugMode = x, this.ffi.DEBUG && this.rt.alive && this.ffi.QTS_SetDebugLogEnabled(this.rt.value, x ? 1 : 0);
@@ -1128,19 +1128,19 @@ ${F.stack}Host: ${n}`), Object.assign(e, b), e;
 			constructor(x) {
 				this.freeHostRef = x.freeHostRef, this.callFunction = x.callFunction, this.shouldInterrupt = x.shouldInterrupt, this.loadModuleSource = x.loadModuleSource, this.normalizeModule = x.normalizeModule;
 			}
-		}, O0 = class {
+		}, L0 = class {
 			constructor(x) {
 				this.contextCallbacks = /* @__PURE__ */ new Map(), this.runtimeCallbacks = /* @__PURE__ */ new Map(), this.suspendedCount = 0, this.cToHostCallbacks = new dx({
 					freeHostRef: (A, F, v) => {
-						let E = this.runtimeCallbacks.get(F);
-						if (!E) throw new Error(`QuickJSRuntime(rt = ${F}) not found when trying to free HostRef(id = ${v})`);
-						E.freeHostRef(F, v);
+						let f = this.runtimeCallbacks.get(F);
+						if (!f) throw new Error(`QuickJSRuntime(rt = ${F}) not found when trying to free HostRef(id = ${v})`);
+						f.freeHostRef(F, v);
 					},
-					callFunction: (A, F, v, E, t, b) => this.handleAsyncify(A, () => {
+					callFunction: (A, F, v, f, t, b) => this.handleAsyncify(A, () => {
 						try {
 							let e = this.contextCallbacks.get(F);
 							if (!e) throw new Error(`QuickJSContext(ctx = ${F}) not found for C function call "${b}"`);
-							return e.callFunction(F, v, E, t, b);
+							return e.callFunction(F, v, f, t, b);
 						} catch (e) {
 							return console.error("[C to host error: returning null]", e), 0;
 						}
@@ -1154,24 +1154,24 @@ ${F.stack}Host: ${n}`), Object.assign(e, b), e;
 							return console.error("[C to host interrupt: returning error]", v), 1;
 						}
 					}),
-					loadModuleSource: (A, F, v, E) => this.handleAsyncify(A, () => {
+					loadModuleSource: (A, F, v, f) => this.handleAsyncify(A, () => {
 						try {
 							let t = this.runtimeCallbacks.get(F);
 							if (!t) throw new Error(`QuickJSRuntime(rt = ${F}) not found for C module loader`);
 							let b = t.loadModuleSource;
 							if (!b) throw new Error(`QuickJSRuntime(rt = ${F}) does not support module loading`);
-							return b(F, v, E);
+							return b(F, v, f);
 						} catch (t) {
 							return console.error("[C to host module loader error: returning null]", t), 0;
 						}
 					}),
-					normalizeModule: (A, F, v, E, t) => this.handleAsyncify(A, () => {
+					normalizeModule: (A, F, v, f, t) => this.handleAsyncify(A, () => {
 						try {
 							let b = this.runtimeCallbacks.get(F);
 							if (!b) throw new Error(`QuickJSRuntime(rt = ${F}) not found for C module loader`);
 							let e = b.normalizeModule;
 							if (!e) throw new Error(`QuickJSRuntime(rt = ${F}) does not support module loading`);
-							return e(F, v, E, t);
+							return e(F, v, f, t);
 						} catch (b) {
 							return console.error("[C to host module loader error: returning null]", b), 0;
 						}
@@ -1193,20 +1193,20 @@ ${F.stack}Host: ${n}`), Object.assign(e, b), e;
 			handleAsyncify(x, A) {
 				if (x) return x.handleSleep((v) => {
 					try {
-						let E = A();
-						if (!(E instanceof Promise)) {
-							A0("asyncify.handleSleep: not suspending:", E), v(E);
+						let f = A();
+						if (!(f instanceof Promise)) {
+							F0("asyncify.handleSleep: not suspending:", f), v(f);
 							return;
 						}
-						if (this.suspended) throw new $0(`Already suspended at: ${this.suspended.stack}
+						if (this.suspended) throw new S0(`Already suspended at: ${this.suspended.stack}
 Attempted to suspend at:`);
-						this.suspended = new S0(`(${this.suspendedCount++})`), A0("asyncify.handleSleep: suspending:", this.suspended), E.then((t) => {
-							this.suspended = void 0, A0("asyncify.handleSleep: resolved:", t), v(t);
+						this.suspended = new g0(`(${this.suspendedCount++})`), F0("asyncify.handleSleep: suspending:", this.suspended), f.then((t) => {
+							this.suspended = void 0, F0("asyncify.handleSleep: resolved:", t), v(t);
 						}, (t) => {
-							A0("asyncify.handleSleep: rejected:", t), console.error("QuickJS: cannot handle error in suspended function", t), this.suspended = void 0;
+							F0("asyncify.handleSleep: rejected:", t), console.error("QuickJS: cannot handle error in suspended function", t), this.suspended = void 0;
 						});
-					} catch (E) {
-						throw A0("asyncify.handleSleep: error:", E), this.suspended = void 0, E;
+					} catch (f) {
+						throw F0("asyncify.handleSleep: error:", f), this.suspended = void 0, f;
 					}
 				});
 				let F = A();
@@ -1215,7 +1215,7 @@ Attempted to suspend at:`);
 			}
 		}, hx = class {
 			constructor(x, A) {
-				this.module = x, this.ffi = A, this.callbacks = new O0(x);
+				this.module = x, this.ffi = A, this.callbacks = new L0(x);
 			}
 			newRuntime(x = {}) {
 				let A = new d(this.ffi.QTS_NewRuntime(), void 0, (v) => {
@@ -1239,9 +1239,9 @@ Attempted to suspend at:`);
 				return S.withScope((F) => {
 					let v = F.manage(this.newContext());
 					ex(v.runtime, A);
-					let E = v.evalCode(x, "eval.js");
-					if (A.memoryLimitBytes !== void 0 && v.runtime.setMemoryLimit(-1), E.error) throw v.dump(F.manage(E.error));
-					return v.dump(F.manage(E.value));
+					let f = v.evalCode(x, "eval.js");
+					if (A.memoryLimitBytes !== void 0 && v.runtime.setMemoryLimit(-1), f.error) throw v.dump(F.manage(f.error));
+					return v.dump(F.manage(f.value));
 				});
 			}
 			getWasmMemory() {
@@ -1254,29 +1254,29 @@ Attempted to suspend at:`);
 			}
 		};
 	})), C8 = A8({
-		QuickJSModuleCallbacks: () => O0,
+		QuickJSModuleCallbacks: () => L0,
 		QuickJSWASMModule: () => hx,
 		applyBaseRuntimeOptions: () => tx,
 		applyModuleEvalRuntimeOptions: () => ex
-	}), D8 = q0((() => {
+	}), D8 = d0((() => {
 		mx();
 	}));
 	mx(), Ex();
 	async function n8(x) {
-		let A = L0(await x), [F, v, { QuickJSWASMModule: E }] = await Promise.all([
-			A.importModuleLoader().then(L0),
+		let A = J0(await x), [F, v, { QuickJSWASMModule: f }] = await Promise.all([
+			A.importModuleLoader().then(J0),
 			A.importFFI(),
-			Promise.resolve().then(() => (D8(), C8)).then(L0)
+			Promise.resolve().then(() => (D8(), C8)).then(J0)
 		]), t = await F();
-		return t.type = "sync", new E(t, new v(t));
+		return t.type = "sync", new f(t, new v(t));
 	}
-	function L0(x) {
+	function J0(x) {
 		return x && "default" in x && x.default ? x.default && "default" in x.default && x.default.default ? x.default.default : x.default : x;
 	}
 	var i8 = vx(((x, A) => {
 		A.exports = {};
 	})), s8 = v8(vx(((x, A) => {
-		var F = Object.create, v = Object.defineProperty, E = Object.getOwnPropertyDescriptor, t = Object.getOwnPropertyNames, b = Object.getPrototypeOf, e = Object.prototype.hasOwnProperty, n = (D, i, a) => i in D ? v(D, i, {
+		var F = Object.create, v = Object.defineProperty, f = Object.getOwnPropertyDescriptor, t = Object.getOwnPropertyNames, b = Object.getPrototypeOf, e = Object.prototype.hasOwnProperty, n = (D, i, a) => i in D ? v(D, i, {
 			enumerable: !0,
 			configurable: !0,
 			writable: !0,
@@ -1290,20 +1290,20 @@ Attempted to suspend at:`);
 				get: i[a],
 				enumerable: !0
 			});
-		}, G = (D, i, a, p) => {
+		}, G = (D, i, a, k) => {
 			if (i && typeof i == "object" || typeof i == "function") for (let Q of t(i)) !e.call(D, Q) && Q !== a && v(D, Q, {
 				get: () => i[Q],
-				enumerable: !(p = E(i, Q)) || p.enumerable
+				enumerable: !(k = f(i, Q)) || k.enumerable
 			});
 			return D;
 		}, y = (D, i, a) => (a = D != null ? F(b(D)) : {}, G(i || !D || !D.__esModule ? v(a, "default", {
 			value: D,
 			enumerable: !0
-		}) : a, D)), H = (D) => G(v({}, "__esModule", { value: !0 }), D), v0 = (D, i, a) => (n(D, typeof i != "symbol" ? i + "" : i, a), a), U = {};
-		s(U, { QuickJSFFI: () => k });
-		var k, B0 = m({ "src/ffi.ts"() {
+		}) : a, D)), H = (D) => G(v({}, "__esModule", { value: !0 }), D), B0 = (D, i, a) => (n(D, typeof i != "symbol" ? i + "" : i, a), a), X = {};
+		s(X, { QuickJSFFI: () => p });
+		var p, r0 = m({ "src/ffi.ts"() {
 			"use strict";
-			k = class {
+			p = class {
 				constructor(D) {
 					this.module = D, this.DEBUG = !1, this.QTS_Throw = this.module.cwrap("QTS_Throw", "number", ["number", "number"]), this.QTS_NewError = this.module.cwrap("QTS_NewError", "number", ["number"]), this.QTS_RuntimeSetMemoryLimit = this.module.cwrap("QTS_RuntimeSetMemoryLimit", null, ["number", "number"]), this.QTS_RuntimeComputeMemoryUsage = this.module.cwrap("QTS_RuntimeComputeMemoryUsage", "number", ["number", "number"]), this.QTS_RuntimeDumpMemoryUsage = this.module.cwrap("QTS_RuntimeDumpMemoryUsage", "number", ["number"]), this.QTS_RecoverableLeakCheck = this.module.cwrap("QTS_RecoverableLeakCheck", "number", []), this.QTS_BuildIsSanitizeLeak = this.module.cwrap("QTS_BuildIsSanitizeLeak", "number", []), this.QTS_RuntimeSetMaxStackSize = this.module.cwrap("QTS_RuntimeSetMaxStackSize", null, ["number", "number"]), this.QTS_GetUndefined = this.module.cwrap("QTS_GetUndefined", "number", []), this.QTS_GetNull = this.module.cwrap("QTS_GetNull", "number", []), this.QTS_GetFalse = this.module.cwrap("QTS_GetFalse", "number", []), this.QTS_GetTrue = this.module.cwrap("QTS_GetTrue", "number", []), this.QTS_NewHostRef = this.module.cwrap("QTS_NewHostRef", "number", ["number", "number"]), this.QTS_GetHostRefId = this.module.cwrap("QTS_GetHostRefId", "number", ["number"]), this.QTS_NewRuntime = this.module.cwrap("QTS_NewRuntime", "number", []), this.QTS_FreeRuntime = this.module.cwrap("QTS_FreeRuntime", null, ["number"]), this.QTS_NewContext = this.module.cwrap("QTS_NewContext", "number", ["number", "number"]), this.QTS_FreeContext = this.module.cwrap("QTS_FreeContext", null, ["number"]), this.QTS_FreeValuePointer = this.module.cwrap("QTS_FreeValuePointer", null, ["number", "number"]), this.QTS_FreeValuePointerRuntime = this.module.cwrap("QTS_FreeValuePointerRuntime", null, ["number", "number"]), this.QTS_FreeVoidPointer = this.module.cwrap("QTS_FreeVoidPointer", null, ["number", "number"]), this.QTS_FreeCString = this.module.cwrap("QTS_FreeCString", null, ["number", "number"]), this.QTS_DupValuePointer = this.module.cwrap("QTS_DupValuePointer", "number", ["number", "number"]), this.QTS_NewObject = this.module.cwrap("QTS_NewObject", "number", ["number"]), this.QTS_NewObjectProto = this.module.cwrap("QTS_NewObjectProto", "number", ["number", "number"]), this.QTS_NewArray = this.module.cwrap("QTS_NewArray", "number", ["number"]), this.QTS_NewArrayBuffer = this.module.cwrap("QTS_NewArrayBuffer", "number", [
 						"number",
@@ -1377,43 +1377,43 @@ Attempted to suspend at:`);
 					]), this.QTS_ArgvGetJSValueConstPointer = this.module.cwrap("QTS_ArgvGetJSValueConstPointer", "number", ["number", "number"]), this.QTS_RuntimeEnableInterruptHandler = this.module.cwrap("QTS_RuntimeEnableInterruptHandler", null, ["number"]), this.QTS_RuntimeDisableInterruptHandler = this.module.cwrap("QTS_RuntimeDisableInterruptHandler", null, ["number"]), this.QTS_RuntimeEnableModuleLoader = this.module.cwrap("QTS_RuntimeEnableModuleLoader", null, ["number", "number"]), this.QTS_RuntimeDisableModuleLoader = this.module.cwrap("QTS_RuntimeDisableModuleLoader", null, ["number"]), this.QTS_bjson_encode = this.module.cwrap("QTS_bjson_encode", "number", ["number", "number"]), this.QTS_bjson_decode = this.module.cwrap("QTS_bjson_decode", "number", ["number", "number"]);
 				}
 			};
-		} }), V = c({ "dist/emscripten-module.cjs"(D, i) {
+		} }), Z = c({ "dist/emscripten-module.cjs"(D, i) {
 			"use strict";
 			var a = (() => {
-				var p = globalThis.document?.currentScript?.src;
+				var k = globalThis.document?.currentScript?.src;
 				return async function(Q = {}) {
-					var Y, f = Q, V0 = !!globalThis.window, $x = !!globalThis.WorkerGlobalScope, k8 = globalThis.process?.versions?.node && globalThis.process?.type != "renderer";
-					function s0(r) {
+					var I, E = Q, W = !!globalThis.window, $x = !!globalThis.WorkerGlobalScope, k8 = globalThis.process?.versions?.node && globalThis.process?.type != "renderer";
+					function a0(r) {
 						r = { log: r || function() {} };
-						for (let j of s0.Pa) j(r);
-						return f.quickJSEmscriptenExtensions = r;
+						for (let j of a0.Pa) j(r);
+						return E.quickJSEmscriptenExtensions = r;
 					}
-					s0.Pa = [], f.quickjsEmscriptenInit = s0, s0.Pa.push((r) => {
+					a0.Pa = [], E.quickjsEmscriptenInit = a0, a0.Pa.push((r) => {
 						r.getWasmMemory = function() {
-							return Z;
+							return K;
 						};
 					});
-					var Z0 = "./this.program", a0 = (r, j) => {
+					var Z0 = "./this.program", l0 = (r, j) => {
 						throw j;
 					};
-					if (typeof __filename < "u" ? p = __filename : $x && (p = self.location.href), k8) i8(), 1 < process.argv.length && (Z0 = process.argv[1].replace(/\\/g, "/")), process.argv.slice(2), a0 = (r, j) => {
+					if (typeof __filename < "u" ? k = __filename : $x && (k = self.location.href), k8) i8(), 1 < process.argv.length && (Z0 = process.argv[1].replace(/\\/g, "/")), process.argv.slice(2), l0 = (r, j) => {
 						throw process.exitCode = r, j;
 					};
-					else if (V0 || $x) try {
-						new URL(".", p);
+					else if (W || $x) try {
+						new URL(".", k);
 					} catch {}
-					var Sx = console.log.bind(console), l0 = console.error.bind(console), u0 = !1, K0;
+					var Sx = console.log.bind(console), u0 = console.error.bind(console), p0 = !1, K0;
 					function c8(r) {
 						for (var j = 0, B = r.length, C = new Uint8Array(B), o; j < B; ++j) o = r.charCodeAt(j), C[j] = ~o >> 8 & o;
 						return C;
 					}
-					var gx, Tx, yx, W, $, R, Hx = !1;
+					var gx, Tx, yx, z, $, P, Hx = !1;
 					function Nx() {
-						var r = Z.buffer;
-						f.HEAP8 = yx = new Int8Array(r), new Int16Array(r), f.HEAPU8 = W = new Uint8Array(r), new Uint16Array(r), $ = new Int32Array(r), R = new Uint32Array(r), new Float32Array(r), new Float64Array(r), new BigInt64Array(r), new BigUint64Array(r);
+						var r = K.buffer;
+						E.HEAP8 = yx = new Int8Array(r), new Int16Array(r), E.HEAPU8 = z = new Uint8Array(r), new Uint16Array(r), $ = new Int32Array(r), P = new Uint32Array(r), new Float32Array(r), new Float64Array(r), new BigInt64Array(r), new BigUint64Array(r);
 					}
 					function U0(r) {
-						throw f.onAbort?.(r), r = "Aborted(" + r + ")", l0(r), u0 = !0, r = new WebAssembly.RuntimeError(r + ". Build with -sASSERTIONS for more info."), Tx?.(r), r;
+						throw E.onAbort?.(r), r = "Aborted(" + r + ")", u0(r), p0 = !0, r = new WebAssembly.RuntimeError(r + ". Build with -sASSERTIONS for more info."), Tx?.(r), r;
 					}
 					var X0;
 					async function q8(r) {
@@ -1425,7 +1425,7 @@ Attempted to suspend at:`);
 							var B = await q8(j);
 							return await WebAssembly.instantiate(B, r);
 						} catch (C) {
-							l0(`failed to asynchronously prepare wasm: ${C}`), U0(C);
+							u0(`failed to asynchronously prepare wasm: ${C}`), U0(C);
 						}
 					}
 					async function h8(r) {
@@ -1433,19 +1433,19 @@ Attempted to suspend at:`);
 					}
 					class Y0 {
 						constructor(j) {
-							v0(this, "name", "ExitStatus"), this.message = `Program terminated with exit(${j})`, this.status = j;
+							B0(this, "name", "ExitStatus"), this.message = `Program terminated with exit(${j})`, this.status = j;
 						}
 					}
 					for (var Ix = (r) => {
-						for (; 0 < r.length;) r.shift()(f);
+						for (; 0 < r.length;) r.shift()(E);
 					}, wx = [], Rx = [], m8 = () => {
-						var r = f.preRun.shift();
+						var r = E.preRun.shift();
 						Rx.push(r);
-					}, p0 = !0, Z, Px = new TextDecoder(), Mx = (r, j, B, C) => {
+					}, k0 = !0, K, Px = new TextDecoder(), Mx = (r, j, B, C) => {
 						if (B = j + B, C) return B;
 						for (; r[j] && !(j >= B);) ++j;
 						return j;
-					}, P = (r, j, B) => r ? Px.decode(W.subarray(r, Mx(W, r, j, B))) : "", W0 = 0, G8 = [
+					}, M = (r, j, B) => r ? Px.decode(z.subarray(r, Mx(z, r, j, B))) : "", W0 = 0, G8 = [
 						0,
 						31,
 						60,
@@ -1471,22 +1471,22 @@ Attempted to suspend at:`);
 						273,
 						304,
 						334
-					], r0 = {}, Ox = (r) => {
-						K0 = r, p0 || 0 < W0 || (f.onExit?.(r), u0 = !0), a0(r, new Y0(r));
+					], E0 = {}, Ox = (r) => {
+						K0 = r, k0 || 0 < W0 || (E.onExit?.(r), p0 = !0), l0(r, new Y0(r));
 					}, Q8 = (r) => {
-						if (!u0) try {
+						if (!p0) try {
 							r();
 						} catch (j) {
-							j instanceof Y0 || j == "unwind" || a0(1, j);
+							j instanceof Y0 || j == "unwind" || l0(1, j);
 						} finally {
-							if (!(p0 || 0 < W0)) try {
+							if (!(k0 || 0 < W0)) try {
 								K0 = r = K0, Ox(r);
 							} catch (j) {
-								j instanceof Y0 || j == "unwind" || a0(1, j);
+								j instanceof Y0 || j == "unwind" || l0(1, j);
 							}
 						}
-					}, K = (r, j, B) => {
-						var C = W;
+					}, U = (r, j, B) => {
+						var C = z;
 						if (!(0 < B)) return 0;
 						var o = j;
 						B = j + B - 1;
@@ -1540,8 +1540,8 @@ Attempted to suspend at:`);
 								var q = 0;
 								if (h != null && h !== 0) {
 									q = Ax(h) + 1;
-									var I = Fx(q);
-									K(h, I, q), q = I;
+									var w = Fx(q);
+									U(h, w, q), q = w;
 								}
 								return q;
 							},
@@ -1550,33 +1550,33 @@ Attempted to suspend at:`);
 								return yx.set(h, q), q;
 							}
 						};
-						r = f["_" + r];
+						r = E["_" + r];
 						var l = [], u = 0;
 						if (C) for (var _ = 0; _ < C.length; _++) {
-							var z = o[B[_]];
-							z ? (u === 0 && (u = Zx()), l[_] = z(C[_])) : l[_] = C[_];
+							var x0 = o[B[_]];
+							x0 ? (u === 0 && (u = Zx()), l[_] = x0(C[_])) : l[_] = C[_];
 						}
 						return B = r(...l), B = (function(h) {
-							return u !== 0 && Vx(u), j === "string" ? P(h) : j === "boolean" ? !!h : h;
+							return u !== 0 && Vx(u), j === "string" ? M(h) : j === "boolean" ? !!h : h;
 						})(B);
-					}, E0 = /* @__PURE__ */ new Uint8Array(123), M = 25; 0 <= M; --M) E0[48 + M] = 52 + M, E0[65 + M] = M, E0[97 + M] = 26 + M;
-					if (E0[43] = 62, E0[47] = 63, f.wasmMemory ? Z = f.wasmMemory : Z = new WebAssembly.Memory({
-						initial: (f.INITIAL_MEMORY || 16777216) / 65536,
+					}, f0 = /* @__PURE__ */ new Uint8Array(123), O = 25; 0 <= O; --O) f0[48 + O] = 52 + O, f0[65 + O] = O, f0[97 + O] = 26 + O;
+					if (f0[43] = 62, f0[47] = 63, E.wasmMemory ? K = E.wasmMemory : K = new WebAssembly.Memory({
+						initial: (E.INITIAL_MEMORY || 16777216) / 65536,
 						maximum: 32768
-					}), Nx(), f.noExitRuntime && (p0 = f.noExitRuntime), f.print && (Sx = f.print), f.printErr && (l0 = f.printErr), f.thisProgram && (Z0 = f.thisProgram), f.preInit) for (typeof f.preInit == "function" && (f.preInit = [f.preInit]); 0 < f.preInit.length;) f.preInit.shift()();
-					f.cwrap = (r, j, B, C) => {
+					}), Nx(), E.noExitRuntime && (k0 = E.noExitRuntime), E.print && (Sx = E.print), E.printErr && (u0 = E.printErr), E.thisProgram && (Z0 = E.thisProgram), E.preInit) for (typeof E.preInit == "function" && (E.preInit = [E.preInit]); 0 < E.preInit.length;) E.preInit.shift()();
+					E.cwrap = (r, j, B, C) => {
 						var o = !B || B.every((l) => l === "number" || l === "boolean");
-						return j !== "string" && o && !C ? f["_" + r] : (...l) => S8(r, j, B, l);
-					}, f.UTF8ToString = P, f.stringToUTF8 = (r, j, B) => K(r, j, B), f.lengthBytesUTF8 = Ax;
+						return j !== "string" && o && !C ? E["_" + r] : (...l) => S8(r, j, B, l);
+					}, E.UTF8ToString = M, E.stringToUTF8 = (r, j, B) => U(r, j, B), E.lengthBytesUTF8 = Ax;
 					var Jx, Vx, Fx, Zx, g8 = {
-						b: (r, j, B, C) => U0(`Assertion failed: ${P(r)}, at: ` + [
-							j ? P(j) : "unknown filename",
+						b: (r, j, B, C) => U0(`Assertion failed: ${M(r)}, at: ` + [
+							j ? M(j) : "unknown filename",
 							B,
-							C ? P(C) : "unknown function"
+							C ? M(C) : "unknown function"
 						]),
 						q: () => U0(""),
 						l: () => {
-							p0 = !1, W0 = 0;
+							k0 = !1, W0 = 0;
 						},
 						m: function(r, j) {
 							r = -9007199254740992 > r || 9007199254740992 < r ? NaN : Number(r), r = /* @__PURE__ */ new Date(1e3 * r), $[j >> 2] = r.getSeconds(), $[j + 4 >> 2] = r.getMinutes(), $[j + 8 >> 2] = r.getHours(), $[j + 12 >> 2] = r.getDate(), $[j + 16 >> 2] = r.getMonth(), $[j + 20 >> 2] = r.getFullYear() - 1900, $[j + 24 >> 2] = r.getDay();
@@ -1585,30 +1585,30 @@ Attempted to suspend at:`);
 							var C = new Date(r.getFullYear(), 0, 1).getTimezoneOffset();
 							$[j + 32 >> 2] = (B != C && r.getTimezoneOffset() == Math.min(C, B)) | 0;
 						},
-						j: (r, j) => (r0[r] && (clearTimeout(r0[r].id), delete r0[r]), j && (r0[r] = {
+						j: (r, j) => (E0[r] && (clearTimeout(E0[r].id), delete E0[r]), j && (E0[r] = {
 							id: setTimeout(() => {
-								delete r0[r], Q8(() => Jx(r, performance.now()));
+								delete E0[r], Q8(() => Jx(r, performance.now()));
 							}, j),
 							Qa: j
 						}), 0),
 						n: (r, j, B, C) => {
 							var o = (/* @__PURE__ */ new Date()).getFullYear(), l = new Date(o, 0, 1).getTimezoneOffset();
-							o = new Date(o, 6, 1).getTimezoneOffset(), R[r >> 2] = 60 * Math.max(l, o), $[j >> 2] = +(l != o), j = (u) => {
+							o = new Date(o, 6, 1).getTimezoneOffset(), P[r >> 2] = 60 * Math.max(l, o), $[j >> 2] = +(l != o), j = (u) => {
 								var _ = Math.abs(u);
 								return `UTC${0 <= u ? "-" : "+"}${String(Math.floor(_ / 60)).padStart(2, "0")}${String(_ % 60).padStart(2, "0")}`;
-							}, r = j(l), j = j(o), o < l ? (K(r, B, 17), K(j, C, 17)) : (K(r, C, 17), K(j, B, 17));
+							}, r = j(l), j = j(o), o < l ? (U(r, B, 17), U(j, C, 17)) : (U(r, C, 17), U(j, B, 17));
 						},
 						p: () => Date.now(),
 						k: (r) => {
-							var j = W.length;
+							var j = z.length;
 							if (r >>>= 0, 2147483648 < r) return !1;
 							for (var B = 1; 4 >= B; B *= 2) {
 								var C = j * (1 + .2 / B);
 								C = Math.min(C, r + 100663296);
 								x: {
-									C = (Math.min(2147483648, 65536 * Math.ceil(Math.max(r, C) / 65536)) - Z.buffer.byteLength + 65535) / 65536 | 0;
+									C = (Math.min(2147483648, 65536 * Math.ceil(Math.max(r, C) / 65536)) - K.buffer.byteLength + 65535) / 65536 | 0;
 									try {
-										Z.grow(C), Nx();
+										K.grow(C), Nx();
 										var o = 1;
 										break x;
 									} catch {}
@@ -1622,15 +1622,15 @@ Attempted to suspend at:`);
 							var B = 0, C = 0, o;
 							for (o of Lx()) {
 								var l = j + B;
-								R[r + C >> 2] = l, B += K(o, l, Infinity) + 1, C += 4;
+								P[r + C >> 2] = l, B += U(o, l, Infinity) + 1, C += 4;
 							}
 							return 0;
 						},
 						f: (r, j) => {
 							var B = Lx();
-							R[r >> 2] = B.length, r = 0;
+							P[r >> 2] = B.length, r = 0;
 							for (var C of B) r += Ax(C) + 1;
-							return R[j >> 2] = r, 0;
+							return P[j >> 2] = r, 0;
 						},
 						d: () => 52,
 						o: function() {
@@ -1638,41 +1638,41 @@ Attempted to suspend at:`);
 						},
 						c: (r, j, B, C) => {
 							for (var o = 0, l = 0; l < B; l++) {
-								var u = R[j >> 2], _ = R[j + 4 >> 2];
+								var u = P[j >> 2], _ = P[j + 4 >> 2];
 								j += 8;
-								for (var z = 0; z < _; z++) {
-									var h = r, q = W[u + z], I = $8[h];
-									q === 0 || q === 10 ? (h = h === 1 ? Sx : l0, q = Mx(I, 0), q = Px.decode(I.buffer ? I.subarray(0, q) : new Uint8Array(I.slice(0, q))), h(q), I.length = 0) : I.push(q);
+								for (var x0 = 0; x0 < _; x0++) {
+									var h = r, q = z[u + x0], w = $8[h];
+									q === 0 || q === 10 ? (h = h === 1 ? Sx : u0, q = Mx(w, 0), q = Px.decode(w.buffer ? w.subarray(0, q) : new Uint8Array(w.slice(0, q))), h(q), w.length = 0) : w.push(q);
 								}
 								o += _;
 							}
-							return R[C >> 2] = o, 0;
+							return P[C >> 2] = o, 0;
 						},
-						a: Z,
+						a: K,
 						r: Ox,
 						s: function(r, j, B, C, o) {
-							return f.callbacks.callFunction(void 0, r, j, B, C, o);
+							return E.callbacks.callFunction(void 0, r, j, B, C, o);
 						},
 						i: function(r) {
-							return f.callbacks.shouldInterrupt(void 0, r);
+							return E.callbacks.shouldInterrupt(void 0, r);
 						},
 						h: function(r, j, B) {
-							return B = P(B), f.callbacks.loadModuleSource(void 0, r, j, B);
+							return B = M(B), E.callbacks.loadModuleSource(void 0, r, j, B);
 						},
 						g: function(r, j, B, C) {
-							return B = P(B), C = P(C), f.callbacks.normalizeModule(void 0, r, j, B, C);
+							return B = M(B), C = M(C), E.callbacks.normalizeModule(void 0, r, j, B, C);
 						},
 						t: function(r, j) {
-							f.callbacks.freeHostRef(void 0, r, j);
+							E.callbacks.freeHostRef(void 0, r, j);
 						}
-					}, k0;
-					return k0 = await (async function() {
+					}, c0;
+					return c0 = await (async function() {
 						function r(B) {
-							return B = k0 = B.exports, f._malloc = B.v, f._QTS_Throw = B.w, f._QTS_NewError = B.x, f._QTS_RuntimeSetMemoryLimit = B.y, f._QTS_RuntimeComputeMemoryUsage = B.z, f._QTS_RuntimeDumpMemoryUsage = B.A, f._QTS_RecoverableLeakCheck = B.B, f._QTS_BuildIsSanitizeLeak = B.C, f._QTS_RuntimeSetMaxStackSize = B.D, f._QTS_GetUndefined = B.E, f._QTS_GetNull = B.F, f._QTS_GetFalse = B.G, f._QTS_GetTrue = B.H, f._QTS_NewHostRef = B.I, f._QTS_GetHostRefId = B.J, f._QTS_NewRuntime = B.K, f._QTS_FreeRuntime = B.L, f._free = B.M, f._QTS_NewContext = B.N, f._QTS_FreeContext = B.O, f._QTS_FreeValuePointer = B.P, f._QTS_FreeValuePointerRuntime = B.Q, f._QTS_FreeVoidPointer = B.R, f._QTS_FreeCString = B.S, f._QTS_DupValuePointer = B.T, f._QTS_NewObject = B.U, f._QTS_NewObjectProto = B.V, f._QTS_NewArray = B.W, f._QTS_NewArrayBuffer = B.X, f._QTS_NewFloat64 = B.Y, f._QTS_GetFloat64 = B.Z, f._QTS_NewString = B._, f._QTS_GetString = B.$, f._QTS_GetArrayBuffer = B.aa, f._QTS_GetArrayBufferLength = B.ba, f._QTS_NewSymbol = B.ca, f._QTS_GetSymbolDescriptionOrKey = B.da, f._QTS_IsGlobalSymbol = B.ea, f._QTS_IsJobPending = B.fa, f._QTS_ExecutePendingJob = B.ga, f._QTS_GetProp = B.ha, f._QTS_GetPropNumber = B.ia, f._QTS_SetProp = B.ja, f._QTS_DefineProp = B.ka, f._QTS_GetOwnPropertyNames = B.la, f._QTS_Call = B.ma, f._QTS_ResolveException = B.na, f._QTS_Dump = B.oa, f._QTS_Eval = B.pa, f._QTS_GetModuleNamespace = B.qa, f._QTS_Typeof = B.ra, f._QTS_GetLength = B.sa, f._QTS_IsEqual = B.ta, f._QTS_GetGlobalObject = B.ua, f._QTS_NewPromiseCapability = B.va, f._QTS_PromiseState = B.wa, f._QTS_PromiseResult = B.xa, f._QTS_TestStringArg = B.ya, f._QTS_GetDebugLogEnabled = B.za, f._QTS_SetDebugLogEnabled = B.Aa, f._QTS_BuildIsDebug = B.Ba, f._QTS_BuildIsAsyncify = B.Ca, f._QTS_NewFunction = B.Da, f._QTS_ArgvGetJSValueConstPointer = B.Ea, f._QTS_RuntimeEnableInterruptHandler = B.Fa, f._QTS_RuntimeDisableInterruptHandler = B.Ga, f._QTS_RuntimeEnableModuleLoader = B.Ha, f._QTS_RuntimeDisableModuleLoader = B.Ia, f._QTS_bjson_encode = B.Ja, f._QTS_bjson_decode = B.Ka, Jx = B.La, Vx = B.Ma, Fx = B.Na, Zx = B.Oa, k0;
+							return B = c0 = B.exports, E._malloc = B.v, E._QTS_Throw = B.w, E._QTS_NewError = B.x, E._QTS_RuntimeSetMemoryLimit = B.y, E._QTS_RuntimeComputeMemoryUsage = B.z, E._QTS_RuntimeDumpMemoryUsage = B.A, E._QTS_RecoverableLeakCheck = B.B, E._QTS_BuildIsSanitizeLeak = B.C, E._QTS_RuntimeSetMaxStackSize = B.D, E._QTS_GetUndefined = B.E, E._QTS_GetNull = B.F, E._QTS_GetFalse = B.G, E._QTS_GetTrue = B.H, E._QTS_NewHostRef = B.I, E._QTS_GetHostRefId = B.J, E._QTS_NewRuntime = B.K, E._QTS_FreeRuntime = B.L, E._free = B.M, E._QTS_NewContext = B.N, E._QTS_FreeContext = B.O, E._QTS_FreeValuePointer = B.P, E._QTS_FreeValuePointerRuntime = B.Q, E._QTS_FreeVoidPointer = B.R, E._QTS_FreeCString = B.S, E._QTS_DupValuePointer = B.T, E._QTS_NewObject = B.U, E._QTS_NewObjectProto = B.V, E._QTS_NewArray = B.W, E._QTS_NewArrayBuffer = B.X, E._QTS_NewFloat64 = B.Y, E._QTS_GetFloat64 = B.Z, E._QTS_NewString = B._, E._QTS_GetString = B.$, E._QTS_GetArrayBuffer = B.aa, E._QTS_GetArrayBufferLength = B.ba, E._QTS_NewSymbol = B.ca, E._QTS_GetSymbolDescriptionOrKey = B.da, E._QTS_IsGlobalSymbol = B.ea, E._QTS_IsJobPending = B.fa, E._QTS_ExecutePendingJob = B.ga, E._QTS_GetProp = B.ha, E._QTS_GetPropNumber = B.ia, E._QTS_SetProp = B.ja, E._QTS_DefineProp = B.ka, E._QTS_GetOwnPropertyNames = B.la, E._QTS_Call = B.ma, E._QTS_ResolveException = B.na, E._QTS_Dump = B.oa, E._QTS_Eval = B.pa, E._QTS_GetModuleNamespace = B.qa, E._QTS_Typeof = B.ra, E._QTS_GetLength = B.sa, E._QTS_IsEqual = B.ta, E._QTS_GetGlobalObject = B.ua, E._QTS_NewPromiseCapability = B.va, E._QTS_PromiseState = B.wa, E._QTS_PromiseResult = B.xa, E._QTS_TestStringArg = B.ya, E._QTS_GetDebugLogEnabled = B.za, E._QTS_SetDebugLogEnabled = B.Aa, E._QTS_BuildIsDebug = B.Ba, E._QTS_BuildIsAsyncify = B.Ca, E._QTS_NewFunction = B.Da, E._QTS_ArgvGetJSValueConstPointer = B.Ea, E._QTS_RuntimeEnableInterruptHandler = B.Fa, E._QTS_RuntimeDisableInterruptHandler = B.Ga, E._QTS_RuntimeEnableModuleLoader = B.Ha, E._QTS_RuntimeDisableModuleLoader = B.Ia, E._QTS_bjson_encode = B.Ja, E._QTS_bjson_decode = B.Ka, Jx = B.La, Vx = B.Ma, Fx = B.Na, Zx = B.Oa, c0;
 						}
 						var j = { a: g8 };
-						return f.instantiateWasm ? new Promise((B) => {
-							f.instantiateWasm(j, (C, o) => {
+						return E.instantiateWasm ? new Promise((B) => {
+							E.instantiateWasm(j, (C, o) => {
 								B(r(C, o));
 							});
 						}) : (X0 ?? (X0 = c8(`\0asm\0\0\0¾i\`\0\`\`~~\`\`\`~~\`\0\`~~\`\`\0\`~\0\`~\`||\`~\`~\`~~\`\`~~\`~\0\`\0\`~\`~~~\`~\`~~~\`~\`~~\`\`~~~\`~\`|||\`\0\`~\`~\`\0\0\`~\`\x07~~~~\`~~\`~~\`\0\`~\`~~~\`\x07\`~~\`|\`~~~\`~~~\`~\`~\`~\0\`|\`\x07~~\`~\0\`~\0\`~~~\`~~\`~~\0\`~~~\`	\`~\`~\`\b\`\x07\0\`~\`~~\`|\`~~\0\`~~\0\`||\`|||\`~\0\`~~~~\`~~\`~~\`|\`\0|\`~~~\`\r~~\`~\`~~~~\`~~\`\x07~~~~\`|\`|~\`\b~~~\`~\0\`\b~~\`~\`
@@ -3836,35 +3836,35 @@ Z\0mm\0Ï~6\0	Ë'\0FO·\0f?\0-ê_\0º'u\0åëÇ\0={ñ\0÷9\x07\0R\0ûk�
 \0A¸©\v(T`)), r((await h8(j)).instance));
 					})(), (function() {
 						function r() {
-							if (f.calledRun = !0, !u0) {
-								if (Hx = !0, k0.u(), gx?.(f), f.onRuntimeInitialized?.(), f.postRun) for (typeof f.postRun == "function" && (f.postRun = [f.postRun]); f.postRun.length;) {
-									var j = f.postRun.shift();
+							if (E.calledRun = !0, !p0) {
+								if (Hx = !0, c0.u(), gx?.(E), E.onRuntimeInitialized?.(), E.postRun) for (typeof E.postRun == "function" && (E.postRun = [E.postRun]); E.postRun.length;) {
+									var j = E.postRun.shift();
 									wx.push(j);
 								}
 								Ix(wx);
 							}
 						}
-						if (f.preRun) for (typeof f.preRun == "function" && (f.preRun = [f.preRun]); f.preRun.length;) m8();
-						Ix(Rx), f.setStatus ? (f.setStatus("Running..."), setTimeout(() => {
-							setTimeout(() => f.setStatus(""), 1), r();
+						if (E.preRun) for (typeof E.preRun == "function" && (E.preRun = [E.preRun]); E.preRun.length;) m8();
+						Ix(Rx), E.setStatus ? (E.setStatus("Running..."), setTimeout(() => {
+							setTimeout(() => E.setStatus(""), 1), r();
 						}, 1)) : r();
-					})(), Hx ? Y = f : Y = new Promise((r, j) => {
+					})(), Hx ? I = E : I = new Promise((r, j) => {
 						gx = r, Tx = j;
-					}), Y;
+					}), I;
 				};
 			})();
 			typeof D == "object" && typeof i == "object" ? (i.exports = a, i.exports.default = a) : typeof define == "function" && define.amd && define([], () => a);
-		} }), X = {};
-		s(X, { default: () => o0 }), A.exports = H(X);
-		var o0 = {
+		} }), Y = {};
+		s(Y, { default: () => s0 }), A.exports = H(Y);
+		var s0 = {
 			type: "sync",
-			importFFI: () => Promise.resolve().then(() => (B0(), U)).then((D) => D.QuickJSFFI),
-			importModuleLoader: () => Promise.resolve().then(() => y(V())).then((D) => D.default)
+			importFFI: () => Promise.resolve().then(() => (r0(), X)).then((D) => D.QuickJSFFI),
+			importModuleLoader: () => Promise.resolve().then(() => y(Z())).then((D) => D.default)
 		};
 	}))(), 1);
 	const a8 = 16 * 1024 * 1024;
 	let Gx;
-	var J0 = class extends Error {
+	var V0 = class extends Error {
 		code;
 		functionId;
 		details;
@@ -3877,7 +3877,7 @@ Z\0mm\0Ï~6\0	Ë'\0FO·\0f?\0-ê_\0º'u\0åëÇ\0={ñ\0÷9\x07\0R\0ûk�
 		}
 	};
 	function g(x, A, F) {
-		return new J0(x, A, F);
+		return new V0(x, A, F);
 	}
 	function _x(x) {
 		return Array.isArray(x) && x.every((A) => typeof A == "string");
@@ -3894,7 +3894,8 @@ Z\0mm\0Ï~6\0	Ë'\0FO·\0f?\0-ê_\0º'u\0åëÇ\0={ñ\0÷9\x07\0R\0ûk�
     'use strict';
     const parse = JSON.parse, stringify = JSON.stringify;
     const keys = Object.keys, getPrototypeOf = Object.getPrototypeOf;
-    const getDescriptor = Object.getOwnPropertyDescriptor;
+    const getDescriptor = Object.getOwnPropertyDescriptor, define = Object.defineProperty, freeze = Object.freeze;
+    const trim = Function.prototype.call.bind(String.prototype.trim);
     const arrayIsArray = Array.isArray, numberIsFinite = Number.isFinite;
     const objectPrototype = Object.prototype, arrayPrototype = Array.prototype;
     const SetCtor = Set, ErrorCtor = Error;
@@ -3938,7 +3939,7 @@ Z\0mm\0Ï~6\0	Ë'\0FO·\0f?\0-ê_\0º'u\0åëÇ\0={ñ\0÷9\x07\0R\0ûk�
             guestStack: text(error, 'stack')
         });
     };
-    const invoke = (fn, inputJson, read, readBefore) => {
+    const invoke = (fn, inputJson, read, readBefore, condition) => {
         if (typeof fn !== 'function') throw new ErrorCtor('function_invalid_source');
         const get = path => {
             const result = parse(read(stringify(path)));
@@ -3948,33 +3949,46 @@ Z\0mm\0Ï~6\0	Ë'\0FO·\0f?\0-ê_\0º'u\0åëÇ\0={ñ\0÷9\x07\0R\0ûk�
             const result = parse(readBefore(stringify(path)));
             return result.length ? result[0] : undefined;
         };
-        return encode(fn(parse(inputJson), Object.freeze({ get, before })));
+        const helpers = { get, before };
+        let denial;
+        if (condition) {
+            define(helpers, 'deny', { value: (code, message) => {
+                if (typeof code !== 'string' || code.length > 64 || !trim(code) ||
+                    typeof message !== 'string' || message.length > 512 || !trim(message)) {
+                    throw new ErrorCtor('function_invalid_denial');
+                }
+                denial = { code, message };
+                return false;
+            } });
+        }
+        const result = fn(parse(inputJson), freeze(helpers));
+        return condition ? encode([result, result === false && denial ? denial : null]) : encode(result);
     };
     return { invoke, describeError };
 })()`;
-	async function p8({ id: x, source: A, input: F = [], reads: v = [], state: E, beforeState: t, signal: b, compileOnly: e, observed: n }) {
+	async function p8({ id: x, source: A, input: F = [], reads: v = [], state: f, beforeState: t, signal: b, compileOnly: e, observed: n }) {
 		if (b?.aborted) throw g("function_aborted", x);
 		if (typeof A != "string" || !Array.isArray(v) || !v.every(_x)) throw g("function_invalid_source", x);
 		const m = await Qx();
 		if (b?.aborted) throw g("function_aborted", x);
 		const c = m.newRuntime();
 		c.setMemoryLimit(a8), c.setMaxStackSize(256 * 1024);
-		let s = 0, G = !1, y, H, v0, U = "source";
+		let s = 0, G = !1, y, H, B0, X = "source";
 		c.setInterruptHandler(() => (b?.aborted ? y = "function_aborted" : G && ++s > 1024 && (y = "function_work_limit"), !!y));
-		const k = c.newContext({ intrinsics: {
+		const p = c.newContext({ intrinsics: {
 			...lx,
 			Date: !1
-		} }), B0 = [], V = (D) => (B0.push(D), D), X = (D) => {
+		} }), r0 = [], Z = (D) => (r0.push(D), D), Y = (D) => {
 			if (D.error) {
-				let i = { phase: U };
+				let i = { phase: X };
 				try {
-					if (v0 && !H && !y) {
-						const a = k.callFunction(v0, k.undefined, D.error);
+					if (B0 && !H && !y) {
+						const a = p.callFunction(B0, p.undefined, D.error);
 						if (a.error) a.error.dispose();
 						else try {
 							i = {
 								...i,
-								...JSON.parse(k.getString(a.value))
+								...JSON.parse(p.getString(a.value))
 							};
 						} finally {
 							a.value.dispose();
@@ -3985,43 +3999,46 @@ Z\0mm\0Ï~6\0	Ë'\0FO·\0f?\0-ê_\0º'u\0åëÇ\0={ñ\0÷9\x07\0R\0ûk�
 				}
 				throw H || g(y || "function_exception", x, i);
 			}
-			return V(D.value);
-		}, o0 = (D, i) => V(k.newFunction(i ? "before" : "get", (a) => {
+			return Z(D.value);
+		}, s0 = (D, i) => Z(p.newFunction(i ? "before" : "get", (a) => {
 			try {
-				const p = JSON.parse(k.getString(a));
-				if (!_x(p)) throw g("function_invalid_read", x);
-				if (!v.some((Y) => Y.length <= p.length && Y.every((f, V0) => p[V0] === f))) throw g("function_undeclared_read", x, { path: p });
-				if (i && t === void 0) throw g("function_before_unavailable", x, { path: p });
-				const Q = l8(D, p);
-				return n && (n.paths.length < 256 ? n.paths.push({
-					path: p,
+				const k = JSON.parse(p.getString(a));
+				if (!_x(k)) throw g("function_invalid_read", x);
+				if (!v.some((I) => I.length <= k.length && I.every((E, W) => k[W] === E))) throw g("function_undeclared_read", x, { path: k });
+				if (i && t === void 0) throw g("function_before_unavailable", x, { path: k });
+				const Q = l8(D, k);
+				return n?.reads && (n.reads.paths.length < 256 ? n.reads.paths.push({
+					path: k,
 					before: i
-				}) : n.omitted++), k.newString(JSON.stringify(Q === void 0 ? [] : [Q]));
-			} catch (p) {
-				return H = p instanceof J0 ? p : g("function_invalid_read", x), { error: k.newError(H.code) };
+				}) : n.reads.omitted++), p.newString(JSON.stringify(Q === void 0 ? [] : [Q]));
+			} catch (k) {
+				return H = k instanceof V0 ? k : g("function_invalid_read", x), { error: p.newError(H.code) };
 			}
 		}));
 		try {
-			const D = X(k.evalCode(u8, "variable3-bootstrap.js")), i = V(k.getProp(D, "invoke"));
-			v0 = V(k.getProp(D, "describeError")), G = !0;
-			const a = X(k.evalCode(`(${A}
+			const D = Y(p.evalCode(u8, "variable3-bootstrap.js")), i = Z(p.getProp(D, "invoke"));
+			B0 = Z(p.getProp(D, "describeError")), G = !0;
+			const a = Y(p.evalCode(`(${A}
 )`, `${x || "function"}.js`, e ? { compileOnly: !0 } : void 0));
 			if (e) return null;
-			const p = JSON.stringify(F);
-			if (p === void 0) throw g("function_invalid_input", x);
-			U = "execute";
-			const Q = X(k.callFunction(i, k.undefined, a, V(k.newString(p)), o0(E, !1), o0(t, !0)));
+			const k = JSON.stringify(F);
+			if (k === void 0) throw g("function_invalid_input", x);
+			X = "execute";
+			const Q = Y(p.callFunction(i, p.undefined, a, Z(p.newString(k)), s0(f, !1), s0(t, !0), n?.condition ? p.true : p.false));
 			if (H) throw H;
 			if (b?.aborted) throw g("function_aborted", x);
-			return JSON.parse(k.getString(Q));
+			const I = JSON.parse(p.getString(Q));
+			if (!n?.condition) return I;
+			const [E, W] = I;
+			return W && (n.denial = W), E;
 		} catch (D) {
-			throw D instanceof J0 ? D : g("function_exception", x, {
-				phase: U,
+			throw D instanceof V0 ? D : g("function_exception", x, {
+				phase: X,
 				cause: Bx(D)
 			});
 		} finally {
-			for (let D = B0.length - 1; D >= 0; D--) B0[D].dispose();
-			k.dispose(), c.dispose();
+			for (let D = r0.length - 1; D >= 0; D--) r0[D].dispose();
+			p.dispose(), c.dispose();
 		}
 	}
 	function Qx() {
