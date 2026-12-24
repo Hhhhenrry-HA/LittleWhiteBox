@@ -1,13 +1,13 @@
-import type { Compiled, Diagnostic, Expression, Json, Path, Result } from '../types.js';
+import type { Compiled, Diagnostic, EvaluatedValue, Expression, Json, Result, Success } from '../types.js';
 import { equal, getAt } from '../engine/data.js';
 import { diagnostic } from '../engine/diagnostics.js';
 import { evaluate } from '../engine/expressions.js';
-import { conditionFields, type Assertion, type Step } from './request.js';
+import { conditionFields, type Assertion, type Invariant, type Step } from './request.js';
 
 export type Status = 'pass' | 'mismatch' | 'incomplete';
 export type BatchPhase = 'success' | 'rejected' | 'incomplete';
 export interface Check {
-    status: Status; expected: unknown; actual?: unknown; issue?: Diagnostic;
+    status: Status; expected: unknown; actual?: unknown; issue?: Diagnostic; invariant?: number;
 }
 export function verdict(items: { status: Status }[]): Status {
     if (items.some(item => item.status === 'mismatch')) {return 'mismatch';}
@@ -69,7 +69,7 @@ async function checkValue(compiled: Compiled, before: Json, state: Json, expecte
         const actual = getAt(state, expected.path) !== undefined;
         return { expected, actual, status: actual === expected.exists ? 'pass' : 'mismatch' };
     }
-    const evaluated = new Map<Expression, { value?: Json; path?: Path }>();
+    const evaluated = new Map<Expression, EvaluatedValue>();
     try {
         const value = await evaluate(expected, { before, state, evaluated, params: {}, bundle: compiled.bundle });
         const missing = [...evaluated.values()].find(entry => entry.path && entry.value === undefined);
@@ -80,6 +80,15 @@ async function checkValue(compiled: Compiled, before: Json, state: Json, expecte
             [{ from: expr.before ? 'before' : 'get', path: read.path, value: read.value }] : []);
         return { expected, actual: { value, operands, reads }, status: value ? 'pass' : 'mismatch' };
     } catch (error) {return { expected, status: 'incomplete', issue: diagnostic(error) };}
+}
+
+export async function checkInvariants(compiled: Compiled, before: Json, result: Success, invariants: Invariant[]) {
+    const checks: Check[] = [];
+    for (const [invariant, item] of invariants.entries()) {
+        if (result.actions.some(action => item.exceptActions?.includes(action.id))) {continue;}
+        checks.push({ invariant, ...await checkValue(compiled, before, result.state, item.check) });
+    }
+    return checks;
 }
 
 const business = new Set(['action-precondition', 'action-parameters', 'constraint', 'state-schema', 'target-missing-member',

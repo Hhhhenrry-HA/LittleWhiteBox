@@ -70,6 +70,23 @@ async function update(bundle: Bundle, submissions: JsonObject[]) {
     return { result: await updater.update({ index: 1, stage: 'after' }), requests, original, counts, saved: host.saved(), after: host.counts() };
 }
 
+// The next model request needs the refusal for this particular input. A generic
+// predicate failure can waste the remaining requests repeating the same choice.
+test('the correction receives the predicate denial and a different target can succeed', async () => {
+    const bundle = card(false);
+    bundle.definition.initial.group = { A: { score: 1 }, B: { score: 1 } };
+    bundle.definition.functions.eligible = { reads: [], description: 'Eligibility' };
+    bundle.functions.eligible = '([who], {deny}) => who === "B" || deny("inactive", "Member is inactive")';
+    bundle.definition.actions[0].requires = { op: 'eq', args: [{ call: 'eligible', args: [{ param: ['who'] }] }, { literal: true }] };
+    const model = await update(bundle, [{ who: 'A' }, { who: 'B' }]);
+    assert.equal(model.requests.length, 2);
+    const report = JSON.parse(String(model.requests[1].messages.at(-1)?.content).split('\n\n').at(-1)!);
+    const condition = report.errors[0].items[0].diagnostics[0].condition;
+    assert.equal(condition.denial.code, 'inactive');
+    assert.ok(condition.denial.message);
+    assert.deepEqual(accepted(model.result).state, { group: { A: { score: 1 }, B: { score: 2 } } });
+});
+
 // Identical failure code and address. Only the submitted target can be corrected by a second model request.
 test('V12: an absent input target can be corrected, an absent authored reference stops immediately', async t => {
     const model = await update(card(false), [{ who: 'missing' }, { who: 'A' }]);

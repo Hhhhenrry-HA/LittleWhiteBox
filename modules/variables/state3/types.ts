@@ -65,7 +65,7 @@ export interface CompiledAction extends Action {
 }
 export interface Located<T> { item: T; scope: Scope; origin: Path; reads: Pattern[] }
 export interface Computation extends Located<Rule | Effect> {
-    path: Pattern; sources: Field[]; init: boolean; observesAction: boolean;
+    path: Pattern; sources: Field[]; init: boolean; during: ReadonlySet<string>;
 }
 export interface Policy {
     updates: UpdateStage[];
@@ -74,7 +74,7 @@ export interface Policy {
 }
 export interface Plan extends Policy {
     root: Scope; scopes: Scope[]; computations: Computation[];
-    triggers: (Located<Trigger> & { writes: Pattern[] })[]; constraints: Located<Definition['constraints'][number]>[];
+    triggers: (Located<Trigger> & { writes: Pattern[]; during: ReadonlySet<string> })[]; constraints: Located<Definition['constraints'][number]>[];
 }
 export interface Compiled {
     bundle: Bundle; definition: Definition; plan: Plan;
@@ -87,9 +87,11 @@ export interface Source { kind: 'init' | 'input' | 'action' | 'derive' | 'correc
 export interface Change { path: Path; before?: Json; after?: Json; removed: boolean }
 export type Comparison = 'eq' | 'ne' | 'lt' | 'lte' | 'gt' | 'gte';
 export interface ConditionValue { kind: 'field' | 'parameter' | 'value'; name?: string; path?: Path; before?: boolean; value?: Json }
+export interface Denial { code: string; message: string }
+export interface EvaluatedValue { value?: Json; path?: Path; denial?: Denial }
 export type Condition = { kind: 'comparison'; operator: Comparison; left: ConditionValue; right: ConditionValue }
     | { kind: 'any'; conditions: Condition[] }
-    | { kind: 'function'; id: string; description: string; expected: boolean }
+    | { kind: 'function'; id: string; description: string; expected: boolean; denial?: Denial }
     | { kind: 'value'; operand: ConditionValue; expected: boolean };
 export interface ParameterIssue { keyword: string; path: Path; name: string; params: Record<string, unknown> }
 export interface Diagnostic { code: string; message?: string; path?: unknown; rule?: string; actionTitle?: string; condition?: Condition; parameters?: ParameterIssue[]; [key: string]: unknown }
@@ -146,7 +148,7 @@ export interface TrialObserver {
     write(at: Path | undefined, path: Path, prior: Json | undefined, next: Json | undefined, source: Source, operation?: number): void;
     empty(at: Path): void;
 }
-export interface EvaluationContext extends RunOptions { watch?: TrialObserver; window?: ActionWindow; parameters?: ValueOrigins; origins?: ValueOrigins; trace?: EvaluationReads; evaluated?: Map<Expression, { value?: Json; path?: Path }>; depend?: (path: Path, before?: boolean, aspect?: 'length' | 'exists') => Promise<void>; binding?: Binding; targets?: Map<string, Binding>; plan?: Plan; bundle: Bundle; before?: Json; state: Json; params: JsonObject; functions?: ReturnType<typeof createFunctionRunner> }
+export interface EvaluationContext extends RunOptions { watch?: TrialObserver; window?: ActionWindow; parameters?: ValueOrigins; origins?: ValueOrigins; trace?: EvaluationReads; evaluated?: Map<Expression, EvaluatedValue>; depend?: (path: Path, before?: boolean, aspect?: 'length' | 'exists') => Promise<void>; binding?: Binding; targets?: Map<string, Binding>; plan?: Plan; bundle: Bundle; before?: Json; state: Json; params: JsonObject; functions?: ReturnType<typeof createFunctionRunner> }
 export interface Receipt {
     id: string; revision: number; source: string; delta: StoredDelta; actions: Success['actions'];
     applied?: StoredDelta;

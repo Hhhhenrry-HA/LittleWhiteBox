@@ -419,7 +419,7 @@ test('four rejected updates replay against frozen input and verify a draft witho
     card.definition.functions.allowed = { reads: [['hero', 'health']], description: 'Check health' };
     card.definition.extensions = { scripts: { prepare: { enabled: true, title: 'Threshold', description: 'Fixed threshold' } } };
     card.scripts = { prepare: 'ctx.rolls++; return {threshold:80};' };
-    card.functions.allowed = '([limit], {get}) => get(["hero","health"]) >= limit';
+    card.functions.allowed = '([limit], {get, deny}) => get(["hero","health"]) >= limit || deny("low-health", "生命不足")';
     card.definition.actions[0].requires = { call: 'allowed', args: [{ prepared: ['threshold'] }] };
     const h = runtimeHarness(card);
     const counters = Object.assign(h.ctx, { rolls: 0 });
@@ -453,11 +453,17 @@ test('four rejected updates replay against frozen input and verify a draft witho
         turn.submission.state.length = 0;
         const report = await h.api.replayFailure(scene.id, { attempt, operation: 1 });
         assert.equal(report.status, 'reproduced');
+        const condition = report.diagnostics[0].condition;
+        assert.ok(condition?.kind === 'function' && condition.denial?.code === 'low-health');
         assert.deepEqual('statuses' in report && report.statuses, ['passed', 'rejected', 'unchecked']);
         assert.deepEqual('trace' in report && report.trace.events.find((event: Record<string, unknown>) => event.kind === 'call')?.reads,
             [{ path: ['hero', 'health'], before: false, value: 79 - attempt }]);
     }
     const root = 'card/';
+    const refused = await h.api.verifyFailure(scene.id, { root, avatar: h.ctx.characters[0].avatar, name: 'Test', files: projectVariableFiles(root, card) },
+        { expect: { reject: [{ code: 'action-precondition', operation: 1,
+            condition: { kind: 'function', id: 'allowed', denial: { code: 'low-health' } } }] } });
+    assert.equal(refused.status, 'pass');
     const checked = await h.api.verifyFailure(scene.id, { root, avatar: h.ctx.characters[0].avatar, name: 'Test', files: projectVariableFiles(root, fixed) },
         { expect: { success: [{ op: 'eq', args: [{ get: ['hero', 'health'] }, { literal: 60 }] }] } });
     assert.equal(checked.status, 'pass');
@@ -513,6 +519,11 @@ test('input rejection cannot borrow a correction’s preparation; a declined ret
 // and never expose the passage or keep an oversized snapshot (privacy / wrong replay).
 test('failure slot round-trips a rejection, preserves the budget and expires older attempts', async t => {
     const { ctx, exports } = harness();
+    const guarded = equipmentExample();
+    guarded.definition.functions.allowed = { reads: [], description: 'Eligibility' };
+    guarded.functions.allowed = '(_, {deny}) => deny("already-equipped", "Occupied")';
+    guarded.definition.actions[1].requires = { op: 'eq', args: [{ call: 'allowed', args: [] }, { literal: true }] };
+    ctx.characters[0].data!.extensions![CARD_EXTENSION] = JSON.stringify(guarded);
     const adapter = exports.createHostAdapter(), service = createSettlementService(adapter);
     accepted(await service.enable());
     const tasks = createReplyTasks({ context: () => ctx, enabled: () => true, busy: () => false, retryIndex: () => undefined,
@@ -531,7 +542,12 @@ test('failure slot round-trips a rejection, preserves the budget and expires old
     const [{ id }] = slot.listFailures();
     const file = slot.exportFile(id);
     const testCase = JSON.parse(slot.exportFile(id, true));
+    assert.deepEqual(testCase.cases[0].steps[0].expect.reject[0].condition.denial, { code: 'already-equipped' });
     assert.equal((await verify(staged.bundle, testCase)).ok, true);
+    guarded.functions.allowed = '(_, {deny}) => deny("already-equipped", "Slot in use")';
+    assert.equal((await verify(guarded, testCase)).status, 'pass');
+    guarded.functions.allowed = '(_, {deny}) => deny("broken", "Slot in use")';
+    assert.equal((await verify(guarded, testCase)).status, 'mismatch');
     // A handoff cannot copy private state or quietly switch to a newer failure.
     const { document } = parseHTML('<html><body></body></html>');
     const previous = globalThis.document; globalThis.document = document;

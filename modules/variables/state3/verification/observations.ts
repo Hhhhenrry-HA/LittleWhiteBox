@@ -162,6 +162,7 @@ export class Observations implements TrialObserver {
         return true;
     }
     private note(kind: string, at: Path | undefined, member: Path | undefined, detail: Event) {
+        if (!this.limit) {return;}
         const id = JSON.stringify([kind, at, member, detail.path, detail.index, this.position.operation, this.position.phase]);
         const group = this.groups.get(id);
         const order = ++this.count;

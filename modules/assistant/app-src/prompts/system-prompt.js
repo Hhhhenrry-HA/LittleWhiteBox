@@ -151,6 +151,7 @@ const toolGuidelines = (role) => [
     '',
     '## Using Skills',
     ' - Choose the relevant skill from the supplied catalog and read it before starting that workflow. ReadSkillsCatalog provides the full catalog when needed.',
+    ' - If a skill is still needed after history compaction and its full instructions are missing from context, call ReadSkill again before continuing.',
 ].join('\n');
 
 // ============================================================

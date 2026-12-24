@@ -10,15 +10,18 @@ import { settle } from '../engine/settle.js';
 import { checkOperands } from '../model/tools.js';
 import { activeScript } from '../extensions/definition.js';
 import { checkResult, canExpectRejection, verdict } from './expect.js';
-import { parseRequest, type Step } from './request.js';
+import { parseRequest, type ExpectedCondition, type Step } from './request.js';
 import { replayTrace, type TraceOptions } from './replay-trace.js';
 
 export interface ReplayOptions extends TraceOptions { attempt?: number; signal?: AbortSignal; expect?: Step['expect'] }
 
 // Keep structural evidence. Localized titles, field labels and descriptions
 // do not belong in a verifyDraft expectation.
-function conditionReason(condition: Condition): object {
-    if (condition.kind === 'function') {return { kind: condition.kind, id: condition.id, expected: condition.expected };}
+function conditionReason(condition: Condition): ExpectedCondition {
+    if (condition.kind === 'function') {
+        return { kind: condition.kind, id: condition.id, expected: condition.expected,
+            ...(condition.denial ? { denial: { code: condition.denial.code } } : {}) };
+    }
     if (condition.kind === 'any') {return { kind: condition.kind, conditions: condition.conditions.map(conditionReason) };}
     const operand = ({ kind, path, value, before }: Extract<Condition, {kind: 'value'}>['operand']) =>
         ({ kind, path, value, ...(kind === 'field' ? { before: !!before } : {}) });

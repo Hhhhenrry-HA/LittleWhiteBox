@@ -345,8 +345,9 @@ export function playerErrorText(error: unknown, definition?: Definition): string
         return typeof detail.retryAfterMs === 'number' ? [text, COPY.providerCooldown(detail.retryAfterMs)].join('\n') : text;
     }
     if (detail.code === 'action-precondition' && detail.condition) {
+        const text = conditionText(detail.condition, false);
         return [detail.actionTitle || definition?.actions.find(action => action.id === detail.action)?.title,
-            detail.condition.kind === 'function' ? COPY.functionBlocked : COPY.conditionFailed(conditionText(detail.condition, false))].filter(Boolean).join(' · ');
+            detail.condition.kind === 'function' ? text : COPY.conditionFailed(text)].filter(Boolean).join(' · ');
     }
     if (['action-precondition', 'action-parameters', 'direct-other-stage', 'action-other-stage', 'derived-write', 'direct-not-allowed'].includes(detail.code)) {return errorText(detail, definition);}
     const address = detail.target ?? detail.path;
@@ -371,7 +372,9 @@ function conditionValueText(operand: ConditionValue): string {
 export function conditionText(condition: Condition, author = true): string {
     switch (condition.kind) {
         case 'any': return COPY.conditionAny(condition.conditions.map(item => conditionText(item, author)));
-        case 'function': return author ? [COPY.conditionFunction(condition.id, condition.expected), condition.description].filter(Boolean).join(' · ') : COPY.functionBlocked;
+        case 'function': return author
+            ? [COPY.conditionFunction(condition.id, condition.expected), condition.denial?.message, condition.description].filter(Boolean).join(' · ')
+            : condition.denial?.message || COPY.functionBlocked;
         case 'comparison': return COPY.conditionCompare(conditionValueText(condition.left), COPY.comparisonSymbols[condition.operator], conditionValueText(condition.right));
         case 'value': return COPY.conditionCompare(conditionValueText(condition.operand), '=', displayValue(condition.expected));
     }

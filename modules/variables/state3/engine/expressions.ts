@@ -5,7 +5,7 @@ import { fieldName } from '../definition/schema-fields.js';
 import { assertJson, equal, getAt } from './data.js';
 import { diagnostic, reject } from './diagnostics.js';
 import { createFunctionRunner } from './functions.js';
-import type { FunctionReads } from './functions-vm.js';
+import type { FunctionObservation } from './functions-vm.js';
 import { readPath } from './bindings.js';
 
 export async function evaluate(expression: Expression, context: EvaluationContext, expressionPath: Path = []): Promise<Json | undefined> {
@@ -92,16 +92,19 @@ async function evaluateNode(expression: Expression, context: EvaluationContext, 
             for (const field of context.bundle.definition.functions[name].reads) {
                 reads.push(await readPath(functionRead(field), context, expressionPath, 'function'));
             }
-            const observed: FunctionReads | undefined = context.watch?.call ? { paths: [], omitted: 0 } : undefined;
+            const observed: FunctionObservation | undefined = context.watch?.call || context.evaluated
+                ? { reads: context.watch?.call ? { paths: [], omitted: 0 } : undefined, condition: !!context.evaluated } : undefined;
             let result: Json | undefined;
             try {
                 result = await runner.run({ id: name, source: context.bundle.functions[name], input: values, reads, state: context.state,
                     beforeState: context.before, signal: context.signal, observed });
+                if (observed?.denial) {context.evaluated?.set(expression, { value: result, denial: observed.denial });}
                 return result;
             } finally {
-                if (observed) {
-                    context.watch!.call!(expressionPath, name, values, observed.paths.map(({ path, before }) =>
-                        ({ path, before, value: getAt(before ? context.before : context.state, path) })), observed.omitted, result);
+                const recorded = observed?.reads;
+                if (recorded) {
+                    context.watch!.call!(expressionPath, name, values, recorded.paths.map(({ path, before }) =>
+                        ({ path, before, value: getAt(before ? context.before : context.state, path) })), recorded.omitted, result);
                 }
             }
         } finally { if (!context.functions) {runner.dispose();} }
@@ -118,6 +121,10 @@ async function evaluateNode(expression: Expression, context: EvaluationContext, 
 }
 
 const inverse: Record<Comparison, Comparison> = { eq: 'ne', ne: 'eq', lt: 'gte', lte: 'gt', gt: 'lte', gte: 'lt' };
+
+function hasDenial(condition: Condition): boolean {
+    return condition.kind === 'any' ? condition.conditions.some(hasDenial) : condition.kind === 'function' && !!condition.denial;
+}
 
 /** Called only after requires failed. Preserve lazy branches and explain the required truth value. */
 export function explainCondition(expression: Expression, context: EvaluationContext & { evaluated: NonNullable<EvaluationContext['evaluated']> }, parameters: Schema, expected = true): Condition {
@@ -146,9 +153,23 @@ export function explainCondition(expression: Expression, context: EvaluationCont
         return { kind: item.param ? 'parameter' : 'field', path: [...path], name: label, ...(item.before ? { before: true } : {}), value };
     }
     if (expression.op && Object.hasOwn(inverse, expression.op)) {
-        const operator = expression.op as Comparison;
-        return { kind: 'comparison', operator: expected ? operator : inverse[operator], left: operand(args[0]), right: operand(args[1]) };
+        const op = expression.op as Comparison;
+        const operator = expected ? op : inverse[op];
+        // A boolean literal fixes the predicate's required truth value. Follow
+        // only the evaluated branch; keep ordinary comparison evidence otherwise.
+        if (operator === 'eq' || operator === 'ne') {
+            const [predicate, target] = typeof args[0].literal === 'boolean' ? [args[1], args[0]] : args;
+            if (typeof target.literal === 'boolean' && typeof context.evaluated.get(predicate)?.value === 'boolean') {
+                const cause = explainCondition(predicate, context, parameters, operator === 'eq' ? target.literal : !target.literal);
+                if (hasDenial(cause)) {return cause;}
+            }
+        }
+        return { kind: 'comparison', operator, left: operand(args[0]), right: operand(args[1]) };
     }
-    if (expression.call) {return { kind: 'function', id: expression.call, description: context.bundle.definition.functions[expression.call].description, expected };}
+    if (expression.call) {
+        const denial = context.evaluated.get(expression)?.denial;
+        return { kind: 'function', id: expression.call, description: context.bundle.definition.functions[expression.call].description,
+            expected, ...(expected && denial ? { denial } : {}) };
+    }
     return { kind: 'value', operand: operand(expression), expected };
 }
