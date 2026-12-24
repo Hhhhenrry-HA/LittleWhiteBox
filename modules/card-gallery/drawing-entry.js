@@ -1,5 +1,5 @@
-// The drawing provider hands off IDs only. The gallery owns its UI, the
-// choice of character and the lifetime of this registration.
+// Drawing records stay in their own store. Chat attachments are handed over
+// as immutable Blobs; only the gallery chooses a character and saves a copy.
 let open;
 
 export function registerDrawingTarget(handler) {
@@ -7,7 +7,15 @@ export function registerDrawingTarget(handler) {
     return () => { if (open === handler) open = undefined; };
 }
 
-export function addDrawings(ids) {
+function handoff(source) {
     if (!open) throw new Error('请先启用小白X的角色卡图库。');
-    return open(ids);
+    return open(source);
+}
+
+export function addDrawings(ids) {
+    return handoff({ ids });
+}
+
+export function addAssistantImage({ name, blob }) {
+    return handoff({ records: [{ name, source: '小白助手', read: () => blob }] });
 }

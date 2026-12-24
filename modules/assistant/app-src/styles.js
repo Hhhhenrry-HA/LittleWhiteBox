@@ -187,7 +187,9 @@ export function injectAssistantStyles(rootId) {
         .xb-assistant-api-popover-body { min-height: 0; overflow: auto; padding: 14px 16px 16px; scroll-padding-block: 10px 56px; }
         .xb-assistant-api-popover-body .xb-model-footer { bottom: -16px; padding-bottom: 14px; }
         .xb-assistant-compaction-field { display: grid; gap: 8px; font-size: 13px; }
-        .xb-assistant-compaction-options { display: grid; gap: 12px; margin-top: 12px; }
+        .xb-assistant-compaction-options:not([hidden]) { display: grid; gap: 12px; margin-top: 12px; }
+        .xb-assistant-compaction-confirm p { line-height: 1.6; overflow-wrap: anywhere; }
+        .xb-assistant-compaction-confirm > div { display: flex; justify-content: space-between; gap: 10px; }
         #xb-assistant-compact {
             display: inline-flex; justify-self: end; align-items: center; gap: 6px; border-color: transparent;
             background: var(--xb-assistant-accent-strong); color: white;
@@ -1571,52 +1573,65 @@ export function injectAssistantStyles(rootId) {
             text-decoration: underline;
             cursor: pointer;
         }
-        .xb-assistant-attachment-card {
-            position: relative;
-            width: 132px;
-            padding: 8px;
-            border-radius: 14px;
-            background: var(--xb-assistant-surface-soft);
-            box-shadow: none;
+        .xb-assistant-image-results, .xb-assistant-bubble .xb-assistant-attachment-gallery {
+            flex-flow: column; align-items: flex-start; gap: 6px; min-width: 0;
         }
-        .xb-assistant-attachment-card.compact {
-            background: rgba(255, 255, 255, 0.58);
-            box-shadow: none;
+        .xb-assistant-image-results { margin: 0; max-width: 100%; }
+        .xb-assistant-bubble .xb-assistant-attachment-notice { flex-basis: auto; }
+        .xb-assistant-image-results + .xb-assistant-image-results { margin-top: -8px; }
+        .xb-assistant-bubble.role-user .xb-assistant-attachment-gallery { align-items: flex-end; }
+        .xb-assistant-bubble.role-user:has(> .xb-assistant-attachment-gallery:first-child) { padding: 0; background: none; }
+        .xb-assistant-attachment-card { --image-edge: 260px; position: relative; max-width: min(var(--image-edge), 100%); }
+        .xb-assistant-attachment-card[aria-busy] {
+            width: 96px; height: 96px; border-radius: 14px; background: var(--xb-assistant-surface-soft);
         }
-        .xb-assistant-attachment-image,
+        .xb-assistant-attachment-card .xb-assistant-image-trigger {
+            display: block; max-width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 14px;
+            background: transparent; cursor: zoom-in; touch-action: manipulation; -webkit-touch-callout: none;
+        }
+        .xb-assistant-image-trigger:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+        .xb-assistant-attachment-image {
+            display: block; max-width: 100%; max-height: var(--image-edge);
+            width: auto; height: auto; border-radius: inherit; object-fit: contain; user-select: none;
+        }
         .xb-assistant-attachment-placeholder {
-            width: 100%;
-            height: 90px;
-            border-radius: 10px;
-            object-fit: cover;
             display: block;
-            background: var(--xb-assistant-accent-soft);
-        }
-        .xb-assistant-attachment-placeholder {
-            display: grid;
-            place-items: center;
             color: var(--xb-assistant-text-soft);
             font-size: 13px;
         }
-        .xb-assistant-attachment-name {
-            margin-top: 8px;
-            font-size: 12px;
-            line-height: 1.4;
-            word-break: break-word;
+        dialog.xb-assistant-viewer {
+            position: fixed; inset: 0; margin: 0; border: 0; padding: 0;
+            width: 100%; height: 100%; max-width: none; max-height: none; overflow: hidden;
+            background: #000; color: white; overscroll-behavior: contain;
         }
-        .xb-assistant-image-results .xb-assistant-attachment-card {
-            width: min(280px, 100%);
-            display: grid;
-            gap: 8px;
+        .xb-assistant-viewer-stage { height: 100%; overflow: hidden; touch-action: none; user-select: none; }
+        .xb-assistant-viewer-stage img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+        .xb-assistant-viewer-bar:not([hidden]) {
+            position: absolute; inset: 0 0 auto; display: flex; align-items: center;
+            padding: max(4px, env(safe-area-inset-top)) 6px 4px; background: rgb(0 0 0 / 48%);
         }
-        .xb-assistant-image-results .xb-assistant-attachment-image {
-            height: 180px;
-            object-fit: contain;
+        .xb-assistant-viewer :is(button, a) {
+            padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
         }
-        .xb-assistant-image-results .xb-assistant-local-path-link {
-            text-align: left;
-            font-size: 12px;
+        .xb-assistant-viewer-bar > :not([hidden]) {
+            display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%;
         }
+        .xb-assistant-viewer-bar > :first-child { margin-right: auto; }
+        .xb-assistant-viewer svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+        .xb-assistant-viewer-menu {
+            position: absolute; top: calc(56px + env(safe-area-inset-top)); right: 10px;
+            border-radius: 12px; padding: 4px; background: #262626; box-shadow: 0 4px 16px rgb(0 0 0 / 24%);
+            max-height: calc(100% - 84px); overflow: auto;
+        }
+        .xb-assistant-viewer-menu button { display: block; width: 100%; min-height: 44px; padding: 0 16px; text-align: left; font-size: 15px; border-radius: 8px; }
+        .xb-assistant-viewer :is(button,a):hover { background: rgb(255 255 255 / 14%); }
+        .xb-assistant-viewer output:not(:empty) {
+            position: absolute; bottom: 14%; left: 50%; transform: translateX(-50%);
+            width: max-content; max-width: 82%; background: #262626; padding: 8px 14px; border-radius: 10px;
+            font-size: 14px; pointer-events: none; overflow-wrap: anywhere;
+        }
+        :root[data-host-desktop="true"] .xb-assistant-viewer-bar { top: auto; bottom: 0; }
+        :root[data-host-desktop="true"] .xb-assistant-viewer-menu { top: auto; bottom: 56px; }
         .xb-assistant-delivery-prelude {
             display: flex;
             align-items: center;
@@ -1967,18 +1982,8 @@ export function injectAssistantStyles(rootId) {
             padding: 0;
             background: none;
         }
-        .xb-assistant-draft-gallery :is(.xb-assistant-attachment-image, .xb-assistant-attachment-placeholder) {
-            height: auto;
-            aspect-ratio: 4 / 3;
-            object-fit: contain;
-        }
-        .xb-assistant-draft-gallery .xb-assistant-attachment-name {
-            margin-top: 4px;
-            color: var(--xb-assistant-text-soft);
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
+        .xb-assistant-draft-gallery .xb-assistant-image-trigger { width: 100%; }
+        .xb-assistant-draft-gallery .xb-assistant-attachment-image { width: 100%; aspect-ratio: 4 / 3; }
         .xb-assistant-compose .xb-assistant-attachment-remove {
             position: absolute;
             inset-block-start: 0;

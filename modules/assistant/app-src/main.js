@@ -4,7 +4,7 @@ import {
     formatToolResultDisplay,
     getAssistantToolDefinitions,
 } from './tooling.js';
-import { IMAGE_ERRORS } from '../shared/image-tools.js';
+import { ADD_GALLERY_IMAGE, IMAGE_ERRORS } from '../shared/image-tools.js';
 import { DRAW_COPY } from '../../draw/assistant/contract.js';
 import { createDrawingRecovery } from '../../draw/assistant/recovery.js';
 import { createAssistantRuntime } from './runtime.js';
@@ -973,7 +973,9 @@ function isAbortError(error) {
         || message.includes('aborted');
 }
 
+const addToGallery = image => requestHost(ADD_GALLERY_IMAGE, image);
 const attachmentsManager = createAttachmentsManager({
+    addToGallery,
     state,
     showToast,
     render,
@@ -1139,6 +1141,7 @@ const chatUi = createChatUi({
     state,
     getToolActivity: call => runtime.getToolActivity(call),
     getToolActions: (call, result) => drawingRecovery.actions(call.name, result),
+    addToGallery,
     normalizeAttachments,
     renderAttachmentGallery,
     isImageInputEnabled: () => isRuntimeImageEnabled(),
@@ -1552,8 +1555,8 @@ function bindEvents(root) {
         state.composeMenuOpen = false;
         render();
     };
-    bindComposerActions(root, { state, confirm: confirmAction, loadCard: () => executeComposerAction('card'),
-        compact: () => executeComposerAction('compact'), changePermission: changeComposerPermission, closeMenu: closeComposeMenu });
+    bindComposerActions(root, { state, loadCard: () => executeComposerAction('card'),
+        changePermission: changeComposerPermission, closeMenu: closeComposeMenu });
     let workspaceResizeActive = false;
     let workspaceResizeStartX = 0;
     let workspaceResizeStartWidth = 0;
@@ -1618,7 +1621,7 @@ function bindEvents(root) {
     deliveryPanel = bindDeliveryPanel(root, { load: loadDeliverySettings, save: saveDeliverySettings,
         getProviderConfig: getActiveProviderConfig, bindPopover: bindPage, onSaved: scheduleContextStatsUpdateForRender });
     compactionPanel = bindCompactionPanel(root, { getConfig: () => state.config, choose: settingsPanel.choose,
-        openApi: openApiPopover, disabled: () => composerBusy(state) });
+        openApi: openApiPopover, disabled: () => composerBusy(state), compact: () => executeComposerAction('compact') });
 
     root.querySelector('#xb-assistant-workspace-backdrop')?.addEventListener('click', () => {
         closeWorkspace();

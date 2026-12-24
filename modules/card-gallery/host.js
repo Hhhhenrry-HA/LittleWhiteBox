@@ -33,9 +33,9 @@ export function initCardGallery() {
         });
     }
     const click = () => open();
-    const detachDrawings = registerDrawingTarget(async ids => {
+    const detachDrawings = registerDrawingTarget(async source => {
         const { openGallery } = await import('./ui.js');
-        if (!closed) app = openGallery(false, ids);
+        if (!closed) app = openGallery(false, source);
     });
     const select = id => { if (id === option.id) open(); };
     const disconnectLibrary = connectLibrary(accountsEnabled ? currentUser?.handle : getCurrentUserHandle());

@@ -68,6 +68,7 @@ export function createChatUi(deps) {
         renderAttachmentGallery,
         isImageInputEnabled = () => true,
         onLocalPathClick,
+        addToGallery,
     } = deps;
 
     let chatScrollTicking = false;
@@ -319,7 +320,7 @@ export function createChatUi(deps) {
         if (Array.isArray(message.attachments) && message.attachments.length) {
             const gallery = document.createElement('div');
             gallery.className = 'xb-assistant-attachment-gallery';
-            renderAttachmentGallery(gallery, message.attachments, { compact: true });
+            renderAttachmentGallery(gallery, message.attachments);
             bubble.appendChild(gallery);
         }
 
@@ -401,7 +402,7 @@ export function createChatUi(deps) {
         const current = new Map((state.localSources || []).flatMap(source => source.files || []).filter(file => file.kind === 'image').map(file => [file.blobId, file]));
         images = images.map(file => current.has(file.blobId) ? { ...file, ...current.get(file.blobId) } : { ...file, unavailable: true });
         const unit = { key: message, signature: JSON.stringify(images), build: () => {
-            const view = createImageResultGallery(images, { open: onLocalPathClick });
+            const view = createImageResultGallery(images, { open: onLocalPathClick, addToGallery });
             unit.dispose = view.dispose;
             return view.node;
         } };

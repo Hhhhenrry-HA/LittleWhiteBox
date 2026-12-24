@@ -3,7 +3,7 @@ import { binding, fileName, references } from './model.js';
 import { referencesIn } from './release-review.js';
 import { current, store } from './service.js';
 import { imageWindow } from './thumbnails.js';
-import { gestures } from './gestures.js';
+import { gestures } from '../../shared/common/image-gestures.js';
 import { versionList } from './management.js';
 
 export function preview(root, book, items, index, editing, perform, places) {

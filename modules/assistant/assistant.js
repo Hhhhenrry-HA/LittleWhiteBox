@@ -41,6 +41,7 @@ import { buildPatchFailureResult, runPatchValidationAndApply } from "../agent-co
 import { hostToolErrorFacts } from './shared/host-tool-error.js';
 import { createLocalSourcesToolRuntime } from "./shared/local-sources-tool-runtime.js";
 import { workspaceRepository } from './shared/workspace-repository.js';
+import { ADD_GALLERY_IMAGE } from './shared/image-tools.js';
 import { MAX_READ_RETURN_CHARS, MAX_READ_LINE_CHARS, headPreviewLines, sliceLinesWithBudget, splitSourceLines, truncateReadLine } from './shared/read-window.js';
 import { readTextPreview } from '../agent-core/runtime/text-preview.js';
 import { orderedConcurrentRead } from '../agent-core/runtime/ordered-concurrent-read.js';
@@ -3428,6 +3429,16 @@ async function handleIframeMessage(event) {
         case 'xb-assistant:minimize':
             getAssistantHostWindow().minimize();
             break;
+        case ADD_GALLERY_IMAGE: {
+            try {
+                const { addAssistantImage } = await import('../card-gallery/drawing-entry.js');
+                await addAssistantImage(payload);
+                replyAssistantHostResult(payload.requestId, { ok: true });
+            } catch (error) {
+                replyAssistantHostResult(payload.requestId, { ok: false, error: error.message });
+            }
+            break;
+        }
         case 'xb-assistant:state3-workbench': {
             const { currentCard } = await import('../card-workspace/host.js');
             const { rootFor } = await import('../card-workspace/paths.js');

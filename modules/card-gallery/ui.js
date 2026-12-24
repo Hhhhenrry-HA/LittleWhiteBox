@@ -21,9 +21,9 @@ const importLabel = '导入作品 / 资源包';
 const confirmRemove = '使用这些图片的页面将无法显示它们。';
 const linked = book => SillyTavern.getContext().characters.filter(card => binding(card)?.id === book.id);
 
-export function openGallery(importing = false, drawings) {
+export function openGallery(importing = false, incoming) {
     const existing = document.getElementById('lwb-gallery');
-    if (existing && drawings) throw new Error('请先关闭已打开的角色卡图库。');
+    if (existing && incoming) throw new Error('请先关闭已打开的角色卡图库。');
     if (existing) return existing.shadowRoot.querySelector('dialog');
     const host = el('div');
     host.id = 'lwb-gallery';
@@ -722,7 +722,7 @@ export function openGallery(importing = false, drawings) {
     dialog.addEventListener('install', event => enqueue(event.detail.file, event.detail.repairing));
     run(async () => {
         await reload(null, true);
-        if (drawings) {
+        if (incoming) {
             const ctx = SillyTavern.getContext();
             const picker = options(ctx.characters.map(card => [card.avatar, card.name + ' · ' + card.avatar]));
             if (owner) picker.value = owner.avatar;
@@ -732,7 +732,7 @@ export function openGallery(importing = false, drawings) {
                 await reload(null, true);
             }
             if (owner?.avatar !== picker.value || !editing) throw new Error(MISSING);
-            await add(await drawingSources(drawings));
+            await add(incoming.records ?? await drawingSources(incoming.ids));
         } else if (importing) enqueue(importing, true);
     });
     return dialog;
