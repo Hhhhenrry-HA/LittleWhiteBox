@@ -23,11 +23,15 @@ export interface Timeline {
     finished: boolean;
     failure?: Failure;
     unsaved?: Success;
-    revision?: number;
+    /** null binds a failed attempt to a floor with no receipts. */
+    revision?: number | null;
+    rewound?: boolean;
     noChangeReason?: string;
     requests?: number;
     corrections?: number;
     local?: boolean;
+    resumed?: boolean;
+    archived?: boolean;
     edited?: boolean;
     unchanged?: Unchanged;
 }
@@ -49,6 +53,7 @@ interface Generation {
 }
 interface Owner {
     context(): Context;
+    floorRevision?(message: ChatMessage): number | null;
     enabled(intent: Task['intent']): boolean;
     busy(): boolean;
     retryIndex(): number | undefined;
@@ -113,7 +118,7 @@ export function createReplyTasks(owner: Owner) {
         const completed = [...tasks.values()].filter(task => task.finished && !task.unsaved);
         for (const task of completed.slice(0, -RECENT_TASKS)) {
             const message = task.message;
-            const { stage, story, current, revision, requests, corrections, local, steps, failure } = task;
+            const { stage, story, current, revision, requests, corrections, local, resumed, steps, failure, rewound } = task;
             const last = steps.at(-1)!;
             const diagnostics = failure?.diagnostics.map(({ code, reason, cause, extension, api }) => {
                 if (code === 'extension-execution') {return { code, extension };}
@@ -122,7 +127,7 @@ export function createReplyTasks(owner: Owner) {
                 return { code, api, cause: { code: provider.code, status: provider.status } };
             });
             history.set(message, {
-                stage, story, current, revision, requests, corrections, local, finished: true,
+                stage, story, current, revision, requests, corrections, local, resumed, rewound, finished: true, archived: true,
                 // A zero delta alone cannot distinguish an empty submission from a rule correction.
                 unchanged: task.unchanged && { kind: task.unchanged.kind, paths: [], same: [] },
                 steps: [{ phase: steps[0].phase, at: steps[0].at }, { phase: last.phase, at: last.at }],
@@ -146,6 +151,7 @@ export function createReplyTasks(owner: Owner) {
             else {record(task, result.saved === false ? 'unsaved' : 'success', undefined, result.persistence);}
         } else {
             task.failure = result;
+            task.revision = owner.floorRevision?.(task.message);
             record(task, result.diagnostics[0]?.code === 'cancelled' ? 'cancelled' : 'failed', undefined, result.diagnostics[0]);
         }
         trim();
@@ -276,7 +282,10 @@ export function createReplyTasks(owner: Owner) {
         },
         sent(index: number, requests: number, corrections: number) {
             const task = tasks.get(owner.context().chat[index]);
-            if (task && !task.finished) {task.requests = requests; task.corrections = corrections;}
+            if (task && !task.finished) {
+                task.requests = requests; task.corrections = corrections;
+                record(task, 'sent');
+            }
         },
         track(index: number, stage: UpdateStage, phase: string, progress?: RetryProgress, issue?: Diagnostic, submission?: Submission) {
             const message = owner.context().chat[index];
@@ -290,11 +299,14 @@ export function createReplyTasks(owner: Owner) {
                     task.story = previous.story;
                     task.requests = previous.requests;
                     task.corrections = previous.corrections;
+                    task.resumed = true;
+                    task.rewound = previous.rewound;
                     // Claim the current text for late host events independently of the paid input.
                     if (stage === 'after' && generation) {generation.manual = { task, story: storyDigest(message) };}
                 }
             }
             if (!task || task.finished || ['success', 'failed', 'cancelled', 'unsaved'].includes(phase)) {return;}
+            if (phase === 'rewound') {task.rewound = true;}
             if (stage === 'after' && phase === 'capturing') {
                 task.story = storyDigest(message);
                 task.checkedText = message.mes;
@@ -311,6 +323,10 @@ export function createReplyTasks(owner: Owner) {
         },
         complete(index: number, result: Result) {
             const task = tasks.get(owner.context().chat[index]);
+            // A failed before update publishes only its marker after the actual attempt.
+            if (task?.failure && task.stage === 'before' && result.ok && result.receipt?.beforeUpdate?.outcome === 'failed') {
+                task.revision = result.receipt.revision;
+            }
             if (task && task !== active && task !== next) {finish(task, result);}
         },
         confirmed() {

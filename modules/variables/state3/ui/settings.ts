@@ -4,6 +4,7 @@ import styleText from './styles.css?inline';
 import controlsCss from '../../shared/update-controls.css?inline';
 import { COPY, errorText } from './copy.js';
 import { element, resultLabel, resultStage, showDiagnostics } from './result.js';
+import { retryControl } from './result-outcome.js';
 import { createResultDialog, DraftChanged, type FloorResult, type ResultHistory } from './result-dialog.js';
 import { notifyInfo } from './notifications.js';
 import { makePlan } from '../definition/scopes.js';
@@ -302,9 +303,8 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
                     const busy = runningTask || status.busy && floor === busyIndex;
                     const unsettled = !last || last.ok && !last.receipt && last.saved !== false;
                     const stage = resultStage(busy ? undefined : last, isBefore ? 'before' : 'after')!;
-                    const label = step && (runningTask || !busy && (step.phase === 'cancelled' || !latest && !last && step.phase !== 'success')) ? COPY.phaseLabel(step)
-                        : busy ? COPY.phaseLabel(status) : item?.edited || task?.edited ? COPY.messageEdited
-                        : unsettled && (last || !task?.finished) ? COPY.unsettled : resultLabel(last, task);
+                    const label = runningTask && step ? COPY.phaseLabel(step) : busy ? COPY.phaseLabel(status)
+                        : [item?.edited || task?.edited ? COPY.messageEdited : '', resultLabel(last, task)].filter(Boolean).join(' · ');
                     if (!latest && !busy && !task?.unsaved) {
                         const sibling = floorTarget.nextElementSibling as HTMLElement | null;
                         const group = sibling && stale.has(sibling) && sibling.dataset.history && sibling.dataset.floor === String(floor)
@@ -327,19 +327,19 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
                         node.title = COPY[key];
                         return node;
                     };
-                    const calculate = (key: 'settle' | 'recompute' | 'retryCalculation') => control(key, () => isBefore ? api.recomputeBefore(floor) : api.update(), confirmReplacement);
+                    const retry = retryControl(last, task, status.retryIndex === floor);
+                    const calculate = (key: 'settle' | 'recompute' | 'retryCalculation' | 'retryAi') => control(key,
+                        () => isBefore ? api.recomputeBefore(floor) : api.update(),
+                        target => (!retry || retry.confirm(api.updateStatus().retryIndex === target)) && confirmReplacement(target));
                     const skip = () => control('skipBefore', () => api.skipBefore(floor), confirmReplacement);
                     if (busy) {
                         if (cancelTask) {group.append(control('cancel', () => cancelTask(floor)));}
                     }
                     else if (!pending && (latest || task?.unsaved) && last?.ok && last.saved === false) {group.append(control('retrySave', () => api.retrySave()));}
                     else if (!latest || pending || !updates.includes(isBefore ? 'before' : 'after')) { /* Results only. */ }
-                    else if (status.retryIndex === floor) {
-                        group.append(calculate('retryCalculation'));
+                    else if (retry) {
+                        group.append(calculate(retry.key));
                         if (isBefore) {group.append(skip());}
-                    }
-                    else if (last && (!last.ok || last.receipt?.beforeUpdate?.outcome === 'failed')) {
-                        group.append(calculate('retryCalculation')); if (isBefore) {group.append(skip());}
                     } else if (unsettled || item?.firstUpdate && resultStage(last) !== 'opening') {
                         group.append(calculate('settle')); if (isBefore) {group.append(skip());}
                     } else if (resultStage(last) !== 'opening' || updates.includes('after')) {

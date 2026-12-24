@@ -26,7 +26,7 @@ import { createBeforeGeneration } from './runtime/before-generation.js';
 import { digest } from './definition/digest.js';
 import { readSettings, saveSettings, state3Selected, selectState3 } from './runtime/settings.js';
 export { state3Selected } from './runtime/settings.js';
-import type { Result, RunOptions, Success } from './types.js';
+import type { Receipt, Result, RunOptions, Success } from './types.js';
 import type { State3Api } from './runtime/api.js';
 import { authorizeExtensions, assertExtensionTrust, revokeExtensionTrust, extensionTrust } from './extensions/trust.js';
 import { testDraftExtension } from './extensions/testing.js';
@@ -35,9 +35,9 @@ import { EXTENSION_COPY } from './extensions/copy.js';
 let runtime: { page: ReturnType<typeof createState3Page>; modeChanged(): void; dispose(): void } | undefined;
 
 // The selected swipe owns the changes. A live attempt can add diagnostics or a pending save.
-function withFeedback(recorded: Success, live: Result): Result {
-    if (!live.ok) {return recorded.breakdown ? { ...live, breakdown: recorded.breakdown } : live;}
-    if (!recorded.breakdown && live.receipt) {return live;}
+function withFeedback(recorded: Success, live: Result, entries: Receipt[]): Result {
+    if (!live.ok) {return { ...live, breakdown: entries };}
+    if (!recorded.breakdown && live.receipt && recorded.receipt?.id === live.receipt.id) {return live;}
     // A correction explains its own delta in the preview, never the whole floor's total.
     const details = live.receipt && isReviewReceipt(live.receipt) ? {} : live;
     return { ...details, ...recorded, diagnostics: live.diagnostics, persistence: live.persistence,
@@ -49,6 +49,7 @@ export function initState3() {
     const events = createModuleEvents('variables3'), macros = createState3Macros();
     let lastResult: Result | undefined, page: ReturnType<typeof createState3Page> | undefined;
     let resultMessage: ChatMessage | undefined;
+    let failureRevision: number | null | undefined;
     let beforeResult: Success | undefined;
     let swipeRecovery: MutationObserver | undefined;
     let lifecycle = new AbortController(), selectedMode = state3Selected();
@@ -105,7 +106,9 @@ export function initState3() {
         if (epoch === lifecycle && target) {replies.complete(ctx.chat.indexOf(target), result);}
         const interrupted = !result.ok && result.diagnostics[0]?.code === 'context-busy' && replies.executing;
         if (current() && !interrupted) {
-            lastResult = result; resultMessage = target; await syncProjection();
+            lastResult = result; resultMessage = target;
+            failureRevision = !result.ok && target ? adapter.floorRevision(target) : undefined;
+            await syncProjection();
             if (!current()) {return result;}
             if (result.ok && result.receipt?.beforeUpdate) {beforeResult = result;}
             refresh();
@@ -123,6 +126,7 @@ export function initState3() {
     const autoAfter = () => readSettings().auto && adapter.bundle().definition.updates.includes('after');
     const replies: ReturnType<typeof createReplyTasks> = createReplyTasks({
         context: getContext,
+        floorRevision: adapter.floorRevision,
         enabled: intent => state3Selected() && !inGroup(getContext()) && Boolean(getContext().chatMetadata[CHAT_KEY])
             && (intent === 'continue' || autoAfter()),
         busy: () => updater.status().busy,
@@ -279,6 +283,9 @@ export function initState3() {
                     edited: Boolean(receipt.beforeUpdate && receipt.beforeUpdate.inputDigest !== digest(ctx.chat[index]?.mes)) }] : [];
             });
             const resultIndex = resultMessage ? getContext().chat.indexOf(resultMessage) : snapshot.index;
+            if (lastResult && !lastResult.ok && resultMessage && failureRevision !== adapter.floorRevision(resultMessage)) {
+                lastResult = undefined; resultMessage = undefined;
+            }
             if (lastResult && resultIndex >= 0) {
                 const existing = results.find(item => item.index === resultIndex);
                 // Public staged commits can outlive the last retained feedback.
@@ -287,7 +294,7 @@ export function initState3() {
                     && existing.result.receipt.revision > lastResult.receipt.revision) {
                     lastResult = undefined; resultMessage = undefined;
                 } else if (existing?.result.ok) {
-                    existing.result = withFeedback(existing.result, lastResult);
+                    existing.result = withFeedback(existing.result, lastResult, snapshot.records[resultIndex].entries);
                 } else if (existing) {existing.result = lastResult;} else {results.push({ index: resultIndex, result: lastResult,
                     stage: ctx.chat[resultIndex]?.is_user ? 'before' : 'after', edited: false });}
             }
@@ -334,12 +341,14 @@ export function initState3() {
             const latest = new Map(results.map(item => [item.index, item]));
             for (const [index, task] of timelines) {
                 const receipt = snapshot.records[index].entries.at(-1);
-                if (task.revision !== undefined && task.revision !== receipt?.revision) {timelines.delete(index); continue;}
+                if (task.revision !== undefined && task.revision !== (receipt?.revision ?? null)) {timelines.delete(index); continue;}
                 const item = latest.get(index);
                 if (item && task.edited) {item.edited = true;}
                 const feedback = task.unsaved ?? task.failure;
                 if (feedback && !item) {
                     results.push({ index, result: feedback, stage: task.stage, edited: false });
+                } else if (task.failure && item?.result.ok && item.result.saved !== false && item.result.receipt?.beforeUpdate?.outcome !== 'failed') {
+                    item.result = withFeedback(item.result, task.failure, snapshot.records[index].entries);
                 }
             }
             page?.mountControl(snapshot.index, results, { updates, beforeIndex, definition, timelines,
@@ -350,7 +359,7 @@ export function initState3() {
                     },
                     result(index, feedback) {
                         const recorded = project(index);
-                        return recorded && feedback ? withFeedback(recorded, feedback) : recorded ?? feedback;
+                        return recorded && feedback ? withFeedback(recorded, feedback, snapshot.records[index].entries) : recorded ?? feedback;
                     },
                 },
                 cancelTask(index) {

@@ -225,7 +225,10 @@ export function createState3Updater({ service, adapter, available, idle, changed
                     if (scope !== 'append') {
                         setPhase('rewinding');
                         const rolledBack = await confirmSave(await service.rollback({ index: target, signal }, { queuedReply: queued, scope, plan: owner.rollback }));
-                        if (rolledBack.committed) {await rewound?.();}
+                        if (rolledBack.committed) {
+                            track?.(target, stage, 'rewound');
+                            await rewound?.();
+                        }
                         if (rolledBack.saved === false) {setPhase('unsaved'); return rolledBack;}
                     }
                     signal.throwIfAborted(); setPhase('capturing');

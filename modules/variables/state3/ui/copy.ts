@@ -7,6 +7,7 @@ import type { RollbackTarget } from '../runtime/host.js';
 import type { RetryProgress } from '../model/retry.js';
 import type { Condition, ConditionValue, Definition, Diagnostic, Finding, Json, ParameterIssue, Path, Success, UpdateStage } from '../types.js';
 const settlementFailed = '结算失败';
+const retryCalculation = '重新计算', retryAi = '重新请求 AI';
 export const COPY = {
     ...UPDATE_BUTTONS,
     title: '变量 3.0', author: '制作规则', play: '当前聊天', close: '关闭',
@@ -81,7 +82,6 @@ export const COPY = {
     conditionCompare: (left: string, symbol: string, right: string) => `${left}，需要 ${symbol} ${right}`,
     conditionAny: (items: string[]) => `以下条件至少满足一项：${items.join('；')}`,
     conditionFunction: (name: string, expected: boolean) => expected ? `函数 ${name} 判定不成立` : `函数 ${name} 判定成立，需要不成立`,
-    conditionUnavailable: '当前条件下无法执行',
     conditionBefore: (name: string) => `本次操作前的${name}`,
     computedValue: '计算结果', trueValue: '是', falseValue: '否',
     comparisonSymbols: { eq: '=', ne: '≠', lt: '<', lte: '≤', gt: '>', gte: '≥' },
@@ -98,13 +98,33 @@ export const COPY = {
     directStageOnly: (name: string, stages: string) => `「${name}」只允许在${stages}直接修改。`,
     derivedField: (name: string) => `本次修改涉及自动计算的「${name}」。`,
     beforeOutcomes: { applied: '已结算', rejected: '行动未成立', failed: settlementFailed, skipped: '已跳过', undone: '已撤销' },
-    actionsApplied: (count: number) => `已执行 ${count} 项`, noActions: '无变化',
+    actionsApplied: (count: number) => `执行了 ${count} 个动作`, noActions: '无变化',
+    resultTab: '结果', processTab: '过程', fullTimeline: '完整时间线',
+    actionCount: (count: number) => `${count} 次`,
+    fieldCount: (count: number) => `${count} 个字段`,
+    requestNumber: (count: number) => `第 ${count} 次请求`,
+    requestTime: (ms: number) => `${Math.round(ms / 100) / 10} 秒`,
+    toolResponse: '调用工具', retryTransport: '请求重试',
+    rollbackPending: '已撤销原结算，撤销结果尚未确认保存。请先重试保存。',
+    failurePending: '结算失败，失败记录尚未确认保存。请先重试保存。',
+    rollbackFailed: '重算失败', rollbackEffect: '原结算已撤销，本次操作未生效。',
+    keptEdits: '本楼已有修改仍然生效。', existingChanges: '本楼已生效的修改',
+    failedBatch: (n: number) => `本次提交的 ${n} 条操作均未生效。`,
+    batchCheck: '整批校验失败', submittedList: '本次提交', failureDetails: '错误详情',
+    conditionDetails: '规则说明', functionBlocked: '未通过角色卡的条件检查',
+    itemStatus: { 'static-passed': '参数检查通过', passed: '试算通过', rejected: '未通过', unchecked: '未检查' },
+    allChanges: '全部变量变化', noNetChange: '最终变量没有变化',
+    priorValue: '修改前', nextValue: '修改后', showText: '查看全文', path: '完整路径',
+    position: (index: number) => `第 ${index + 1} 条`, historySteps: '变化经过',
+    retryAi, retryCost: '会重新请求更新模型，可能产生费用。',
+    confirmRetry: '重新请求 AI 可能产生费用，继续吗？',
+    uncertainRetry: '上次请求可能已计费。再次请求可能产生新费用，继续吗？',
     unchanged: { same: '数值未变', offset: '变化抵消', corrected: '规则修正' },
     aiJudgment: (reason: string) => `AI 判断：${reason}`,
-    submitted: (count: number) => `AI 提交了 ${count} 项修改`,
+    submitted: (count: number) => `提交 ${count} 条操作`,
     submittedEmpty: 'AI 判断无需修改', withdrawn: 'AI 重新判断后撤回修改',
     beforeEdited: '正文已修改，以下是修改前的结算结果。',
-    messageEdited: '正文已修改', retryCalculation: '重试结算',
+    messageEdited: '正文已修改', retryCalculation,
     settle: '手动结算', unsettled: '未结算', recompute: '重新结算', skipBefore: '跳过结算',
     reconcile: '核对并校正这条回复的变量', reviewEntry: 'AI 校正', reviewFocus: '重点核对什么？（选填）',
     reviewHint: '留空则核对整条回复，例如有没有漏记物品、算错数量。',
@@ -114,7 +134,7 @@ export const COPY = {
     reviewFollowUp: (title: string) => '确认后还会执行「' + title + '」。',
     undoReviewConfirm: '撤销上一次校正，保留原结算和之前的修改？',
     floorButtons: {
-        settle: '结算', recompute: '重算', reconcile: '校正', result: '结果', retryCalculation: '重试', skipBefore: '跳过', retrySave: '保存',
+        settle: '结算', recompute: '重算', reconcile: '校正', result: '结果', retryCalculation, retryAi, skipBefore: '跳过', retrySave: UPDATE_BUTTONS.retrySave,
         cancel: UPDATE_BUTTONS.cancel, settings: UPDATE_BUTTONS.settings,
     },
     undoReply: '撤销整楼结算',
@@ -144,21 +164,22 @@ export const COPY = {
     refreshing: '正在读取…', newFunction: '让助手添加计算函数',
     functionRequest: '请按我需要的玩法添加自定义计算函数。先和我确认计算用途，再将函数源码及其声明写入当前规则草稿，检查并试算。',
     phases: {
+        sent: '等待 AI 回复', rewound: '已撤销原结算',
         received: '收到回复', queued: '排队中', waiting: '等待中', interrupted: '等待重读', capturing: '读取正文', rewinding: '撤销旧结算',
         ready: '', local: '本地结算', preparing: '准备中', requesting: '等 AI', correcting: '纠错中',
         processing: '处理中', submitted: '检查提交', tool: '执行工具', calculating: '计算中', confirming: '待确认', saving: '保存中',
         prepare: '结算前脚本', committed: '结算后脚本',
         success: '已更新', unsaved: '保存待确认', failed: settlementFailed, cancelled: '已取消',
     } as Record<string, string>,
-    timeline: '结算过程',
-    summary: (requests: number, corrections: number, seconds: number, local?: boolean) => [
-        local ? '本地结算 · 未调用 AI' : requests ? `AI 请求 ${requests} 次` : '未调用 AI',
-        corrections && `自动纠错 ${corrections} 次`, `用时 ${seconds} 秒`,
+    summary: (requests: number, corrections: number, seconds: number, local?: boolean, resumed?: boolean) => [
+        local ? '本地结算 · 未调用 AI' : resumed ? '沿用上次回复 · 未重新请求 AI' : requests ? `AI 请求 ${requests} 次` : '未调用 AI',
+        !resumed && corrections && `自动纠错 ${corrections} 次`, `用时 ${seconds} 秒`,
     ].filter(Boolean).join(' · '),
     prepareFailed: '角色卡的结算前脚本出错，请联系作者检查。',
     toolFailed: '角色卡工具执行失败，请联系作者检查。',
-    submittedAgain: (count: number) => `AI 已重新提交 ${count} 项修改`,
+    submittedAgain: (count: number) => `重新提交 ${count} 条操作`,
     steps: {
+        sent: '已发送请求', rewound: '已撤销原结算',
         received: '收到 AI 回复', queued: '等待前面的结算完成', waiting: '等待酒馆空闲', interrupted: '读取被打断，空闲后重读',
         local: '按角色卡规则在本地结算', preparing: '开始结算', requesting: '等待 AI 回复', processing: 'AI 已回复，正在检查', tool: '执行角色卡工具',
         prepare: '执行角色卡结算前脚本', committed: '执行角色卡结算后脚本',
@@ -168,7 +189,6 @@ export const COPY = {
     providerStatus: (status: number) => `HTTP ${status}`,
     providerCooldown: (ms: number) => `服务要求等待 ${ms / 1000} 秒`,
     retryLocal: '重试会沿用 AI 的回复，无需再次请求。',
-    retryDisk: '只需重试保存，不会再次请求 AI。',
     retryReasons: {
         'invalid-arguments': 'AI 提交的工具参数有误', 'conflicting-operands': 'AI 同时提交了互相矛盾的操作',
         'repeated-handoff': 'AI 重复读取资料，未提交结果',
@@ -307,7 +327,7 @@ export function playerErrorText(error: unknown, definition?: Definition): string
     }
     if (detail.code === 'action-precondition' && detail.condition) {
         return [detail.actionTitle || definition?.actions.find(action => action.id === detail.action)?.title,
-            COPY.conditionFailed(conditionText(detail.condition, false))].filter(Boolean).join(' · ');
+            detail.condition.kind === 'function' ? COPY.functionBlocked : COPY.conditionFailed(conditionText(detail.condition, false))].filter(Boolean).join(' · ');
     }
     if (['action-precondition', 'action-parameters', 'direct-other-stage', 'action-other-stage', 'derived-write', 'direct-not-allowed'].includes(detail.code)) {return errorText(detail, definition);}
     const address = detail.target ?? detail.path;
@@ -332,7 +352,7 @@ function conditionValueText(operand: ConditionValue): string {
 export function conditionText(condition: Condition, author = true): string {
     switch (condition.kind) {
         case 'any': return COPY.conditionAny(condition.conditions.map(item => conditionText(item, author)));
-        case 'function': return author ? [COPY.conditionFunction(condition.id, condition.expected), condition.description].filter(Boolean).join(' · ') : COPY.conditionUnavailable;
+        case 'function': return author ? [COPY.conditionFunction(condition.id, condition.expected), condition.description].filter(Boolean).join(' · ') : COPY.functionBlocked;
         case 'comparison': return COPY.conditionCompare(conditionValueText(condition.left), COPY.comparisonSymbols[condition.operator], conditionValueText(condition.right));
         case 'value': return COPY.conditionCompare(conditionValueText(condition.operand), '=', displayValue(condition.expected));
     }

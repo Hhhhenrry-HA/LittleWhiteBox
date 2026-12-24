@@ -10,7 +10,8 @@ import { EXTENSION_COPY } from '../extensions/copy.js';
 import { DEFINITION_FILE } from '../definition/format.js';
 import { isPanelReceipt } from '../runtime/history.js';
 import { openReview, type ReviewReply } from './review-dialog.js';
-import { showProgress } from './settlement-progress.js';
+import { showProcess, showProgress } from './settlement-progress.js';
+import { outcome, retryControl } from './result-outcome.js';
 import type { Timeline } from '../runtime/reply-tasks.js';
 
 export interface FloorResult {
@@ -58,9 +59,25 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
         })(), { source: import.meta.url, operation: 'resultAction' }));
         return node;
     };
+    const tabs = element('nav', undefined, 'lwb-state3-result-tabs'), process = element('section', undefined, 'lwb-state3-process');
+    const resultButton = button(COPY.resultTab, () => switchTab(false));
+    const processButton = button(COPY.processTab, () => switchTab(true));
+    tabs.append(resultButton, processButton);
+    function switchTab(visible: boolean) {
+        main.hidden = visible; process.hidden = !visible;
+        resultButton.setAttribute('aria-pressed', String(!visible));
+        processButton.setAttribute('aria-pressed', String(visible));
+    }
+    function resetView() {
+        switchTab(false);
+        main.scrollTop = process.scrollTop = 0;
+        main.replaceChildren(); process.replaceChildren();
+    }
     function render() {
         clearInterval(clock);
-        main.replaceChildren();
+        const previous = main.querySelector<HTMLElement>('[data-receipt]');
+        const previousScroll = main.scrollTop;
+        main.replaceChildren(); process.replaceChildren();
         const item = results.find(item => item.index === selected);
         const task = selected === undefined ? undefined : tasks.get(selected);
         const stage = item?.stage ?? task?.stage ?? (selected === undefined ? undefined : history?.stage(selected));
@@ -70,9 +87,12 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
         }
         const displayedStage = resultStage(selected === busyIndex ? undefined : result, stage);
         if (displayedStage) {main.dataset.stage = displayedStage;} else {delete main.dataset.stage;}
-        title.textContent = selected !== undefined ? [COPY.floorResult(selected), displayedStage && COPY.stageNames[displayedStage], COPY.result].filter(Boolean).join(' · ') : check ? COPY.checkTitle : result?.ok && !result.committed ? COPY.previewTitle : COPY.result;
-        if (task && !task.finished) {clock = showProgress(main, task, undefined, definition); return;}
-        if (!task && selected === busyIndex) {main.append(element('p', phase, 'lwb-state3-status'));}
+        title.textContent = selected !== undefined ? [COPY.floorResult(selected), displayedStage && COPY.stageNames[displayedStage]].filter(Boolean).join(' · ') : check ? COPY.checkTitle : result?.ok && !result.committed ? COPY.previewTitle : COPY.result;
+        tabs.hidden = !task || !!task.archived;
+        if (tabs.hidden) {switchTab(false);}
+        else if (task) {showProcess(process, task, result, definition);}
+        if (task && !task.finished) {clock = showProgress(main, task, definition); return;}
+        if (!task && selected === busyIndex) {main.append(element('p', phase, 'lwb-state3-status')); return;}
         const again = check && recheck && button(EXTENSION_COPY.again, async () => {
             const run = recheck;
             const next = await run?.();
@@ -85,14 +105,20 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
             return;
         }
         if (item?.edited || task?.edited) {main.append(element('p', COPY.beforeEdited));}
-        const output = element('section');
-        if (check) {showCheck(output, result);} else {showResult(output, result, definition, author, task);}
+        const key = selected !== undefined && result.ok && result.receipt && !result.restoration && !result.diagnostics.length
+            ? JSON.stringify([selected, result.receipt.id, result.receipt.revision, result.saved, task?.steps.length]) : undefined;
+        const retained = key && previous?.dataset.receipt === key;
+        const output = retained ? previous! : element('section');
+        output.querySelector('.lwb-state3-actions')?.remove();
+        if (key) {output.dataset.receipt = key;}
+        if (check) {showCheck(output, result);}
+        else if (!retained) {showResult(output, result, definition, author, task, selected !== undefined);}
         main.append(output);
         if (author) {
             showExtensionDetails(output, result.extensions);
         }
         const actions = element('div', undefined, 'lwb-state3-actions');
-        const recordedFailure = result.ok && result.receipt?.beforeUpdate?.outcome === 'failed' ? result.receipt.beforeUpdate : undefined;
+        const { failure: recordedFailure, unsaved } = outcome(result, task);
         const issues = recordedFailure?.diagnostics ?? result.diagnostics;
         const review = check && result.ok && !!result.warnings?.length;
         if (author && (review || !result.ok || recordedFailure || issues.some(issue => issue.code === 'extension-after-failed'))) {
@@ -126,10 +152,6 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
         const index = selected;
         const idle = !author && ![...tasks.values()].some(entry => !entry.finished);
         const latest = idle && isLatest(index, stage);
-        if (task) {
-            const retry = result.ok && result.saved === false ? 'save' : (!result.ok || recordedFailure) && index === retryIndex ? 'local' : undefined;
-            showProgress(main, task, retry, definition);
-        }
         const action = (label: string, run: () => unknown | Promise<unknown>, confirm?: (index: number) => boolean) => {
             const node = button(label, () => {
                 if (!current(index, stage) || confirm && (index === undefined || !confirm(index))) {return;}
@@ -146,26 +168,33 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
                 notice.textContent = ''; render();
             }));
         }
-        if (latest && busyIndex < 0 && item?.undoReview) {
+        if (!unsaved && latest && busyIndex < 0 && item?.undoReview) {
             actions.append(action(COPY.undoReview, item.undoReview, () => globalThis.confirm(COPY.undoReviewConfirm)));
         }
         const panelOnly = result.ok && result.receipt && isPanelReceipt(result.receipt);
         const awaitingFirst = item?.firstUpdate && result.ok && !result.receipt?.beforeUpdate;
-        if (latest && index !== undefined && stage === 'before' && busyIndex < 0 && !panelOnly && !awaitingFirst && !(result.ok && result.saved === false)) {
-            actions.append(action(index === retryIndex ? COPY.retryCalculation : COPY.recompute, () => api.recomputeBefore(index), confirmReplacement));
-            if (index === retryIndex || result.ok && result.receipt?.beforeUpdate?.outcome === 'failed') {actions.append(action(COPY.skipBefore, () => api.skipBefore(index), confirmReplacement));}
-        } else if (latest && index !== undefined && stage === 'after' && !result.ok && busyIndex < 0) {
-            actions.append(action(COPY.retryCalculation, () => api.update(), confirmReplacement));
+        const retry = retryControl(result, task, index === retryIndex);
+        if (latest && index !== undefined && stage && busyIndex < 0 && retry) {
+            actions.append(action(COPY[retry.key], () => stage === 'before' ? api.recomputeBefore(index) : api.update(),
+                floor => retry.confirm(api.updateStatus().retryIndex === floor) && confirmReplacement(floor)));
+            if (stage === 'before') {actions.append(action(COPY.skipBefore, () => api.skipBefore(index), confirmReplacement));}
+            if (retry.hint) {actions.append(element('small', retry.hint));}
+        } else if (latest && index !== undefined && stage === 'before' && busyIndex < 0 && !panelOnly && !awaitingFirst && !unsaved) {
+            actions.append(action(COPY.recompute, () => api.recomputeBefore(index), confirmReplacement));
         }
-        if (latest && busyIndex < 0 && item?.undoFloor) {
+        if (!unsaved && latest && busyIndex < 0 && item?.undoFloor) {
             actions.append(action(COPY.undoReply, item.undoFloor, floor => confirmReplacement(floor, true)));
         }
-        main.append(actions);
+        if (actions.childNodes.length && selected !== undefined && (recordedFailure || unsaved)) {
+            const firstDetail = output.querySelector('details');
+            if (firstDetail) {firstDetail.before(actions);} else {output.append(actions);}
+        } else {main.append(actions);}
+        main.scrollTop = retained ? previousScroll : 0;
     }
     header.append(title, button(COPY.close, () => dialog.close()));
-    dialog.append(header, main, notice); document.body.append(dialog);
+    dialog.append(header, tabs, main, process, notice); document.body.append(dialog);
     dialog.addEventListener('close', () => {
-        if (!dialog.open) {clearInterval(clock); main.replaceChildren(); standalone = undefined; recheck = undefined; checkedDraft = undefined;}
+        if (!dialog.open) {clearInterval(clock); resetView(); standalone = undefined; recheck = undefined; checkedDraft = undefined;}
     });
     return {
         sync(next: FloorResult[], index: number, status: ReturnType<State3Api['updateStatus']>, userIndex = -1, rules?: Definition,
@@ -179,6 +208,7 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
             closeReview = openReview(run, definition, () => api.retrySave(), () => {closeReview = undefined;});
         },
         open(index: number) {
+            resetView();
             selected = index; standalone = undefined; check = author = false; notice.textContent = ''; render();
             if (!dialog.open) {dialog.showModal();}
         },
@@ -196,7 +226,7 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
             selected = undefined; standalone = result; author = true; check = false; checkedDraft = { handoff: draft }; recheck = undefined;
             notice.textContent = ''; render(); if (!dialog.open) {dialog.showModal();}
         },
-        clear() { closeReview?.(); clearInterval(clock); tasks.clear(); history = undefined; results = []; selected = undefined; standalone = undefined; definition = undefined; recheck = undefined; checkedDraft = undefined; main.replaceChildren(); if (dialog.open) {dialog.close();} },
+        clear() { closeReview?.(); clearInterval(clock); tasks.clear(); history = undefined; results = []; selected = undefined; standalone = undefined; definition = undefined; recheck = undefined; checkedDraft = undefined; resetView(); if (dialog.open) {dialog.close();} },
         dispose() { closeReview?.(); clearInterval(clock); results = []; standalone = undefined; definition = undefined; dialog.remove(); main.replaceChildren(); },
     };
 }
