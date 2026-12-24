@@ -1,6 +1,7 @@
 import type { Json, Path } from '../types.js';
 import { errorDetails } from '../../../../shared/common/error-details.js';
-export interface FunctionOptions { id: string; source: string; input?: Json; reads?: Path[]; state: Json; beforeState?: Json; signal?: AbortSignal; compileOnly?: true }
+export interface FunctionReads { paths: { path: Path; before: boolean }[]; omitted: number }
+export interface FunctionOptions { id: string; source: string; input?: Json; reads?: Path[]; state: Json; beforeState?: Json; signal?: AbortSignal; compileOnly?: true; observed?: FunctionReads }
 import { DefaultIntrinsics, newQuickJSWASMModuleFromVariant, type QuickJSHandle, type QuickJSWASMModule, type QuickJSContext } from 'quickjs-emscripten-core';
 import variant from '@jitl/quickjs-singlefile-cjs-release-sync';
 
@@ -113,7 +114,7 @@ const BOOTSTRAP = `(() => {
  * Missing values read as undefined; before() requires an explicit beforeState.
  * This entry cannot observe same-thread timer aborts while executing synchronous JS.
  */
-export async function runFunctionInVm({ id, source, input = [], reads = [], state, beforeState, signal, compileOnly }: FunctionOptions): Promise<Json> {
+export async function runFunctionInVm({ id, source, input = [], reads = [], state, beforeState, signal, compileOnly, observed }: FunctionOptions): Promise<Json> {
     if (signal?.aborted) {throw failure('function_aborted', id);}
     if (typeof source !== 'string' || !Array.isArray(reads) || !reads.every(isPath)) {
         throw failure('function_invalid_source', id);
@@ -162,6 +163,10 @@ export async function runFunctionInVm({ id, source, input = [], reads = [], stat
             }
             if (isBefore && beforeState === undefined) {throw failure('function_before_unavailable', id, { path });}
             const value = readValue(snapshot, path);
+            if (observed) {
+                if (observed.paths.length < 256) {observed.paths.push({ path, before: isBefore });}
+                else {observed.omitted++;}
+            }
             return context.newString(JSON.stringify(value === undefined ? [] : [value]));
         } catch (error) {
             violation = error instanceof FunctionExecutionError ? error : failure('function_invalid_read', id);

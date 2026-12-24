@@ -148,6 +148,7 @@ export async function settle(compiled: Compiled, start: Json, input: unknown, { 
             const local = bindAction(action, conversionContext, compiled.plan);
             attribution.member = local.binding?.path;
             const condition = { ...local, trace: new EvaluationReads(local), evaluated: new Map<Expression, { value?: Json; path?: Path }>() };
+            watch?.condition?.(index, state, local.params);
             if (await evaluate(action.requires, condition, [...origin, 'requires']) !== true) {
                 reject('action-precondition', { blame: 'input', action: action.id, actionTitle: action.title, origin,
                     condition: explainCondition(action.requires, condition, action.parameters) });

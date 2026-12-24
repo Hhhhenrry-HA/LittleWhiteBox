@@ -112,6 +112,15 @@ function focus(compiled: Compiled, expect: Step['expect']) {
     return { relevant, operations, origins };
 }
 
+// Check actual reads, including those outside the returned sample or trace page.
+// False, zero and null are values; an unvisited branch needs no preparation.
+export function missingPreparation(at: Path, member: Path | undefined, from: Parameters<TrialObserver['read']>[2],
+    path: Path, value: Json | undefined, position: { phase?: string; operation?: number; round?: number }): Diagnostic | undefined {
+    if (from === 'prepared' && value === undefined) {
+        return { code: 'prepared-missing', path, expressionPath: at, member, ...position };
+    }
+}
+
 /** Only the current batch owns samples. Aggregate counts never depend on the sample limit. */
 export class Observations implements TrialObserver {
     missingPreparation?: Diagnostic;
@@ -165,9 +174,7 @@ export class Observations implements TrialObserver {
         } else {this.groups.set(id, { priority, sample: { count: 1, first: event } });}
     }
     read(at: Path, member: Path | undefined, from: Parameters<TrialObserver['read']>[2], path: Path, value: Json | undefined) {
-        if (from === 'prepared' && value === undefined) {
-            this.missingPreparation ??= { code: 'prepared-missing', path, expressionPath: at, member, ...this.position };
-        }
+        this.missingPreparation ??= missingPreparation(at, member, from, path, value, this.position);
         this.note('read', at, member, { from, path, value: sample(value) });
     }
     value(at: Path, member: Path | undefined, value: Json | undefined, expression: Expression) {

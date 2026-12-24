@@ -178,6 +178,12 @@ Players see names. Each action's required `title`, such as “购买”, names i
 
 A panel reads native roots for display through the shared [refresh guidance](<../../../card-workspace/skill/references/xiaobaix-capabilities.md#state-panel-refresh>) and submits through [card-side settlement](<references/card-side.md>). Sending ordinary player text follows the [message-button guidance](<../../../card-workspace/skill/references/xiaobaix-capabilities.md#message-buttons>).
 
+## Investigate a recorded update
+
+When given a failure ID, follow [recorded failures](<references/api.md#recorded-failures>) first. Keep that ID throughout. Use `replayFailure` before proposing changes. If it expired, ask for the original export. Report incomplete or different evidence; never substitute the current chat or buy another update.
+
+Trace the failing operation to earlier writes, corrections and triggers. Distinguish a valid refusal from an input mistake, missing preparation, rule defect or engine failure. Function declarations give permissions; check actual reads and the original source. Explain the evidence and proposed fix to the player. Wait for approval before editing. Recheck the same attempts with `verifyFailure` and independent intended outcomes, including unaffected values. A draft trial does not repair live progress. Keep private state and submitted text out of saved notes and cases.
+
 ## From design to a playable card
 
 The [API reference](<references/api.md>) lists `st.state3` trials, saving, enabling, import, undo and settings. On the 「制作规则」 page the author describes gameplay through “助手制卡”; “检查规则” shows opening variables or errors; “存入角色卡” saves; “编辑规则源码” holds manual editing and “保存草稿”; “规则包分享” imports and exports packages.

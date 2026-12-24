@@ -20,6 +20,7 @@ import { digest } from '../definition/digest.js';
 import { beforeFloorOutcome } from '../runtime/before-result.js';
 import { mergeAbortSignals } from '../../../../shared/common/abort-utils.js';
 import { activeTools, TOOL_CALL_LIMIT } from '../extensions/definition.js';
+import type { ObserveUpdate, AttemptPhase } from '../runtime/failure-record.js';
 
 export interface Submission { state: unknown[]; findings?: string; noChangeReason?: string; local?: boolean }
 export interface Review {
@@ -79,7 +80,8 @@ interface UpdateTask {
     controller: AbortController; finished: Promise<void>; published: boolean;
 }
 
-export function createState3Updater({ service, adapter, available, idle, changed, rewound, track, sent }: { service: SettlementService; adapter: ReturnType<typeof createHostAdapter>; available(capturing?: boolean): void; changed?(): void; rewound?(): Promise<void>;
+export function createState3Updater({ service, adapter, available, idle, changed, rewound, track, sent, observe }: { service: SettlementService; adapter: ReturnType<typeof createHostAdapter>; available(capturing?: boolean): void; changed?(): void; rewound?(): Promise<void>;
+    observe?: ObserveUpdate;
     idle?(chatId: string, signal: AbortSignal): Promise<boolean>;
     sent?(index: number, requests: number, corrections: number): void;
     track?(index: number, stage: UpdateStage, phase: string, progress?: RetryProgress, issue?: Diagnostic, submission?: Submission): void }) {
@@ -87,8 +89,6 @@ export function createState3Updater({ service, adapter, available, idle, changed
     // An interrupted calculation keeps its current run, including already acquired
     // facts. Cancel, context changes and a new update release this in-memory slot.
     let pending: { submission: Submission; stage: UpdateStage; index: number; inputDigest: string; staged: Awaited<ReturnType<SettlementService['stage']>> } | undefined;
-    const environmentFailure = (result: Result) => !result.ok && result.diagnostics.length > 0 && result.diagnostics.every(issue =>
-        ['function_startup_failed', 'function_worker_error', 'function_worker_unresponsive', 'function_message_error'].includes(issue.code === 'extension-calculation' ? (issue.cause as Diagnostic).code : issue.code));
     const correctable = (result: Result) => !result.ok && result.diagnostics.length > 0 && result.diagnostics.every(issue => {
         if (issue.blame !== undefined) {return issue.blame === 'input';}
         return [
@@ -241,6 +241,11 @@ export function createState3Updater({ service, adapter, available, idle, changed
                 const submitted = (submission: Submission) => {
                     if (!review) {track?.(target, stage, submission.local ? 'local' : 'submitted', undefined, undefined, submission);}
                 };
+                let point: AttemptPhase = 'submission';
+                const checked = (result: Result) => {
+                    if (!review && !result.ok && !signal.aborted) {observe?.(target, { point, result });}
+                    return result;
+                };
                 const finish = async (staged: Awaited<ReturnType<SettlementService['stage']>>, submission: Submission, inputDigest: string): Promise<Result> => {
                     const input = submission.state;
                     const assertReviewed = () => {
@@ -254,20 +259,25 @@ export function createState3Updater({ service, adapter, available, idle, changed
                         return unchanged;
                     }
                     const preparation = await staged.prepare(input, stage, signal, checkOperands);
-                    if (!preparation.ok) {return preparation;}
+                    if (!preparation.ok) {
+                        point = 'items' in preparation ? 'input' : 'prepare';
+                        return preparation;
+                    }
+                    point = 'settlement';
                     let preview: Result;
                     setPhase('calculating');
                     for (let execution = 1; ; execution++) {
                         signal.throwIfAborted();
                         preview = await staged.run(input, { preview: true, stage, signal, prepared: preparation.prepared });
                         signal.throwIfAborted(); staged.assertCurrent();
-                        if (!environmentFailure(preview) || !retries.calculate(execution, preview.diagnostics[0])) {break;}
+                        if (!retries.environmentFailure(preview) || !retries.calculate(execution, preview.diagnostics[0])) {break;}
                     }
-                    if (environmentFailure(preview)) {
+                    if (retries.environmentFailure(preview)) {
                         if (!review) {pending = { submission: structuredClone(submission), stage, index: target, inputDigest, staged };}
                         return preview;
                     }
                     if (!preview.ok) {return preview;}
+                    point = 'submission';
                     if (!review && input.length && !preview.actions.length && !preview.provenance.length && !preview.changes.length
                         && !submission.noChangeReason) {reject('model-submission', { reason: 'missing-no-change-reason' });}
                     if (review) {
@@ -280,22 +290,25 @@ export function createState3Updater({ service, adapter, available, idle, changed
                         assertReviewed(); available();
                     }
                     setPhase('saving');
+                    point = 'publish';
                     const result = await staged.run(input, { preview: false, source: modelSource(stage), stage, signal,
                         ...(stage === 'before' ? { beforeUpdate: { inputDigest, outcome: 'applied' as const, diagnostics: [] } } : {}) });
                     return result.ok ? confirmSave(result) : result;
                 };
                 if (retry) {
                     const staged = retry.staged;
+                    observe?.(target, { staged });
                     submitted(retry.submission);
-                    const result = await finish(staged, retry.submission, retry.inputDigest);
+                    const result = checked(await finish(staged, retry.submission, retry.inputDigest));
                     setPhase(result.ok ? result.saved === false ? 'unsaved' : 'success' : 'failed');
                     return result;
                 }
                 const prepared = await prepare(stage, target, signal, own.origin, review);
+                if (!review) {observe?.(target, { staged: prepared.staged });}
                 if (!prepared.task) {
                     const submission = { state: [], local: true };
                     submitted(submission);
-                    const result = await finish(prepared.staged, submission, prepared.inputDigest);
+                    const result = checked(await finish(prepared.staged, submission, prepared.inputDigest));
                     setPhase(result.ok ? result.saved === false ? 'unsaved' : 'success' : 'failed');
                     return result;
                 }
@@ -364,6 +377,7 @@ export function createState3Updater({ service, adapter, available, idle, changed
                         continue;
                     }
                     let preview: Result, submission: Submission | undefined;
+                    point = 'submission';
                     const rejected = !response ? retries.rejectedCall : undefined;
                     const previous = draft;
                     draft = undefined;
@@ -386,6 +400,7 @@ export function createState3Updater({ service, adapter, available, idle, changed
                         setPhase(preview.saved === false ? 'unsaved' : 'success');
                         return detailed(preview);
                     }
+                    checked(preview);
                     if (!correctable(preview)) { setPhase('failed'); return detailed(preview); }
                     const precondition = stage === 'before' && preview.diagnostics.every(issue => issue.code === 'action-precondition');
                     const rejectedAction = precondition && preconditionRetried;

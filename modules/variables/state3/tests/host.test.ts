@@ -22,7 +22,9 @@ import { digest } from '../definition/digest.js';
 import { modelSource } from '../definition/stages.js';
 import { beforeReceipt, beforeOutcome, beforeFloorOutcome } from '../runtime/before-result.js';
 import { compileDefinition } from '../definition/compile.js';
-import { decodeBundle } from '../definition/card-files.js';
+import { decodeBundle, projectVariableFiles } from '../definition/card-files.js';
+import { DIAGNOSTIC_BUDGET } from '../runtime/failure-slot.js';
+import { verify } from '../verification/runner.js';
 import { equipmentExample } from '../definition/example.js';
 import { CHAT_KEY, CARD_EXTENSION } from '../definition/format.js';
 import type { State3Api } from '../runtime/api.js';
@@ -82,7 +84,7 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
     const started = new Promise<void>(resolve => { requested = resolve; });
     const response = new Promise((resolve, reject) => { finish = resolve; fail = reject; });
     const answers: unknown[] = [], captures: number[] = [], requestStates: JsonObject[] = [];
-    let interruptions = 0;
+    let interruptions = 0, exportOffers = 0;
     const captureLimits: boolean[] = [];
     const agentWindow = { xiaobaixAgent: { openSession: async () => ({ chat: async () => { requests++; requested(); return answers.length ? answers.shift() : response; }, dispose() {} }) } };
     const { createState3Updater } = runInNewContext(source('model/updater.ts') + '\n({createState3Updater})', {
@@ -130,7 +132,7 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
             rollbackTargets = index => plan(index).targets;
             return { mountControl(index: number, results: FloorResult[], options: Omit<NonNullable<typeof rendered>, 'index' | 'results'>) {
                 rendered = { index, results, ...options }; controls = true; if (disposed) {lateControls++;}
-            }, targetChanged() {}, dispose() { disposed = true; } };
+            }, offerFailureExport() {exportOffers++;}, targetChanged() {}, dispose() { disposed = true; } };
         },
         notifyError(error: Error) { throw error; }, openDraft() {}, saveDraft() {}, checkDraft() {}, verifyDraft() {}, saveCardDraft() {},
         AbortController, structuredClone, mergeAbortSignals, CustomEvent: class { constructor(public type: string, public options: { detail: { state: unknown } }) {} },
@@ -140,7 +142,8 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
     };
     const runtime = runInNewContext(source('index.ts') + '\ninitState3(); ({cleanupState3})', env);
     return { ...h, api: env.window.LWB_StateV3, handlers, preferences, selector, started, finish, fail, emitted, resumed, macroVersions,
-        answers, captures, captureLimits, requestStates, rollbackTargets, interruptCapture(count = 1) {interruptions = count;}, generating(value: boolean) {generating = value;},
+        answers, captures, captureLimits, requestStates, rollbackTargets, exportOffers: () => exportOffers,
+        interruptCapture(count = 1) {interruptions = count;}, generating(value: boolean) {generating = value;},
         setRemote(card: typeof remoteCard) {remoteCard = structuredClone(card);},
         cleanup: () => runtime.cleanupState3(), late: () => ({ controls: lateControls, macros: lateMacros }), controls: () => controls, rendered: () => rendered, requests: () => requests,
         async prepare(type = 'normal') {
@@ -202,6 +205,29 @@ test('manual settlement claims only the current generation and tracks prose edit
     accepted(await h.api.update());
     assert.equal(h.requests(), 2);
     assert.equal(h.rendered()!.timelines.get(1)!.edited, false);
+});
+
+// A late end must not repurchase a manual settlement after its details aged out.
+test('eviction does not release the manual claim on the current generation', async () => {
+    const { ctx } = harness();
+    let runs = 0;
+    const tasks = createReplyTasks({ context: () => ctx, enabled: () => true, busy: () => false, retryIndex: () => undefined,
+        idle: async () => true, run: async () => {runs++; return { ok: false, diagnostics: [{ code: 'cancelled' }] };},
+        refresh() {}, observe() {} });
+    tasks.begin('normal');
+    ctx.chat.push({ mes: 'Manual.' });
+    tasks.track(1, 'after', 'preparing');
+    tasks.track(1, 'after', 'capturing');
+    tasks.track(1, 'after', 'submitted', undefined, undefined,
+        { state: [], noChangeReason: '长'.repeat(Math.ceil(DIAGNOSTIC_BUDGET / 3)) });
+    tasks.complete(1, { ok: true, committed: true, state: {}, changes: [], provenance: [], actions: [], diagnostics: [] });
+    assert.ok(tasks.views().get(1)?.archived);
+    await tasks.drain();
+    assert.equal(runs, 0);
+    tasks.begin('normal');
+    ctx.chat.push({ mes: 'Next.' });
+    await tasks.drain();
+    assert.equal(runs, 1);
 });
 
 // A1: completion signals may arrive in any order, but one reply must start only
@@ -341,6 +367,14 @@ test('rejected actions keep each decoded submission and the historical before ve
     const steps = h.rendered()!.timelines.get(1)!.steps;
     assert.equal(steps.filter(step => step.phase === 'sent').length, batches.length);
     assert.deepEqual(structuredClone(steps.flatMap(step => step.submission ? [step.submission.state] : [])), batches);
+    const [scene] = h.api.listFailures();
+    assert.equal(scene.rejected, true);
+    for (const [attempt, batch] of batches.entries()) {
+        const report = await h.api.replayFailure(scene.id, { attempt });
+        assert.equal(report.status, 'reproduced');
+        assert.deepEqual('statuses' in report && report.statuses, ['passed', 'rejected']);
+        assert.deepEqual(h.api.getFailure(scene.id, { attempt, operation: 0 }), { item: batch[0], status: 'passed' });
+    }
     assert.equal(JSON.stringify([h.ctx.chat, h.ctx.chatMetadata]).includes('-argument'), false);
     h.ctx.chat.push({ mes: 'Already equipped.' }, { mes: 'Wait.', is_user: true });
     await h.handlers.get('MORE_MESSAGES_LOADED')!();
@@ -349,6 +383,200 @@ test('rejected actions keep each decoded submission and the historical before ve
     assert.equal(history.before!(1)?.outcome, 'rejected');
     assert.deepEqual(history.before!(1), recorded.receipt?.beforeUpdate);
     assert.equal(h.requests(), 2);
+});
+
+// Saving a before marker must not pin a discarded script context or lose
+// the marker itself (private data retained, misleading settlement status).
+test('before markers release over-budget extension traces after rejection and script failure', async t => {
+    for (const outcome of ['failed', 'rejected']) {
+        const card = handoffCard();
+        card.definition.extensions = { scripts: { prepare: { enabled: true, title: 'Check', description: 'Check' } } };
+        const large = '长'.repeat(Math.ceil(DIAGNOSTIC_BUDGET / 3));
+        card.scripts = { prepare: outcome === 'failed' ? 'throw new Error("failed");' : 'return ctx.large;' };
+        const h = runtimeHarness(card, '3.0', async () => true, true);
+        Object.assign(h.ctx, { large });
+        t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+        h.ctx.chat.push({ mes: outcome === 'failed' ? large : 'Equip again.', is_user: true });
+        const answer = { completion: 'complete', toolCalls: [{ name: 'write', arguments: '{"state":[{"action":"equip","params":{}}]}' }] };
+        h.answers.push(answer, answer);
+        const original = accepted((await h.api.recomputeBefore(1))!);
+        assert.equal(original.receipt?.beforeUpdate?.outcome, outcome);
+        assert.ok(original.extensions?.calls.length);
+        assert.equal(h.exportOffers(), outcome === 'failed' ? 0 : 1);
+        assert.equal(h.api.listFailures().length, outcome === 'failed' ? 1 : 0);
+        const retained = accepted(h.api.lastResult()!);
+        assert.equal(retained.extensions, undefined);
+        assert.equal(retained.saved, original.saved);
+        assert.equal(retained.receipt?.beforeUpdate?.outcome, outcome);
+        assert.equal(h.rendered()!.results.find(item => item.index === 1)?.result.extensions, undefined);
+    }
+});
+
+// A paid multi-attempt failure must replay with the actual rules and start.
+// Replaying a prefix, buying another reply or publishing trial writes corrupts gameplay.
+test('four rejected updates replay against frozen input and verify a draft without modifying the chat', async t => {
+    const card = equipmentExample();
+    card.definition.functions.allowed = { reads: [['hero', 'health']], description: 'Check health' };
+    card.definition.extensions = { scripts: { prepare: { enabled: true, title: 'Threshold', description: 'Fixed threshold' } } };
+    card.scripts = { prepare: 'ctx.rolls++; return {threshold:80};' };
+    card.functions.allowed = '([limit], {get}) => get(["hero","health"]) >= limit';
+    card.definition.actions[0].requires = { call: 'allowed', args: [{ prepared: ['threshold'] }] };
+    const h = runtimeHarness(card);
+    const counters = Object.assign(h.ctx, { rolls: 0 });
+    t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+    h.ctx.chat.push({ mes: 'a private passage' });
+    const inputs = [1, 2, 3, 4].map(n => [
+        { op: 'inc', path: ['hero', 'health'], delta: -n },
+        { action: 'unequip', params: {}, reason: 'transient-' + n },
+        { action: 'equip', params: {} },
+    ]);
+    for (const state of inputs) {
+        h.answers.push({ completion: 'complete', toolCalls: [{ name: 'write', arguments: JSON.stringify({ state }) }] });
+    }
+    const outcome = await h.api.update();
+    assert.equal(outcome.ok, false);
+    const [scene] = h.api.listFailures();
+    assert.equal(scene.attempts.length, 4);
+    assert.equal(h.api.getFailure(scene.id, { part: 'prepared', path: ['threshold'] }), 80);
+    assert.equal(scene.id, h.rendered()!.timelines.get(1)?.failureId);
+    assert.equal(JSON.stringify(h.ctx.chat).includes('transient-'), false);
+    assert.equal(JSON.stringify(h.ctx.chatMetadata).includes('transient-'), false);
+    const fixed = equipmentExample();
+    fixed.definition.extensions = card.definition.extensions;
+    fixed.scripts = card.scripts;
+    h.ctx.characters[0].data!.extensions![CARD_EXTENSION] = JSON.stringify(fixed);
+    h.ctx.chat.push({ mes: 'later' });
+    const chat = JSON.stringify([h.ctx.chat, h.ctx.chatMetadata, h.ctx.characters]), saves = h.saves();
+    for (const [attempt, state] of inputs.entries()) {
+        const turn = h.api.getFailure(scene.id, { attempt }) as { submission: { state: unknown[] } };
+        assert.deepEqual(turn.submission.state, state);
+        turn.submission.state.length = 0;
+        const report = await h.api.replayFailure(scene.id, { attempt, operation: 1 });
+        assert.equal(report.status, 'reproduced');
+        assert.deepEqual('statuses' in report && report.statuses, ['passed', 'rejected', 'unchecked']);
+        assert.deepEqual('trace' in report && report.trace.events.find(event => event.kind === 'call')?.reads,
+            [{ path: ['hero', 'health'], before: false, value: 79 - attempt }]);
+    }
+    const root = 'card/';
+    const checked = await h.api.verifyFailure(scene.id, { root, avatar: h.ctx.characters[0].avatar, name: 'Test', files: projectVariableFiles(root, fixed) },
+        { expect: { success: [{ op: 'eq', args: [{ get: ['hero', 'health'] }, { literal: 60 }] }] } });
+    assert.equal(checked.status, 'pass');
+    // An absent flag can make "not blocked" evaluate true. Filtering it out
+    // of the trace must never turn missing evidence into a passing draft.
+    fixed.definition.actions[0].requires = { op: 'ne', args: [{ prepared: ['blocked'] }, { literal: true }] };
+    const missing = await h.api.verifyFailure(scene.id, { root, avatar: h.ctx.characters[0].avatar, name: 'Test', files: projectVariableFiles(root, fixed) },
+        { operation: 0, path: ['hero'], offset: 100, expect: { success: [{ path: ['hero'], exists: true }] } });
+    assert.equal(missing.status, 'incomplete');
+    assert.equal(missing.diagnostics[0]?.code, 'prepared-missing');
+    assert.equal(h.requests(), 4); assert.equal(h.saves(), saves); assert.equal(counters.rolls, 1);
+    assert.equal(JSON.stringify([h.ctx.chat, h.ctx.chatMetadata, h.ctx.characters]), chat);
+    assert.equal(h.api.lastResult(), outcome);
+    await h.handlers.get('CHAT_CHANGED')!();
+    assert.throws(() => h.api.getFailure(scene.id), { code: 'failure-expired' });
+});
+
+// Reusing a later quote can falsely certify a draft. An authorization refusal
+// before the next stage exists must not destroy the only replayable scene.
+test('input rejection cannot borrow a correction’s preparation; a declined retry preserves the record', async t => {
+    const card = equipmentExample();
+    card.definition.extensions = { scripts: { prepare: { enabled: true, title: 'Quote', description: 'Per action' } } };
+    card.scripts = { prepare: 'return {action: input[0].action};' };
+    let allowed = true;
+    const h = runtimeHarness(card, '3.0', async () => true, false, async () => {if (!allowed) {reject('extension-untrusted');}});
+    t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+    h.ctx.chat.push({ mes: 'A different quote.' });
+    const first = { action: 'unequip', params: { extra: true } };
+    for (const item of [first, ...Array(3).fill({ action: 'equip', params: {} })]) {
+        h.answers.push({ completion: 'complete', toolCalls: [{ name: 'write', arguments: JSON.stringify({ state: [item] }) }] });
+    }
+    assert.equal((await h.api.update()).ok, false);
+    const [info] = h.api.listFailures();
+    assert.equal(info.attempts[0].point, 'input');
+    assert.equal(h.api.getFailure(info.id, { part: 'prepared', attempt: 0 }), undefined);
+    assert.deepEqual(h.api.getFailure(info.id, { part: 'prepared', attempt: 1 }), { action: 'equip' });
+    assert.equal((await h.api.replayFailure(info.id, { attempt: 0 })).status, 'reproduced');
+    const action = card.definition.actions[0];
+    action.parameters = { type: 'object', properties: { extra: { type: 'boolean' } }, additionalProperties: false };
+    action.requires = { op: 'eq', args: [{ prepared: ['action'] }, { literal: 'equip' }] };
+    const root = 'card/';
+    const draft = { root, avatar: h.ctx.characters[0].avatar, name: 'Test', files: projectVariableFiles(root, card) };
+    const report = await h.api.verifyFailure(info.id, draft, { attempt: 0, expect: { success: [{ path: ['hero'], exists: true }] } });
+    assert.equal(report.status, 'incomplete');
+    assert.equal(report.diagnostics[0]?.code, 'prepared-missing');
+    allowed = false;
+    assert.equal((await h.api.update()).diagnostics[0].code, 'extension-untrusted');
+    assert.equal(h.api.listFailures()[0].id, info.id);
+    assert.equal(h.requests(), 4);
+});
+
+// Export and re-import must preserve the original check, retire old identities
+// and never expose the passage or keep an oversized snapshot (privacy / wrong replay).
+test('failure slot round-trips a rejection, preserves the budget and expires older attempts', async t => {
+    const { ctx, exports } = harness();
+    const adapter = exports.createHostAdapter(), service = createSettlementService(adapter);
+    accepted(await service.enable());
+    const tasks = createReplyTasks({ context: () => ctx, enabled: () => true, busy: () => false, retryIndex: () => undefined,
+        idle: async () => true, run: async () => assert.fail(), refresh() {}, observe() {} });
+    const staged = await service.stage();
+    const input = [{ action: 'equip', params: {} }];
+    const rejected = await staged.run(input, { stage: 'after' });
+    assert.ok(!rejected.ok);
+    tasks.track(0, 'after', 'preparing');
+    tasks.observeUpdate(0, { staged });
+    tasks.sent(0, 1, 0);
+    tasks.track(0, 'after', 'submitted', undefined, undefined, { state: input });
+    tasks.observeUpdate(0, { point: 'settlement', result: rejected });
+    tasks.complete(0, rejected);
+    const slot = tasks.failures;
+    const [{ id }] = slot.listFailures();
+    const file = slot.exportFile(id);
+    const testCase = JSON.parse(slot.exportFile(id, true));
+    assert.equal((await verify(staged.bundle, testCase)).ok, true);
+    // A handoff cannot copy private state or quietly switch to a newer failure.
+    const { document } = parseHTML('<html><body></body></html>');
+    const previous = globalThis.document; globalThis.document = document;
+    t.after(() => {globalThis.document = previous;});
+    const opened: Parameters<State3Api['openAssistant']>[0][] = [];
+    const view = createResultDialog({ openAssistant: async options => {opened.push(options);} } as State3Api, () => true, slot);
+    t.after(() => view.dispose());
+    const dialog = document.querySelector('dialog')!;
+    dialog.showModal = () => {dialog.open = true;};
+    dialog.close = () => {dialog.open = false;};
+    view.sync([{ index: 0, stage: 'after', result: rejected }], 0,
+        { busy: false, phase: 'ready' } as ReturnType<State3Api['updateStatus']>, -1, undefined, tasks.views());
+    const ask = async () => {
+        view.open(0);
+        [...dialog.querySelectorAll('button')].find(button => button.textContent === COPY.investigate)!.click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+    };
+    await ask();
+    assert.equal(opened.length, 1);
+    assert.ok(opened[0]?.context?.includes(id));
+    assert.equal(JSON.stringify(opened).includes('hero'), false);
+    view.open(0);
+    assert.throws(() => slot.importFile('{}'), { code: 'failure-file' });
+    assert.equal(slot.listFailures()[0].id, id);
+    const next = slot.importFile(file);
+    [...dialog.querySelectorAll('button')].find(button => button.textContent === COPY.investigate)!.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(opened.length, 1);
+    assert.throws(() => slot.getFailure(id), { code: 'failure-expired' });
+    assert.equal((await slot.replayFailure(next)).status, 'reproduced');
+    const tooLarge = { ...JSON.parse(file), prepared: '长'.repeat(Math.ceil(DIAGNOSTIC_BUDGET / 3)) };
+    const retainedBytes = slot.bytes;
+    assert.ok(slot.capture(tooLarge, ctx.chat[0], () => true).overflow);
+    assert.equal(slot.bytes, retainedBytes);
+    assert.equal(slot.listFailures()[0].id, next);
+    for (let i = 1; i <= 3; i++) {
+        ctx.chat.push({ mes: 'next' });
+        tasks.track(i, 'after', 'preparing');
+        tasks.track(i, 'after', 'submitted', undefined, undefined, { state: [{ note: 'x'.repeat(DIAGNOSTIC_BUDGET / 2) }] });
+        tasks.complete(i, rejected);
+    }
+    assert.equal(tasks.views().get(1)?.archived, true);
+    assert.equal(tasks.retained(rejected).items, undefined);
+    assert.ok(tasks.views().get(3)?.steps.some(step => step.submission));
+    assert.equal(slot.listFailures()[0].id, next);
 });
 
 function deferred<T = void>() {
@@ -873,6 +1101,33 @@ test('R9: ordinary cards stay inactive; explicit enable reports missing rules an
     delete extensions[CARD_EXTENSION]; h.ctx.chatId = 'ordinary'; h.ctx.chatMetadata = ordinary;
     await h.handlers.get('CHAT_CHANGED')!(); await h.drain();
     assert.equal(h.controls(), false); assert.equal(h.requests(), 0);
+});
+
+// Failure to start the calculation worker cannot verify a rejection or
+// justify modifying card rules. A replay must not spend a second request.
+test('a worker failure wrapped by calculate leaves replay and draft verification incomplete', async t => {
+    const card = equipmentExample();
+    card.definition.extensions = { scripts: { calculate: { enabled: true, title: 'Calculate', description: 'Calculate' } } };
+    card.scripts = { calculate: '() => []' };
+    const h = runtimeHarness(card);
+    const original = globalThis.Worker;
+    t.after(() => {globalThis.Worker = original; h.cleanup();});
+    await h.drain(); accepted(await h.api.enable());
+    h.ctx.chat.push({ mes: 'Injured.' });
+    h.answers.push(takeDamage(1));
+    globalThis.Worker = class { constructor() {throw new Error('Worker unavailable');} } as unknown as typeof Worker;
+    const result = await h.api.update();
+    assert.equal(result.diagnostics[0].code, 'extension-calculation');
+    assert.equal(h.api.updateStatus().retryIndex, 1);
+    const [{ id }] = h.api.listFailures();
+    const root = 'card/';
+    const draft = { root, avatar: h.ctx.characters[0].avatar, name: 'Test', files: projectVariableFiles(root, card) };
+    for (const report of [await h.api.replayFailure(id), await h.api.verifyFailure(id, draft)]) {
+        assert.equal(report.status, 'incomplete');
+        assert.equal((report.diagnostics[0].cause as { code: string }).code, 'function_startup_failed');
+    }
+    assert.equal(h.api.updateStatus().retryIndex, 1);
+    assert.equal(h.requests(), 1);
 });
 
 // R6/R7: delay worker delivery, not the rule or settlement implementation.

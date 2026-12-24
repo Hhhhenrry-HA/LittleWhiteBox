@@ -4,6 +4,7 @@ import { equal } from '../engine/data.js';
 import { COPY } from './copy.js';
 import { element, fold } from './result-elements.js';
 import { brief } from './result-outcome.js';
+import type { AttemptCheck } from '../runtime/failure-record.js';
 
 function submissionTitle(item: unknown, definition?: Definition) {
     if (item && typeof item === 'object') {
@@ -25,7 +26,7 @@ export function operationRow(index: number, item: unknown, definition?: Definiti
 }
 
 // Operation numbers are local to each decoded batch, not identities across edits.
-export function showBatch(label: string, state: unknown[], definition?: Definition, previous?: unknown[], problem?: Diagnostic) {
+export function showBatch(label: string, state: unknown[], definition?: Definition, previous?: unknown[], problem?: Diagnostic, check?: AttemptCheck) {
     return fold(label, body => {
         if (previous && previous.length > state.length) {
             body.append(element('small', COPY.shorterBatch(previous.length - state.length)));
@@ -39,9 +40,9 @@ export function showBatch(label: string, state: unknown[], definition?: Definiti
                         element('small', COPY.currentItem));
                 }
             });
-            const rejected = problem?.operation === index;
-            if (rejected) {row.dataset.status = 'rejected';}
-            const status = [rejected && COPY.itemStatus.rejected, added ? COPY.added : changed && COPY.itemChanged].filter(Boolean);
+            const verdict = check?.items?.[index]?.status ?? (problem?.operation === index ? 'rejected' : undefined);
+            if (verdict) {row.dataset.status = verdict;}
+            const status = [verdict && COPY.itemStatus[verdict], added ? COPY.added : changed && COPY.itemChanged].filter(Boolean);
             if (status.length) {row.querySelector('summary')!.append(element('span', status.join(' · ')));}
             body.append(row);
         });

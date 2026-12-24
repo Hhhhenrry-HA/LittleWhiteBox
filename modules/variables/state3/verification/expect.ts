@@ -85,6 +85,7 @@ async function checkValue(compiled: Compiled, before: Json, state: Json, expecte
 const business = new Set(['action-precondition', 'action-parameters', 'constraint', 'state-schema', 'target-missing-member',
     'target-exists', 'action-other-stage', 'direct-other-stage', 'direct-not-allowed', 'derived-write', 'scope-structure',
     'scope-target', 'increment-target', 'increment-overflow', 'effect-conflict']);
+export const canExpectRejection = (issues: Diagnostic[]) => issues.every(issue => business.has(issue.code));
 
 function unavailable(issue: Diagnostic): boolean {
     return issue.code === 'prepared-missing' || issue.code === 'cancelled' || issue.code === 'execution'
@@ -100,7 +101,7 @@ export async function checkResult(compiled: Compiled, before: Json, result: Resu
     if (!result.ok) {
         const actual = result.diagnostics;
         const phase = actual.some(unavailable) ? 'incomplete' : 'rejected';
-        const status = phase === 'incomplete' ? 'incomplete' : 'reject' in expect && actual.every(d => business.has(d.code))
+        const status = phase === 'incomplete' ? 'incomplete' : 'reject' in expect && canExpectRejection(actual)
             ? matchReasons(expect.reject, actual) : 'mismatch';
         return { phase, checks: [{ expected: expect, actual, status }] };
     }

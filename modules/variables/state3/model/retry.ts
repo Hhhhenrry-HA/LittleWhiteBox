@@ -1,6 +1,6 @@
 import { createModelRetryBudget, createModelAttempts, modelErrorKind, retryDelayMs, waitForModelRetry } from '../../../agent-core/runtime/model-retry.js';
-import { diagnostic, reject } from '../engine/diagnostics.js';
-import type { Success, Diagnostic } from '../types.js';
+import { calculationCause, diagnostic, reject, retryableCalculation } from '../engine/diagnostics.js';
+import type { Result, Success, Diagnostic } from '../types.js';
 import type { ValidateFunction } from 'ajv';
 
 export type RetryProgress = { attempt: number; limit: number };
@@ -50,9 +50,12 @@ export function createUpdateRetries(signal: AbortSignal, show: (phase: RetryPhas
             show('correcting', progress, issue);
             return true;
         },
+        environmentFailure(result: Result) {
+            return !result.ok && result.diagnostics.length > 0 && result.diagnostics.every(retryableCalculation);
+        },
         calculate(attempt: number, issue: Diagnostic) {
             if (attempt > LOCAL_RETRY_LIMIT) {return false;}
-            show('calculating', { attempt, limit: LOCAL_RETRY_LIMIT }, issue.code === 'extension-calculation' ? issue.cause as Diagnostic : issue);
+            show('calculating', { attempt, limit: LOCAL_RETRY_LIMIT }, calculationCause(issue));
             return true;
         },
         async save(result: Success, saveAgain: () => Promise<void>) {

@@ -13,6 +13,8 @@ import { openReview, type ReviewReply } from './review-dialog.js';
 import { showProcess, showProgress } from './settlement-progress.js';
 import { outcome, retryControl } from './result-outcome.js';
 import type { Timeline } from '../runtime/reply-tasks.js';
+import type { FailureSlot } from '../runtime/failure-slot.js';
+import { failureTools } from './failure-tools.js';
 
 export interface FloorResult {
     index: number; result: Result; stage?: UpdateStage; edited?: boolean; firstUpdate?: boolean; localRetry?: boolean;
@@ -30,7 +32,7 @@ export class DraftChanged extends Error {
 }
 
 /** The selected floor's current swipe, projected by the runtime; never a second history. */
-export function createResultDialog(api: State3Api, confirmReplacement: (index: number, wholeFloor?: boolean) => boolean) {
+export function createResultDialog(api: State3Api, confirmReplacement: (index: number, wholeFloor?: boolean) => boolean, failures?: FailureSlot) {
     const dialog = element('dialog', undefined, 'lwb-state3-dialog lwb-state3-result-dialog');
     const header = element('header'), title = element('h2', COPY.result), main = element('main'), notice = element('output');
     notice.setAttribute('role', 'status');
@@ -110,6 +112,7 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
             ? JSON.stringify([selected, result.receipt.id, result.receipt.revision, result.saved, task?.steps.length]) : undefined;
         const retained = key && previous?.dataset.receipt === key;
         const output = retained ? previous! : element('section');
+        output.querySelector('.lwb-state3-failure-files')?.remove();
         output.querySelector('.lwb-state3-actions')?.remove();
         if (key) {output.dataset.receipt = key;}
         if (check) {showCheck(output, result);}
@@ -122,6 +125,15 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
         const { failure: recordedFailure, unsaved } = outcome(result, task);
         const issues = recordedFailure?.diagnostics ?? result.diagnostics;
         const review = check && result.ok && !!result.warnings?.length;
+        const info = failures?.listFailures()[0];
+        const attached = info && !check && (task?.failureId === info.id || author && failures?.owns(result));
+        if (failures && info && attached) {
+            const { ask, files } = failureTools(failures, info, api, button, () => dialog.close(), author ? editableDraft : undefined);
+            actions.append(ask);
+            const detail = element('details', undefined, 'lwb-state3-failure-files');
+            detail.append(element('summary', COPY.failureTools), element('small', COPY.failureHelp), files);
+            output.append(detail);
+        }
         if (author && (review || !result.ok || recordedFailure || issues.some(issue => issue.code === 'extension-after-failed'))) {
             if (again) {actions.append(again);}
             const failed = result.extensions?.calls.find(call => call.error);
@@ -143,12 +155,15 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
                         source.assertDraft!(snapshot);
                     }),
                     ...reveal ? { reveal } : { message: review ? COPY.reviewRequest : EXTENSION_COPY.repairRequest,
-                        context: JSON.stringify(review ? { warnings: result.warnings } : result) },
+                        context: JSON.stringify(review ? { warnings: result.warnings } : check ? result : {
+                            diagnostics: issues.map(({ code, operation, action, rule, path, functionId, origin }) =>
+                                ({ code, operation, action, rule, path, functionId, origin })),
+                        }) },
                 });
                 source?.close?.(); dialog.close();
             };
             actions.append(button(EXTENSION_COPY.open, () => open(true)));
-            actions.append(button(review ? COPY.review : EXTENSION_COPY.repair, () => open(false)));
+            if (!attached) {actions.append(button(review ? COPY.review : EXTENSION_COPY.repair, () => open(false)));}
         }
         const index = selected;
         const idle = !author && ![...tasks.values()].some(entry => !entry.finished);
@@ -186,7 +201,7 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
         if (!unsaved && latest && busyIndex < 0 && item?.undoFloor) {
             actions.append(action(COPY.undoReply, item.undoFloor, floor => confirmReplacement(floor, true)));
         }
-        if (actions.childNodes.length && selected !== undefined && (recordedFailure || unsaved)) {
+        if (actions.childNodes.length && selected !== undefined && (recordedFailure || unsaved || attached)) {
             const firstDetail = output.querySelector('details');
             if (firstDetail) {firstDetail.before(actions);} else {output.append(actions);}
         } else {main.append(actions);}

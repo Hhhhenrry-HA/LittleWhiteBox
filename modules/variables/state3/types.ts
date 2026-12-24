@@ -136,6 +136,8 @@ export interface RunOptions { signal?: AbortSignal; stage?: UpdateStage; prepare
 export interface ActionWindow { id: string; params: JsonObject; roles: Map<string, Path>; parameters: ValueOrigins }
 /** Synchronous, read-only observations of the original execution. Never a source of dependencies. */
 export interface TrialObserver {
+    call?(at: Path, id: string, args: Json, reads: { before: boolean; path: Path; value?: Json }[], omitted: number, result?: Json): void;
+    condition?(operation: number, state: Json, params: JsonObject): void;
     point(phase: string, operation?: number, round?: number): void;
     bind(at: Path, member: Path, action: string, targets: Map<string, Binding>): void;
     read(at: Path, member: Path | undefined, from: 'get' | 'before' | 'param' | 'prepared', path: Path, value: Json | undefined): void;

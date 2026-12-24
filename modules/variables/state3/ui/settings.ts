@@ -18,9 +18,12 @@ import { createAuthorExtensions } from './author-extensions.js';
 import { EXTENSION_COPY as EC } from '../extensions/copy.js';
 import { fieldName } from '../definition/schema-fields.js';
 import { createVariableApiSettings } from '../../shared/agent-api-settings.js';
+import { downloadJson, failureTools, offerFailureExport } from './failure-tools.js';
+import { DIAGNOSTIC_BUDGET, type FailureSlot } from '../runtime/failure-slot.js';
+import { reject } from '../engine/diagnostics.js';
 
 type Action = (signal: AbortSignal) => unknown | Promise<unknown>;
-export function createState3Page(api: State3Api, planRollback: (index: number, wholeFloor?: boolean) => RollbackPlan) {
+export function createState3Page(api: State3Api, planRollback: (index: number, wholeFloor?: boolean) => RollbackPlan, failures?: FailureSlot) {
     const style = element('style', styleText + controlsCss), dialog = element('dialog', undefined, 'lwb-state3-dialog');
     const header = element('header'), nav = element('nav'), main = element('main'), notice = element('output');
     const confirmReplacement = (index: number, wholeFloor = false) => {
@@ -31,7 +34,7 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
         plan.assertCurrent();
         return true;
     };
-    const resultDialog = createResultDialog(api, confirmReplacement);
+    const resultDialog = createResultDialog(api, confirmReplacement, failures);
     let apiEditor: ReturnType<typeof createVariableApiSettings> | undefined;
     let settingsRender = 0;
     function destroyApiEditor() { settingsRender++; apiEditor?.destroy(); apiEditor = undefined; }
@@ -132,6 +135,35 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
             await saveWorking();
             await api.openAssistant({ path, message }); dialog.close();
         } });
+    function failurePanel(slot: FailureSlot) {
+        const panel = element('details');
+        const picker = element('input'); picker.type = 'file'; picker.accept = '.json,application/json'; picker.hidden = true;
+        const load = button(COPY.importFailure, () => picker.click());
+        function renderFailure() {
+            const info = slot.listFailures()[0];
+            panel.replaceChildren(element('summary', COPY.failureTools));
+            if (info) {
+                const source = info.imported ? COPY.importedFailure : COPY.recentFailure;
+                const controls = failureTools(slot, info, api, button, () => dialog.close(), saveWorking);
+                panel.append(element('p', [source, COPY.floorResult(info.target.floor), COPY.stageNames[info.stage],
+                    new Date(info.time).toLocaleString()].join(' · ')), controls.ask, controls.files);
+            }
+            panel.append(element('p', COPY.failureHelp, 'lwb-state3-help'), load, picker);
+        }
+        picker.addEventListener('change', () => {
+            const file = picker.files?.[0]; picker.value = ''; if (!file) {return;}
+            observeBackgroundTask(act(async signal => {
+                if (file.size > DIAGNOSTIC_BUDGET) {reject('failure-large');}
+                const text = await file.text();
+                signal.throwIfAborted();
+                if (!panel.isConnected || !globalThis.confirm(COPY.importFailureConfirm)) {return;}
+                slot.importFile(text); renderFailure();
+            }, load), { source: import.meta.url, operation: 'importFailure' });
+        });
+        panel.addEventListener('toggle', () => {if (panel.open) {renderFailure();}});
+        renderFailure();
+        return panel;
+    }
     async function renderAuthor() {
         if (!draft) {await loadDraft();}
         const tabs = element('nav', undefined, 'lwb-state3-author-tabs');
@@ -168,7 +200,12 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
                 draft = await api.openDraft(); notice.textContent = COPY.savedCard;
             }));
         primary.classList.add('lwb-state3-primary'); main.append(primary);
-        if (api.lastResult()) {main.append(button(EC.authorResult, () => resultDialog.showAuthor(api.lastResult()!, async () => {await saveWorking(); dialog.close(); return currentDraftBaseline();})));}
+        if (api.lastResult()) {main.append(button(EC.authorResult, () => {
+            const result = api.lastResult();
+            if (!result) {reject('failure-expired');}
+            resultDialog.showAuthor(result, async () => {await saveWorking(); dialog.close(); return currentDraftBaseline();});
+        }));}
+        if (failures) {main.append(failurePanel(failures));}
         if (authorTab === 'extensions') {
             const content = element('section'); main.append(content); authorExtensions.renderExtensions(content); return;
         }
@@ -253,9 +290,7 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
         sharing.append(row(importButton,
             button(COPY.exportRules, async signal => {
                 const bundle = await api.exportRules({ signal });
-                const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
-                const link = element('a'); link.href = url; link.download = 'variables-3.0.json'; link.click();
-                setTimeout(() => URL.revokeObjectURL(url), 0);
+                downloadJson(JSON.stringify(bundle, null, 2), 'variables-3.0.json');
                 notice.textContent = COPY.exportedRules;
             })), picker); main.append(sharing);
     }
@@ -264,6 +299,7 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
     dialog.addEventListener('close', () => { if (!dialog.open) {destroyApiEditor();} });
     dialog.append(header, nav, main, notice); document.head.append(style); document.body.append(dialog);
     return {
+        offerFailureExport(json: string) {offerFailureExport(json);},
         async open(nextPage: 'play' | 'author' = 'play', tab?: typeof authorTab, path?: string) {
             page = nextPage; await syncDraft();
             if (tab) {authorTab = tab;}

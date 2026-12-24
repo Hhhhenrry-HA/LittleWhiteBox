@@ -54,6 +54,8 @@ node dist/tools/state3.cjs pack my-card original.png updated.png
 
 ## 离线检查与试算
 
+从楼层「结果」导出的完整失败现场自带规则、起始状态和各轮提交。即使文件超过浏览器的临时容量，也可以运行 `node dist/tools/state3.cjs replay state3-failure.json` 复现最后一次尝试。结果为 `reproduced` 表示重现原拒绝，`different` 表示结果有变化，`incomplete` 表示缺少复现条件。单独导出的复现用例使用下方的 `verify` 命令。
+
 ```sh
 node dist/tools/state3.cjs check my-card
 node dist/tools/state3.cjs check updated.png

@@ -130,6 +130,8 @@ export function initState3() {
     const replies: ReturnType<typeof createReplyTasks> = createReplyTasks({
         context: getContext,
         floorRevision: adapter.floorRevision,
+        oversized: json => page?.offerFailureExport(json),
+        captureFailed: error => notifyError({ code: 'failure-capture', cause: diagnostic(error) }),
         enabled: intent => state3Selected() && !inGroup(getContext()) && Boolean(getContext().chatMetadata[CHAT_KEY])
             && (intent === 'continue' || autoAfter()),
         busy: () => updater.status().busy,
@@ -145,7 +147,7 @@ export function initState3() {
         refresh,
         observe: work => observeBackgroundTask(report(work), { source: import.meta.url, operation: 'afterGeneration' }),
     });
-    const updater = createState3Updater({ service, adapter, available, idle: waitForAfterAiReady, track: replies.track, sent: replies.sent, changed: () => { refresh(); replies.wake(); }, rewound: async () => {
+    const updater = createState3Updater({ service, adapter, available, idle: waitForAfterAiReady, track: replies.track, sent: replies.sent, observe: replies.observeUpdate, changed: () => { refresh(); replies.wake(); }, rewound: async () => {
         lastResult = undefined; resultMessage = undefined; beforeResult = undefined;
         await syncProjection(); refresh();
     } });
@@ -191,6 +193,9 @@ export function initState3() {
         saveCardDraft, importRules,
         refreshRules: options => reloadRules({ ...options, signal: mergeAbortSignals(lifecycle.signal, options.signal)! }),
         lastResult: () => lastResult,
+        listFailures: replies.failures.listFailures, getFailure: replies.failures.getFailure,
+        replayFailure: (id, options) => replies.failures.replayFailure(id, owned(options)),
+        verifyFailure: (id, draft, options) => replies.failures.verifyFailure(id, draft, owned(options)),
         async retrySave() {
             const epoch = lifecycle, result = lastResult;
             const saved = await adapter.retrySave();
@@ -260,9 +265,15 @@ export function initState3() {
             adapter.assertMutable(snapshot);
             snapshot.rollback!.assertCurrent();
         } };
-    });
+    }, replies.failures);
     function refresh() {
         if (lifecycle.signal.aborted) {return;}
+        if (lastResult && !lastResult.ok) {lastResult = replies.retained(lastResult);}
+        if (beforeResult?.extensions) {
+            const retained = replies.retainedBefore(beforeResult);
+            if (lastResult === beforeResult) {lastResult = retained;}
+            beforeResult = retained;
+        }
         notifyPanel();
         if (!state3Selected() || inGroup(getContext())) { document.querySelectorAll('.lwb-state3-controls').forEach(node => node.remove()); return; }
         try {

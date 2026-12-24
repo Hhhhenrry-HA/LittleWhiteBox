@@ -5,6 +5,7 @@ import { fieldName } from '../definition/schema-fields.js';
 import { assertJson, equal, getAt } from './data.js';
 import { diagnostic, reject } from './diagnostics.js';
 import { createFunctionRunner } from './functions.js';
+import type { FunctionReads } from './functions-vm.js';
 import { readPath } from './bindings.js';
 
 export async function evaluate(expression: Expression, context: EvaluationContext, expressionPath: Path = []): Promise<Json | undefined> {
@@ -91,8 +92,18 @@ async function evaluateNode(expression: Expression, context: EvaluationContext, 
             for (const field of context.bundle.definition.functions[name].reads) {
                 reads.push(await readPath(functionRead(field), context, expressionPath, 'function'));
             }
-            return await runner.run({ id: name, source: context.bundle.functions[name], input: values, reads, state: context.state,
-                beforeState: context.before, signal: context.signal });
+            const observed: FunctionReads | undefined = context.watch?.call ? { paths: [], omitted: 0 } : undefined;
+            let result: Json | undefined;
+            try {
+                result = await runner.run({ id: name, source: context.bundle.functions[name], input: values, reads, state: context.state,
+                    beforeState: context.before, signal: context.signal, observed });
+                return result;
+            } finally {
+                if (observed) {
+                    context.watch!.call!(expressionPath, name, values, observed.paths.map(({ path, before }) =>
+                        ({ path, before, value: getAt(before ? context.before : context.state, path) })), observed.omitted, result);
+                }
+            }
         } finally { if (!context.functions) {runner.dispose();} }
     }
     if (!contract) {reject('expression-operation', { operation: expression.op });}

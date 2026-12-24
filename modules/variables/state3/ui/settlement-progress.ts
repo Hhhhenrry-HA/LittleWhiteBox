@@ -8,7 +8,7 @@ import type { Step, Timeline } from '../runtime/reply-tasks.js';
 import { showBatch } from './submission.js';
 
 function stepLabel(step: Step, definition?: Definition) {
-    if (step.submission) {
+    if (step.submission && !step.submission.local) {
         const count = step.submission.state.length;
         if (!count && step.submission.noChangeReason) {return step.withdrawn ? COPY.withdrawn : COPY.submittedEmpty;}
         return (step.resubmitted ? COPY.submittedAgain : COPY.submitted)(count);
@@ -69,7 +69,7 @@ export function showProcess(main: HTMLElement, task: Timeline, result?: Result, 
             const label = stepLabel(write, definition);
             const rejected = result?.ok && result.receipt?.beforeUpdate?.outcome === 'rejected' ? result.receipt.beforeUpdate.diagnostics[0] : undefined;
             const problem = correction?.issue ?? (end === undefined && task.finished ? issue ?? rejected : undefined);
-            if (state.length) {row.append(showBatch(label, state, definition, previous, problem));}
+            if (state.length) {row.append(showBatch(label, state, definition, previous, problem, write.check));}
             else if (noChangeReason) {row.append(fold(label, body => body.append(element('p', noChangeReason))));}
             else {row.append(element('small', label));}
             previous = state;
