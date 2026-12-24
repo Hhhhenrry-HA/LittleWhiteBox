@@ -124,6 +124,8 @@ export const COPY = {
     unchanged: { same: '数值未变', offset: '变化抵消', corrected: '规则修正' },
     aiJudgment: (reason: string) => `AI 判断：${reason}`,
     submitted: (count: number) => `提交 ${count} 条操作`,
+    previousItem: '上次同一位置', currentItem: '本次', itemChanged: '有变化',
+    shorterBatch: (count: number) => `比上次少 ${count} 条操作`,
     submittedEmpty: 'AI 判断无需修改', withdrawn: 'AI 重新判断后撤回修改',
     beforeEdited: '正文已修改，以下是修改前的结算结果。',
     messageEdited: '正文已修改', retryCalculation,

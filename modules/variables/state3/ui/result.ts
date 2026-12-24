@@ -1,7 +1,8 @@
 import type { Result, Definition, Diagnostic, Pattern, SubmissionItem } from '../types.js';
 import type { ErrorObject } from 'ajv';
 import { COPY, conditionText, diagnosticHelp, diagnosticLocation, errorText, playerErrorText, parameterIssueText, restorationText } from './copy.js';
-import { fieldName, parameterIssues } from '../definition/schema-fields.js';
+import { parameterIssues } from '../definition/schema-fields.js';
+import { operationRow } from './submission.js';
 import type { Timeline } from '../runtime/reply-tasks.js';
 import { brief, issueSummary, outcome } from './result-outcome.js';
 import { element, expandableText, fold } from './result-elements.js';
@@ -84,25 +85,12 @@ export function showCheck(root: HTMLElement, result: Result) {
     root.append(opening);
 }
 
-function submissionTitle(item: unknown, definition?: Definition) {
-    if (item && typeof item === 'object') {
-        if ('action' in item && typeof item.action === 'string') {
-            return definition?.actions.find(action => action.id === item.action)?.title ?? item.action;
-        }
-        if ('path' in item && Array.isArray(item.path) && item.path.every(key => typeof key === 'string')) {
-            return fieldName(definition?.schema ?? {}, item.path);
-        }
-    }
-    return COPY.parameterName;
-}
-
 function showSubmission(root: HTMLElement, items: SubmissionItem[], definition?: Definition) {
     root.append(fold(COPY.submittedList, body => {
         items.forEach(({ item, status, diagnostics }, index) => {
-            const row = fold((index + 1) + '. ' + brief(submissionTitle(item, definition), 48), detail => {
+            const row = operationRow(index, item, definition, detail => {
                 if (diagnostics) {showDiagnostics(detail, diagnostics, definition);}
-                detail.append(element('pre', JSON.stringify(item, null, 2)));
-            }, 'lwb-state3-operation');
+            });
             row.dataset.status = status;
             row.querySelector('summary')!.append(element('span', COPY.itemStatus[status]));
             body.append(row);
@@ -145,7 +133,7 @@ export function showResult(root: HTMLElement, result: Result, definition?: Defin
     status.dataset.tone = tone;
     root.append(status);
     if (unsaved) {
-        const pending = task?.rewound && result.ok && !result.receipt;
+        const pending = result.ok && result.rolledBack;
         root.append(element('p', failure ? COPY.failurePending : pending ? COPY.rollbackPending : COPY.unconfirmed));
     }
     if (floor && failure) {showFailure(root, result, task, definition);}

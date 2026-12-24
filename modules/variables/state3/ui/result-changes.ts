@@ -1,5 +1,5 @@
 import { PathIndex } from '../engine/dependencies.js';
-import { getAt, overlaps } from '../engine/data.js';
+import { equal, getAt, overlaps } from '../engine/data.js';
 import { displayChanges } from '../engine/delta-view.js';
 import { modelSource } from '../definition/stages.js';
 import { effectiveDelta, isOpeningReceipt, isPanelReceipt, isReviewReceipt } from '../runtime/history.js';
@@ -29,8 +29,8 @@ export function showHistory(root: HTMLElement, entries?: readonly Receipt[], def
 interface Group { source: Source; count: number; rows: ChangeRow[] }
 const sourceKey = (source: Source) => JSON.stringify([source.kind, source.id]);
 
-export function showChanges(root: HTMLElement, result: Success, definition?: Definition, task?: Timeline, compact = false) {
-    const { state, actions, changes, provenance } = result;
+/** Source rows describe actual writes. Only the total uses the floor's net delta. */
+export function changeGroups({ actions, changes, provenance }: Success) {
     const groups = new Map<string, Group>();
     function group(source: Source) {
         const key = sourceKey(source);
@@ -45,17 +45,36 @@ export function showChanges(root: HTMLElement, result: Success, definition?: Def
     }
     for (const action of actions) {group({ kind: 'action', id: action.id }).count++;}
     const index = new PathIndex<typeof provenance[number]>();
-    for (const entry of provenance) {index.add(entry.path, entry);}
+    const last = new Map<string, { owner: Group; row: ChangeRow }>();
+    for (const entry of provenance) {
+        index.add(entry.path, entry);
+        const owner = group(entry.source), key = JSON.stringify(entry.path), previous = last.get(key);
+        // Repeated writes by this source can share a summary, never across another source's turn.
+        if (previous?.owner === owner && equal(previous.row.change.after, entry.before)
+            && !(previous.row.change.before === undefined && entry.removed)) {
+            const row = previous.row;
+            (row.trail ??= [row.change]).push(entry);
+            row.change = { path: entry.path, before: row.change.before, after: entry.after, removed: entry.removed };
+        } else {
+            const row = { change: entry };
+            owner.rows.push(row);
+            last.set(key, { owner, row });
+        }
+    }
     const rows = changes.map(change => {
         const relevant = [...index.overlap(change.path)];
         const sources = [...new Map(relevant.map(entry => [sourceKey(entry.source), entry.source])).values()];
         const trail = relevant.filter(entry => entry.path.length === change.path.length);
-        const row = { change, sources, trail };
-        for (const source of sources) {group(source).rows.push(row);}
-        return row;
+        return { change, sources, trail };
     });
+    return { groups: [...groups.values()], rows };
+}
+
+export function showChanges(root: HTMLElement, result: Success, definition?: Definition, task?: Timeline, compact = false) {
+    const { state } = result;
+    const { groups, rows } = changeGroups(result);
     const shown = new Set<number>();
-    for (const { source, count, rows: related } of groups.values()) {
+    for (const { source, count, rows: related } of groups) {
         const rule = source.kind === 'action' ? definition?.actions.find(action => action.id === source.id)
             : source.kind === 'trigger' ? definition?.triggers?.find(item => item.id === source.id)
             : definition?.rules.find(item => item.id === source.id);
@@ -75,7 +94,7 @@ export function showChanges(root: HTMLElement, result: Success, definition?: Def
         if (!related.length && !notes.length) {root.append(element('div', label, 'lwb-state3-action-name')); continue;}
         const section = fold(label, body => {
             for (const note of notes) {body.append(expandableText(note, brief(note, 60), 'lwb-state3-reason'));}
-            showFields(body, related.map(row => row.sources?.length === 1 ? { ...row, sources: undefined } : row), state, definition);
+            showFields(body, related, state, definition);
         }, 'lwb-state3-change-group', !compact && ['action', 'input'].includes(source.kind));
         const first = related[0]?.change;
         if (first && compact) {
@@ -87,12 +106,15 @@ export function showChanges(root: HTMLElement, result: Success, definition?: Def
         }
         root.append(section);
     }
-    if (rows.length && (compact || !groups.size || rows.some(row => !row.sources.length))) {
-        root.append(fold([COPY.allChanges, COPY.fieldCount(rows.length)].join(' · '), body =>
+    if (rows.length && (compact || !groups.length || rows.some(row => row.sources.length !== 1))) {
+        const label = result.rolledBack || result.receipt?.beforeUpdate?.outcome === 'undone' ? COPY.restoredChanges
+            : compact && groups.length ? COPY.floorTotal : COPY.allChanges;
+        root.append(fold([label, COPY.fieldCount(rows.length)].join(' · '), body =>
             showFields(body, rows, state, definition), 'lwb-state3-change-group'));
     }
     if (task?.unchanged && task.unchanged.kind !== 'empty') {
-        const { same, paths } = task.unchanged;
+        const { same } = task.unchanged;
+        const paths = result.provenance.length ? [] : task.unchanged.paths;
         if (same.length || paths.length) {
             root.append(fold(COPY.historySteps, body => {
                 for (const path of same) {

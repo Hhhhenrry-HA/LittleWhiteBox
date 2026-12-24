@@ -303,15 +303,16 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
                     const busy = runningTask || status.busy && floor === busyIndex;
                     const unsettled = !last || last.ok && !last.receipt && last.saved !== false;
                     const stage = resultStage(busy ? undefined : last, isBefore ? 'before' : 'after')!;
+                    const recordedBefore = isBefore && !last ? history?.before?.(floor) : undefined;
                     const label = runningTask && step ? COPY.phaseLabel(step) : busy ? COPY.phaseLabel(status)
-                        : [item?.edited || task?.edited ? COPY.messageEdited : '', resultLabel(last, task)].filter(Boolean).join(' · ');
+                        : [item?.edited || task?.edited ? COPY.messageEdited : '', resultLabel(last, task, recordedBefore)].filter(Boolean).join(' · ');
                     if (!latest && !busy && !task?.unsaved) {
                         const sibling = floorTarget.nextElementSibling as HTMLElement | null;
                         const group = sibling && stale.has(sibling) && sibling.dataset.history && sibling.dataset.floor === String(floor)
                             ? sibling : historyControl(floor);
                         if (group.dataset.stage !== stage) {group.dataset.stage = stage;}
                         const statusLabel = group.lastElementChild!;
-                        const text = task || last ? label : '';
+                        const text = task || last || recordedBefore && recordedBefore.outcome !== 'applied' ? label : '';
                         if (statusLabel.textContent !== text) {statusLabel.textContent = text;}
                         if (!stale.delete(group)) {mountMessagePart(floorTarget, group, 'controls');}
                         continue;
@@ -327,9 +328,9 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
                         node.title = COPY[key];
                         return node;
                     };
-                    const retry = retryControl(last, task, status.retryIndex === floor);
+                    const retry = retryControl(last, task, status.retryIndex === floor, item?.localRetry);
                     const calculate = (key: 'settle' | 'recompute' | 'retryCalculation' | 'retryAi') => control(key,
-                        () => isBefore ? api.recomputeBefore(floor) : api.update(),
+                        () => isBefore ? api.recomputeBefore(floor, retry?.options) : api.update(retry?.options),
                         target => (!retry || retry.confirm(api.updateStatus().retryIndex === target)) && confirmReplacement(target));
                     const skip = () => control('skipBefore', () => api.skipBefore(floor), confirmReplacement);
                     if (busy) {

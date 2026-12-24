@@ -5,9 +5,14 @@ import type { ErrorObject } from 'ajv';
 import { element, expandableText, fold } from './result-elements.js';
 import { brief, issueSummary, outcome } from './result-outcome.js';
 import type { Step, Timeline } from '../runtime/reply-tasks.js';
+import { showBatch } from './submission.js';
 
 function stepLabel(step: Step, definition?: Definition) {
-    if (step.submitted !== undefined) {return step.submitted ? (step.resubmitted ? COPY.submittedAgain : COPY.submitted)(step.submitted) : step.withdrawn ? COPY.withdrawn : COPY.submittedEmpty;}
+    if (step.submission) {
+        const count = step.submission.state.length;
+        if (!count && step.submission.noChangeReason) {return step.withdrawn ? COPY.withdrawn : COPY.submittedEmpty;}
+        return (step.resubmitted ? COPY.submittedAgain : COPY.submitted)(count);
+    }
     if (!step.progress) {return COPY.steps[step.phase] ?? COPY.phaseLabel(step);}
     const issue = step.issue;
     if (issue) {
@@ -45,11 +50,12 @@ export function showProcess(main: HTMLElement, task: Timeline, result?: Result, 
     const last = task.steps.at(-1)!;
     if (task.finished) {main.append(element('p', taskSummary(task), 'lwb-state3-summary'));}
     const starts = task.steps.flatMap((step, i) => step.phase === 'sent' ? [i] : []);
+    let previous: unknown[] | undefined;
     starts.forEach((start, i) => {
         const end = starts[i + 1];
         const steps = task.steps.slice(start, end);
         const processed = steps.find(step => step.phase === 'processing');
-        const submission = steps.find(step => step.submitted !== undefined);
+        const write = steps.find(step => step.submission);
         const correction = steps.find(step => step.phase === 'correcting');
         const retry = steps.find(step => step.phase === 'requesting' && step.progress);
         const finish = processed ?? retry ?? (end !== undefined ? task.steps[end] : task.finished ? last : undefined);
@@ -58,7 +64,16 @@ export function showProcess(main: HTMLElement, task: Timeline, result?: Result, 
         head.append(element('strong', COPY.requestNumber(i + 1)));
         if (finish) {head.append(element('span', COPY.requestTime(finish.at - task.steps[start].at)));}
         row.append(head);
-        if (submission) {row.append(element('small', stepLabel(submission, definition)));}
+        if (write?.submission) {
+            const { state, noChangeReason } = write.submission;
+            const label = stepLabel(write, definition);
+            const rejected = result?.ok && result.receipt?.beforeUpdate?.outcome === 'rejected' ? result.receipt.beforeUpdate.diagnostics[0] : undefined;
+            const problem = correction?.issue ?? (end === undefined && task.finished ? issue ?? rejected : undefined);
+            if (state.length) {row.append(showBatch(label, state, definition, previous, problem));}
+            else if (noChangeReason) {row.append(fold(label, body => body.append(element('p', noChangeReason))));}
+            else {row.append(element('small', label));}
+            previous = state;
+        }
         const reason = correction ? stepLabel(correction, definition)
             : retry ? stepLabel(retry, definition)
                 : end !== undefined ? steps.some(step => step.phase === 'tool') ? COPY.toolResponse : COPY.retryTransport

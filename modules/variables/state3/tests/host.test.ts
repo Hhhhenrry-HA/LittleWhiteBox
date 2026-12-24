@@ -92,7 +92,7 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
             if (interruptions) {interruptions--; reject('context-busy');}
             return {};
         }, passageText: (text: string) => text,
-        compileDefinition, buildUpdateTask: (_compiled: unknown, state: JsonObject) => {requestStates.push(state); return {};},
+        compileDefinition, buildUpdateTask: (_compiled: unknown, state: JsonObject) => {requestStates.push(state); return { messages: [] };},
         variableModel: async () => ({ modelId: 'm', label: 'main' }), SUBMIT_TOOL: 'write', ...settings, reject, diagnostic, activeTools, TOOL_CALL_LIMIT, createUpdateRetries, needsModel, checkOperands, revise, revisionTask, TOOL_ARGUMENTS_INVALID,
         digest, modelSource, beforeReceipt, beforeOutcome, beforeFloorOutcome, mergeAbortSignals, latestUserIndex: h.exports.latestUserIndex,
         AbortController, structuredClone, window: agentWindow, correctionTask() { throw new Error('unexpected correction'); }, handoffReceipt: () => undefined,
@@ -302,6 +302,55 @@ function handoffCard() {
     }
     return bundle;
 }
+
+// A formerly local stage can gain model actions. A stale retry must neither buy a
+// request nor rewind the saved floor, and the refreshed controls must use the new rules.
+test('a local retry cannot become a model request after a card edit', async t => {
+    const card = equipmentExample();
+    card.definition.actions = [];
+    card.definition.access.forEach(field => {field.direct = false;});
+    const h = runtimeHarness(card);
+    t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+    h.ctx.chat.push({ mes: 'Wait.' });
+    const settled = accepted(await h.api.update({ localOnly: true }));
+    assert.equal(h.requests(), 0);
+    h.ctx.characters[0].data!.extensions![CARD_EXTENSION] = JSON.stringify(equipmentExample());
+    h.answers.push(takeDamage(1));
+    const rejected = await h.api.update({ localOnly: true });
+    assert.equal(rejected.ok, false);
+    assert.equal(h.requests(), 0);
+    assert.equal(h.rendered()!.results.find(item => item.index === 1)?.localRetry, false);
+    assert.equal(h.exports.createHostAdapter().capture(1).records[1].entries.at(-1)?.id, settled.receipt!.id);
+});
+
+// Each correction must expose its actual merged input; losing or mixing it hides
+// which operation failed. Live arguments must never leak into the saved chat.
+test('rejected actions keep each decoded submission and the historical before verdict', async t => {
+    const h = runtimeHarness(handoffCard(), '3.0', async () => true, true);
+    t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+    h.ctx.chat.push({ mes: 'Equip again.', is_user: true });
+    const batches = ['initial-argument', 'corrected-argument'].map(reason => [
+        { op: 'inc', path: ['hero', 'health'], delta: -1 }, { action: 'equip', params: {}, reason },
+    ]);
+    const inputs = [{ state: batches[0] }, { state: batches[1].slice(1), patch: { draft: 1, targets: [{ replace: 1 }] } }];
+    for (const input of inputs) {
+        h.answers.push({ completion: 'complete', toolCalls: [{ name: 'write', arguments: JSON.stringify(input) }] });
+    }
+    const result = accepted((await h.api.recomputeBefore(1))!);
+    assert.equal(result.receipt?.beforeUpdate?.outcome, 'rejected');
+    const steps = h.rendered()!.timelines.get(1)!.steps;
+    assert.equal(steps.filter(step => step.phase === 'sent').length, batches.length);
+    assert.deepEqual(structuredClone(steps.flatMap(step => step.submission ? [step.submission.state] : [])), batches);
+    assert.equal(JSON.stringify([h.ctx.chat, h.ctx.chatMetadata]).includes('-argument'), false);
+    h.ctx.chat.push({ mes: 'Already equipped.' }, { mes: 'Wait.', is_user: true });
+    await h.handlers.get('MORE_MESSAGES_LOADED')!();
+    const history = h.rendered()!.history;
+    const recorded = accepted(history.result(1)!);
+    assert.equal(history.before!(1)?.outcome, 'rejected');
+    assert.deepEqual(history.before!(1), recorded.receipt?.beforeUpdate);
+    assert.equal(h.requests(), 2);
+});
+
 function deferred<T = void>() {
     let resolve!: (value: T) => void;
     const promise = new Promise<T>(finish => {resolve = finish;});
@@ -560,6 +609,7 @@ test('long chats release old diagnostics while keeping edit tracking, pending sa
     assert.equal(resultLabel(undefined, views.get(2)), COPY.noActions);
     assert.equal(playerErrorText(views.get(3)!.failure!.diagnostics[0]), COPY.prepareFailed);
     assert.equal(views.get(2)?.requests, 2);
+    assert.equal(views.get(2)?.steps.some(step => step.submission), false);
     assert.equal(views.get(2)?.steps.some(step => step.issue), false);
     assert.equal(views.get(67)?.steps.some(step => step.issue), false);
     assert.equal(views.get(68)?.steps.some(step => step.issue), true);
@@ -885,7 +935,7 @@ test('manual local retries keep the paid reply, its edit marker and ownership of
             await emit('MESSAGE_EDITED', 1);
         }
         globalThis.Worker = gate.Worker;
-        const result = accepted(await h.api.update());
+        const result = accepted(await h.api.update({ localOnly: true }));
         assert.deepEqual(result.state, { key: true, door: false });
         const commits = h.emitted.length;
         await emit('GENERATION_ENDED', 1);
@@ -1072,6 +1122,10 @@ test('panel edit is the first settlement input, locked in flight, visible after 
     accepted(await h.api.undo({ index: 1 })); assert.equal(hp(), 40);
     assert.deepEqual(result().breakdown!.map(isPanelReceipt), [true, false]);
     accepted(await h.api.undo({ index: 1, all: true })); assert.equal(hp(), initial);
+    assert.equal(result().rolledBack, true);
+    assert.equal(result().receipt, undefined);
+    const restored = result().changes.find(change => equal(change.path, health));
+    assert.deepEqual([restored?.before, restored?.after], [40, initial]);
 });
 
 // A player turn must retain its own pre-edit when the before result is handed off to prose.
@@ -1093,6 +1147,11 @@ test('before settlement keeps the player edit, and undoing a later panel edit re
     assert.equal(((undone.state as JsonObject).hero as JsonObject).health, 34);
     assert.equal(floor().receipt?.beforeUpdate?.outcome, 'applied');
     assert.deepEqual(floor().breakdown!.map(isPanelReceipt), [true, false]);
+    const cleared = accepted(await h.api.undoBefore(1));
+    assert.equal(cleared.receipt?.beforeUpdate?.outcome, 'undone');
+    assert.equal(cleared.receipt?.delta, null);
+    const restored = floor().changes.find(change => equal(change.path, path));
+    assert.deepEqual([restored?.before, restored?.after], [34, 80]);
     assert.equal(h.requests(), 1); assert.deepEqual(h.resumed, [1]);
 });
 

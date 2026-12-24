@@ -37,10 +37,13 @@ let runtime: { page: ReturnType<typeof createState3Page>; modeChanged(): void; d
 // The selected swipe owns the changes. A live attempt can add diagnostics or a pending save.
 function withFeedback(recorded: Success, live: Result, entries: Receipt[]): Result {
     if (!live.ok) {return { ...live, breakdown: entries };}
+    if (live.rolledBack) {return entries.every(isOpeningReceipt) ? live : recorded;}
     if (!recorded.breakdown && live.receipt && recorded.receipt?.id === live.receipt.id) {return live;}
     // A correction explains its own delta in the preview, never the whole floor's total.
-    const details = live.receipt && isReviewReceipt(live.receipt) ? {} : live;
-    return { ...details, ...recorded, diagnostics: live.diagnostics, persistence: live.persistence,
+    const review = live.receipt && isReviewReceipt(live.receipt);
+    const sameSettlement = live.receipt && recorded.receipt?.id === live.receipt.id && recorded.receipt.revision === live.receipt.revision;
+    return { ...(review ? {} : live), ...recorded, provenance: !review && sameSettlement ? live.provenance : recorded.provenance,
+        diagnostics: live.diagnostics, persistence: live.persistence,
         saved: recorded.saved === false ? false : live.saved, restoration: live.restoration };
 }
 
@@ -200,8 +203,8 @@ export function initState3() {
             if (result?.ok && result.saved === false && result.receipt?.beforeUpdate && resultMessage) {await before.resume(getContext().chat.indexOf(resultMessage));}
             return saved;
         }, settings: readSettings, saveSettings,
-        update: () => {if (replies.running) {reject('commit-busy');} return retain(updater.update(owned({ stage: 'after' as const })));},
-        recomputeBefore: index => before.run(index), skipBefore: index => before.skip(index), undoBefore: index => before.undo(index),
+        update: options => {if (replies.running) {reject('commit-busy');} return retain(updater.update(owned({ stage: 'after' as const, localOnly: options?.localOnly })));},
+        recomputeBefore: (index, options) => before.run(index, options?.localOnly), skipBefore: index => before.skip(index), undoBefore: index => before.undo(index),
         previewRequest: options => updater.previewRequest(owned(options)),
         cancel: () => { replies.cancel(); before.cancel(); refresh(); }, updateStatus: () => before.status(),
         revokeExtensionTrust,
@@ -351,8 +354,18 @@ export function initState3() {
                     item.result = withFeedback(item.result, task.failure, snapshot.records[index].entries);
                 }
             }
+            // No retry control is available during an update. Avoid compiling
+            // the rules on each progress event for an earlier failed floor.
+            if (!before.status().busy) {
+                for (const item of results) {
+                    if (item.stage && floors.includes(item.index) && (!item.result.ok || item.result.receipt?.beforeUpdate?.outcome === 'failed')) {
+                        item.localRetry = !updater.usesModel(item.stage);
+                    }
+                }
+            }
             page?.mountControl(snapshot.index, results, { updates, beforeIndex, definition, timelines,
                 history: {
+                    before: index => snapshot.records[index]?.entries.find(entry => entry.beforeUpdate)?.beforeUpdate,
                     stage(index) {
                         const tail = snapshot.records[index]?.entries.at(-1);
                         if (tail && !isOpeningReceipt(tail)) {return ctx.chat[index]?.is_user ? 'before' : 'after';}

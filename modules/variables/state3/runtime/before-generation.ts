@@ -56,7 +56,7 @@ export function createBeforeGeneration({ adapter, service, updater, retain, refr
         candidate = ctx.chat[index];
         await Generate('regenerate');
     }
-    async function run(index: number, autoResume: boolean, automatic = false) {
+    async function run(index: number, autoResume: boolean, { automatic = false, localOnly = false } = {}) {
         assertTarget(index);
         if (active || updater.status().busy) {reject('commit-busy');}
         let finish!: () => void;
@@ -72,7 +72,7 @@ export function createBeforeGeneration({ adapter, service, updater, retain, refr
         try {
             await waitForIdle(signal);
             if (!current() || automatic && turn !== generation) {return;}
-            result = await retain(updater.update({ index, stage: 'before', signal, origin: automatic ? 'turn' : 'manual', owner }), index);
+            result = await retain(updater.update({ index, stage: 'before', signal, origin: automatic ? 'turn' : 'manual', owner, localOnly }), index);
             if (!current()) {return;}
             if (!result.ok && result.diagnostics.some(issue => issue.code === 'stale-target' || issue.code === 'cancelled')) {return result;}
             const previous = receiptAt(index)?.beforeUpdate;
@@ -140,7 +140,7 @@ export function createBeforeGeneration({ adapter, service, updater, retain, refr
                 } while (current() && (active || updater.status().busy));
                 if (!current()) {return;}
                 if (receiptAt(index)?.beforeUpdate) {await resume(index);}
-                else {await run(index, true, true);}
+                else {await run(index, true, { automatic: true });}
             })())), { source: import.meta.url, operation: 'before' });
         } catch (error) {
             abort(true);
@@ -170,7 +170,7 @@ export function createBeforeGeneration({ adapter, service, updater, retain, refr
     events.on(event_types.MESSAGE_DELETED, () => { if (active && !getContext().chat.includes(active.message)) {cancel();} clearPrompt(); });
     registerGenerateInterceptor(ID, intercept, GENERATE_INTERCEPTOR_ORDER.VARIABLES);
     return {
-        run: (index: number) => run(index, getContext().chat[index] === getContext().chat.at(-1)),
+        run: (index: number, localOnly?: boolean) => run(index, getContext().chat[index] === getContext().chat.at(-1), { localOnly }),
         skip: (index: number) => record(index, 'skipped'), undo: (index: number) => record(index, 'undone'),
         resume, cancel, cancelTask, changed,
         status: () => active ? { ...updater.status(), busy: true, phase: updater.status().busy ? updater.status().phase : 'preparing', index: getContext().chat.indexOf(active.message) } : updater.status(),

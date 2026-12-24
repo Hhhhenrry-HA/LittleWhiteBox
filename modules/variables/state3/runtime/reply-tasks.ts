@@ -11,7 +11,10 @@ import { stripDrawImageSlots } from '../../../draw/shared/image-marker-syntax.js
 
 const storyDigest = (message: ChatMessage) => digest(passageText(stripDrawImageSlots(message.mes)).replace(/\s+/g, ' ').trim());
 
-export interface Step { phase: string; at: number; progress?: RetryProgress; issue?: Diagnostic; reason?: string; status?: number; submitted?: number; withdrawn?: boolean; resubmitted?: boolean }
+export interface Step {
+    phase: string; at: number; progress?: RetryProgress; issue?: Diagnostic; reason?: string; status?: number;
+    submission?: Submission; withdrawn?: boolean; resubmitted?: boolean;
+}
 export interface Unchanged {
     kind: 'same' | 'offset' | 'corrected' | 'empty';
     paths: Success['provenance'][];
@@ -316,9 +319,8 @@ export function createReplyTasks(owner: Owner) {
             if (submission) {
                 task.submission = submission;
                 if (submission.local) {task.local = true; record(task, phase); return;}
-                const submitted = submission.state.length;
-                const withdrawn = !submitted && task.steps.some(step => step.submitted);
-                task.steps.push({ phase, at: Date.now(), submitted, withdrawn, resubmitted: Boolean(task.corrections) });
+                const withdrawn = !submission.state.length && task.steps.some(step => step.submission?.state.length);
+                task.steps.push({ phase, at: Date.now(), submission, withdrawn, resubmitted: Boolean(task.corrections) });
             } else {record(task, phase, progress, issue);}
         },
         complete(index: number, result: Result) {

@@ -15,6 +15,7 @@ import { SUBMIT_TOOL, checkOperands, needsModel } from './tools.js';
 import { variableModel } from '../../shared/model-selection.js';
 import { reject, diagnostic } from '../engine/diagnostics.js';
 import { modelSource } from '../definition/stages.js';
+import { compileDefinition } from '../definition/compile.js';
 import { digest } from '../definition/digest.js';
 import { beforeFloorOutcome } from '../runtime/before-result.js';
 import { mergeAbortSignals } from '../../../../shared/common/abort-utils.js';
@@ -113,6 +114,7 @@ export function createState3Updater({ service, adapter, available, idle, changed
         changed?.();
     };
     const cancel = () => { pending = undefined; active?.controller.abort(); };
+    const usesModel = (stage: UpdateStage) => needsModel(compileDefinition(adapter.bundle()), stage);
     const published = () => {if (active) {active.published = true;}};
     function generationStarted(continuing: boolean, resumeIndex?: number) {
         if (!continuing && pending?.index !== resumeIndex) {pending = undefined;}
@@ -162,7 +164,7 @@ export function createState3Updater({ service, adapter, available, idle, changed
         }
     }
     return {
-        cancel, generationStarted,
+        cancel, generationStarted, usesModel,
         cancelTask(index: number) {
             if (active?.index === index && active.origin !== 'reply') {active.controller.abort();}
         },
@@ -178,7 +180,8 @@ export function createState3Updater({ service, adapter, available, idle, changed
             const { simpleNative: _simpleNative, ...task } = request;
             return { ...task, ...(wireTools ? { wireTools } : {}) };
         },
-        async update({ stage = 'after', index, signal: outerSignal, origin = 'manual', intent = 'settle', review, owner: bound }: RunOptions & {
+        async update({ stage = 'after', index, signal: outerSignal, origin = 'manual', intent = 'settle', review, owner: bound, localOnly }: RunOptions & {
+            localOnly?: boolean;
             owner?: ReturnType<typeof adapter.capture>;
             index?: number; origin?: Exclude<Origin, 'review'>; intent?: 'settle' | 'continue'; review?: Review;
         } = {}): Promise<Result> {
@@ -219,6 +222,7 @@ export function createState3Updater({ service, adapter, available, idle, changed
                 if (!adapter.isCurrent(owner)) {reject('stale-target');}
                 if (review && (stage !== 'after' || retryIndex() !== undefined)) {reject('commit-busy');}
                 const retry = !review && intent !== 'continue' && retryIndex() === target && pending?.stage === stage ? pending : undefined;
+                if (localOnly && !retry && usesModel(stage)) {reject('stale-target');}
                 pending = undefined;
                 if (!retry) {
                     const scope = review ? 'append' : service.updateScope(owner.records, target, intent);
@@ -234,9 +238,11 @@ export function createState3Updater({ service, adapter, available, idle, changed
                     signal.throwIfAborted(); setPhase('capturing');
                 }
                 if (getContext().chat[target] !== message || owner.sameVersion && !owner.sameVersion()) {reject('stale-target');}
+                const submitted = (submission: Submission) => {
+                    if (!review) {track?.(target, stage, submission.local ? 'local' : 'submitted', undefined, undefined, submission);}
+                };
                 const finish = async (staged: Awaited<ReturnType<SettlementService['stage']>>, submission: Submission, inputDigest: string): Promise<Result> => {
                     const input = submission.state;
-                    if (!review) {track?.(target, stage, submission.local ? 'local' : 'submitted', undefined, undefined, submission);}
                     const assertReviewed = () => {
                         signal.throwIfAborted(); staged.assertCurrent();
                         if (digest(message.mes) !== inputDigest) {reject('stale-target');}
@@ -280,16 +286,21 @@ export function createState3Updater({ service, adapter, available, idle, changed
                 };
                 if (retry) {
                     const staged = retry.staged;
+                    submitted(retry.submission);
                     const result = await finish(staged, retry.submission, retry.inputDigest);
                     setPhase(result.ok ? result.saved === false ? 'unsaved' : 'success' : 'failed');
                     return result;
                 }
                 const prepared = await prepare(stage, target, signal, own.origin, review);
                 if (!prepared.task) {
-                    const result = await finish(prepared.staged, { state: [], local: true }, prepared.inputDigest);
+                    const submission = { state: [], local: true };
+                    submitted(submission);
+                    const result = await finish(prepared.staged, submission, prepared.inputDigest);
                     setPhase(result.ok ? result.saved === false ? 'unsaved' : 'success' : 'failed');
                     return result;
                 }
+                // A local retry must never fall through to a paid session if its input expired.
+                if (localOnly) {reject('stale-target');}
                 if (!window.xiaobaixAgent?.openSession) {reject('agent-unavailable');}
                 const { modelId, label } = await variableModel('variables3');
                 api = label;
@@ -361,6 +372,8 @@ export function createState3Updater({ service, adapter, available, idle, changed
                         if (!response && rejected?.name !== SUBMIT_TOOL) {reject('model-submission', { reason: 'invalid-arguments' });}
                         const args = response ? decodeWrite(response) : rejected!.args;
                         submission = parseWrite(args, previous, !!review);
+                        // Include decoded writes rejected by the tool schema before calculation.
+                        submitted(submission);
                         if (review && !submission.findings) {reject('model-submission', { reason: 'missing-findings' });}
                         if (!review && !submission.state.length && !submission.noChangeReason) {reject('model-submission', { reason: 'missing-no-change-reason' });}
                         if (rejected && !rejected.validate({ ...args, state: [] })) {reject('model-submission', { reason: 'invalid-arguments' });}

@@ -110,7 +110,7 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
         const updated = { ...clone(history), checkpoints: [] };
         restoreOpeningSeeds(updated, suffix);
         const publication = publish(snapshot, updated, records,
-            { ...success(state), changes: displayChanges(difference(snapshot.state, state)), version: history.version }, true, false, local ? undefined : snapshot.index);
+            { ...success(state), rolledBack: true, changes: displayChanges(difference(snapshot.state, state)), version: history.version }, true, false, local ? undefined : snapshot.index);
         const rolledBack = adapter.capture(snapshot.index);
         const result = await publication;
         assertCurrent(rolledBack); adapter.assertMutable(rolledBack, queuedReply);
@@ -170,7 +170,10 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
                     const rolledBack = await rollback({ index: snapshot.index, signal }, { plan: snapshot.rollback });
                     if (rolledBack.saved === false) {return rolledBack;}
                     signal?.throwIfAborted();
-                    return (await stage({ index: snapshot.index, signal })).recordBefore(outcome);
+                    const recorded = await (await stage({ index: snapshot.index, signal })).recordBefore(outcome);
+                    // The before marker has no effects of its own. Show the undo diff
+                    // only in live feedback; replaying the marker must not undo twice.
+                    return outcome.outcome === 'undone' ? { ...recorded, changes: rolledBack.changes } : recorded;
                 }
                 return commit(success(clone(start)), modelSource('before'), outcome);
             },

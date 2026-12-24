@@ -46,6 +46,8 @@ test('recovery follows the final attempt and never silently buys another request
     const local = retryControl(failure, task, true)!;
     assert.equal(local.confirm(false), false);
     assert.equal(local.confirm(true), true);
+    assert.equal(local.options.localOnly, true);
+    assert.equal(retryControl(failure, task, false, true)?.options.localOnly, true);
     marker.saved = true;
     const paid = retryControl(marker, task, false)!;
     const previous = Object.getOwnPropertyDescriptor(globalThis, 'confirm');
@@ -57,6 +59,10 @@ test('recovery follows the final attempt and never silently buys another request
     globalThis.confirm = confirm;
     assert.equal(paid.confirm(false), false);
     assert.equal(confirm.mock.callCount(), 1);
+    const changed = retryControl(failure, { ...task, local: true }, false, false)!;
+    assert.equal(changed.options.localOnly, false);
+    assert.equal(changed.confirm(false), false);
+    assert.equal(confirm.mock.callCount(), 2);
     delete marker.receipt!.beforeUpdate;
     assert.equal(retryControl(marker, undefined, false), undefined);
 });

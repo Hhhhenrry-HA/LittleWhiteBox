@@ -2,7 +2,7 @@ import { observeBackgroundTask } from '../../../../shared/common/async-errors.js
 import { COPY, errorText, playerErrorText } from './copy.js';
 import { element, showCheck, showResult, showDiagnostics, resultStage } from './result.js';
 import { showExtensionDetails } from './extension-results.js';
-import type { Definition, Result, UpdateStage } from '../types.js';
+import type { BeforeUpdate, Definition, Result, UpdateStage } from '../types.js';
 import type { Draft } from '../definition/authoring.js';
 import { replayExtension } from '../extensions/replay.js';
 import type { State3Api } from '../runtime/api.js';
@@ -15,10 +15,11 @@ import { outcome, retryControl } from './result-outcome.js';
 import type { Timeline } from '../runtime/reply-tasks.js';
 
 export interface FloorResult {
-    index: number; result: Result; stage?: UpdateStage; edited?: boolean; firstUpdate?: boolean;
+    index: number; result: Result; stage?: UpdateStage; edited?: boolean; firstUpdate?: boolean; localRetry?: boolean;
     review?: ReviewReply; undoReview?: () => Promise<Result>; undoFloor?: () => Promise<Result>;
 }
 export interface ResultHistory {
+    before?(index: number): BeforeUpdate | undefined;
     stage(index: number): UpdateStage | undefined;
     result(index: number, feedback?: Result): Result | undefined;
 }
@@ -173,9 +174,9 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
         }
         const panelOnly = result.ok && result.receipt && isPanelReceipt(result.receipt);
         const awaitingFirst = item?.firstUpdate && result.ok && !result.receipt?.beforeUpdate;
-        const retry = retryControl(result, task, index === retryIndex);
+        const retry = retryControl(result, task, index === retryIndex, item?.localRetry);
         if (latest && index !== undefined && stage && busyIndex < 0 && retry) {
-            actions.append(action(COPY[retry.key], () => stage === 'before' ? api.recomputeBefore(index) : api.update(),
+            actions.append(action(COPY[retry.key], () => stage === 'before' ? api.recomputeBefore(index, retry.options) : api.update(retry.options),
                 floor => retry.confirm(api.updateStatus().retryIndex === floor) && confirmReplacement(floor)));
             if (stage === 'before') {actions.append(action(COPY.skipBefore, () => api.skipBefore(index), confirmReplacement));}
             if (retry.hint) {actions.append(element('small', retry.hint));}

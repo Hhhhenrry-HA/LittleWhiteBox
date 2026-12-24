@@ -70,6 +70,9 @@
 .lwb-state3-request:first-of-type{border-top:0}
 .lwb-state3-request>div{display:flex;justify-content:space-between;gap:8px}
 .lwb-state3-request p,.lwb-state3-request small{display:block;margin:4px 0 0;white-space:pre-wrap}
+.lwb-state3-result-dialog .lwb-state3-request>details>summary{padding:7px 0;font-size:.94em}
+.lwb-state3-batch>div{padding-inline-start:12px;border-inline-start:2px solid var(--s3-line)}
+.lwb-state3-batch .lwb-state3-operation>summary>span{color:var(--s3-accent);opacity:1}
 .lwb-state3-result-dialog .lwb-state3-change-group>summary>span{display:block;padding-inline-start:1em;opacity:.83;font-size:.94em;font-weight:400;margin-top:3px}
 .lwb-state3-result-dialog .lwb-state3-branch>div{padding-inline-start:10px;border-inline-start:1px solid var(--s3-line)}
 .lwb-state3-result-dialog .lwb-state3-operation>summary>span{float:right;font-size:.9em;opacity:.84}

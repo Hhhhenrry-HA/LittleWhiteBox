@@ -124,6 +124,8 @@ export interface Success extends FloorHistory {
     displaced?: Path[];
     committed?: boolean; saved?: boolean; version?: string; receipt?: Receipt;
     persistence?: Diagnostic;
+    /** Live feedback from a published rollback, never a new settlement receipt. */
+    rolledBack?: true;
     /** Live restoration feedback only; never stored in receipts or chat metadata. */
     restoration?: Diagnostic[];
     annotations?: { index: number; path?: Path; action?: string; fields: [string, unknown][] }[];

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseHTML } from 'linkedom';
 import { createResultDialog } from '../ui/result-dialog.js';
+import { changeGroups } from '../ui/result-changes.js';
 import { COPY } from '../ui/copy.js';
 import { EXTENSION_COPY as EC } from '../extensions/copy.js';
 import type { State3Api } from '../runtime/api.js';
@@ -13,6 +14,24 @@ const result = (value: number, saved = true): Success => ({ ok: true, committed:
     state: { coins: value }, changes: [{ path: ['coins'], before: 10, after: value, removed: false }],
     actions: [], provenance: [], diagnostics: [], receipt: { id: String(value), revision: 1, source: 'model', delta: null, actions: [] } });
 const ready = { busy: false, phase: 'ready' } as ReturnType<State3Api['updateStatus']>;
+
+// Crediting the net delta to every action masks a wrong debit or a double payment.
+test('a shared balance keeps each action’s own writes, including reversals and interleaved credits', () => {
+    const settled = result(120);
+    const path = ['coins'];
+    settled.changes = [{ path, before: 100, after: 120, removed: false }];
+    settled.actions = ['earn', 'spend', 'earn'].map(id => ({ id }));
+    const balances = [100, 150, 100, 120];
+    settled.provenance = settled.actions.map(({ id }, index) => ({
+        source: { kind: 'action', id }, path, before: balances[index], after: balances[index + 1], removed: false,
+    }));
+    const { groups, rows } = changeGroups(settled);
+    const writes = (id: string) => groups.find(group => group.source.id === id)!.rows.map(({ change }) => [change.before, change.after]);
+    assert.deepEqual(writes('earn'), [[100, 150], [100, 120]]);
+    assert.deepEqual(writes('spend'), [[150, 100]]);
+    assert.deepEqual(rows.map(row => [row.change.before, row.change.after]), [[100, 120]]);
+    assert.deepEqual(rows[0].trail.map(step => step.after), balances.slice(1));
+});
 
 // Offsetting entries remain visible even when a later request fails. The dialog
 // must never infer a destructive action from the last displayed change.
