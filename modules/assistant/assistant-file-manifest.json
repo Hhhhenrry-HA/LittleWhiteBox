@@ -350,14 +350,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/variables-v3-external.md",
       "relativePath": "docs/user/variables-v3-external.md",
       "extension": ".md",
-      "sizeBytes": 15709
+      "sizeBytes": 16132
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/variables-v3.md",
       "relativePath": "docs/user/variables-v3.md",
       "extension": ".md",
-      "sizeBytes": 43935
+      "sizeBytes": 45078
     },
     {
       "source": "littlewhitebox",
@@ -3115,7 +3115,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/assistant/tests/state3-authoring.test.ts",
       "relativePath": "modules/assistant/tests/state3-authoring.test.ts",
       "extension": ".ts",
-      "sizeBytes": 15885
+      "sizeBytes": 15957
     },
     {
       "source": "littlewhitebox",
@@ -14791,7 +14791,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/engine/diagnostics.ts",
       "relativePath": "modules/variables/state3/engine/diagnostics.ts",
       "extension": ".ts",
-      "sizeBytes": 667
+      "sizeBytes": 1311
     },
     {
       "source": "littlewhitebox",
@@ -14819,28 +14819,28 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/engine/expressions.ts",
       "relativePath": "modules/variables/state3/engine/expressions.ts",
       "extension": ".ts",
-      "sizeBytes": 8403
+      "sizeBytes": 9020
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/engine/functions-vm.ts",
       "relativePath": "modules/variables/state3/engine/functions-vm.ts",
       "extension": ".ts",
-      "sizeBytes": 10456
+      "sizeBytes": 10770
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/engine/functions-worker.ts",
       "relativePath": "modules/variables/state3/engine/functions-worker.ts",
       "extension": ".ts",
-      "sizeBytes": 674
+      "sizeBytes": 736
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/engine/functions.ts",
       "relativePath": "modules/variables/state3/engine/functions.ts",
       "extension": ".ts",
-      "sizeBytes": 8239
+      "sizeBytes": 8421
     },
     {
       "source": "littlewhitebox",
@@ -14882,7 +14882,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/engine/settle.ts",
       "relativePath": "modules/variables/state3/engine/settle.ts",
       "extension": ".ts",
-      "sizeBytes": 18156
+      "sizeBytes": 18216
     },
     {
       "source": "littlewhitebox",
@@ -14959,7 +14959,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/index.ts",
       "relativePath": "modules/variables/state3/index.ts",
       "extension": ".ts",
-      "sizeBytes": 34732
+      "sizeBytes": 35544
     },
     {
       "source": "littlewhitebox",
@@ -14980,7 +14980,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/model/retry.ts",
       "relativePath": "modules/variables/state3/model/retry.ts",
       "extension": ".ts",
-      "sizeBytes": 3836
+      "sizeBytes": 4003
     },
     {
       "source": "littlewhitebox",
@@ -15008,7 +15008,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/model/updater.ts",
       "relativePath": "modules/variables/state3/model/updater.ts",
       "extension": ".ts",
-      "sizeBytes": 30050
+      "sizeBytes": 30580
     },
     {
       "source": "littlewhitebox",
@@ -15029,14 +15029,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/offline/command.ts",
       "relativePath": "modules/variables/state3/offline/command.ts",
       "extension": ".ts",
-      "sizeBytes": 3461
+      "sizeBytes": 3853
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/offline/copy.ts",
       "relativePath": "modules/variables/state3/offline/copy.ts",
       "extension": ".ts",
-      "sizeBytes": 1551
+      "sizeBytes": 1700
     },
     {
       "source": "littlewhitebox",
@@ -15057,7 +15057,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/runtime/api.ts",
       "relativePath": "modules/variables/state3/runtime/api.ts",
       "extension": ".ts",
-      "sizeBytes": 2500
+      "sizeBytes": 2647
     },
     {
       "source": "littlewhitebox",
@@ -15072,6 +15072,20 @@
       "relativePath": "modules/variables/state3/runtime/before-result.ts",
       "extension": ".ts",
       "sizeBytes": 1522
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/runtime/failure-record.ts",
+      "relativePath": "modules/variables/state3/runtime/failure-record.ts",
+      "extension": ".ts",
+      "sizeBytes": 6726
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/runtime/failure-slot.ts",
+      "relativePath": "modules/variables/state3/runtime/failure-slot.ts",
+      "extension": ".ts",
+      "sizeBytes": 6214
     },
     {
       "source": "littlewhitebox",
@@ -15127,7 +15141,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/runtime/reply-tasks.ts",
       "relativePath": "modules/variables/state3/runtime/reply-tasks.ts",
       "extension": ".ts",
-      "sizeBytes": 17957
+      "sizeBytes": 22625
     },
     {
       "source": "littlewhitebox",
@@ -15155,7 +15169,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/skill/SKILL.md",
       "relativePath": "modules/variables/state3/skill/SKILL.md",
       "extension": ".md",
-      "sizeBytes": 27595
+      "sizeBytes": 28513
     },
     {
       "source": "littlewhitebox",
@@ -15169,14 +15183,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/skill/public-api.ts",
       "relativePath": "modules/variables/state3/skill/public-api.ts",
       "extension": ".ts",
-      "sizeBytes": 3687
+      "sizeBytes": 4029
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/skill/references/api.md",
       "relativePath": "modules/variables/state3/skill/references/api.md",
       "extension": ".md",
-      "sizeBytes": 16837
+      "sizeBytes": 19609
     },
     {
       "source": "littlewhitebox",
@@ -15813,7 +15827,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/tests/host.test.ts",
       "relativePath": "modules/variables/state3/tests/host.test.ts",
       "extension": ".ts",
-      "sizeBytes": 157277
+      "sizeBytes": 173235
     },
     {
       "source": "littlewhitebox",
@@ -16023,7 +16037,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/types.ts",
       "relativePath": "modules/variables/state3/types.ts",
       "extension": ".ts",
-      "sizeBytes": 12019
+      "sizeBytes": 12232
     },
     {
       "source": "littlewhitebox",
@@ -16051,7 +16065,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/copy.ts",
       "relativePath": "modules/variables/state3/ui/copy.ts",
       "extension": ".ts",
-      "sizeBytes": 35167
+      "sizeBytes": 37112
     },
     {
       "source": "littlewhitebox",
@@ -16066,6 +16080,13 @@
       "relativePath": "modules/variables/state3/ui/extension-results.ts",
       "extension": ".ts",
       "sizeBytes": 1032
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/failure-tools.ts",
+      "relativePath": "modules/variables/state3/ui/failure-tools.ts",
+      "extension": ".ts",
+      "sizeBytes": 1887
     },
     {
       "source": "littlewhitebox",
@@ -16086,7 +16107,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/result-dialog.ts",
       "relativePath": "modules/variables/state3/ui/result-dialog.ts",
       "extension": ".ts",
-      "sizeBytes": 15602
+      "sizeBytes": 16702
     },
     {
       "source": "littlewhitebox",
@@ -16121,14 +16142,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/settings.ts",
       "relativePath": "modules/variables/state3/ui/settings.ts",
       "extension": ".ts",
-      "sizeBytes": 25322
+      "sizeBytes": 27350
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/settlement-progress.ts",
       "relativePath": "modules/variables/state3/ui/settlement-progress.ts",
       "extension": ".ts",
-      "sizeBytes": 5605
+      "sizeBytes": 5644
     },
     {
       "source": "littlewhitebox",
@@ -16142,21 +16163,35 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/submission.ts",
       "relativePath": "modules/variables/state3/ui/submission.ts",
       "extension": ".ts",
-      "sizeBytes": 2531
+      "sizeBytes": 2673
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/verification/expect.ts",
       "relativePath": "modules/variables/state3/verification/expect.ts",
       "extension": ".ts",
-      "sizeBytes": 7063
+      "sizeBytes": 7159
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/verification/observations.ts",
       "relativePath": "modules/variables/state3/verification/observations.ts",
       "extension": ".ts",
-      "sizeBytes": 9763
+      "sizeBytes": 10238
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/verification/replay-trace.ts",
+      "relativePath": "modules/variables/state3/verification/replay-trace.ts",
+      "extension": ".ts",
+      "sizeBytes": 4220
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/verification/replay.ts",
+      "relativePath": "modules/variables/state3/verification/replay.ts",
+      "extension": ".ts",
+      "sizeBytes": 7266
     },
     {
       "source": "littlewhitebox",
