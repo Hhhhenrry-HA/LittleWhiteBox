@@ -17,8 +17,8 @@ export function issueSummary(issue: Diagnostic, definition?: Definition) {
     return [typeof issue.operation === 'number' && COPY.diagnosticStep(issue.operation), reason].filter(Boolean).join(' · ');
 }
 
-/** One verdict for the floor, the viewer and the last request. A before marker
- * can itself be saved successfully while recording a failed settlement. */
+// The floor, dialog and last request share one verdict. Saving a failure
+// marker for a before update does not turn the settlement into a success.
 export function outcome(result?: Result, task?: Timeline) {
     const before = result?.ok ? result.receipt?.beforeUpdate : undefined;
     const failure = result && !result.ok ? result : before?.outcome === 'failed' ? task?.failure ?? before : undefined;

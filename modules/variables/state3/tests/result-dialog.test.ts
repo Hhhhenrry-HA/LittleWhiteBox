@@ -30,16 +30,18 @@ test('a zero net change exposes both entries without inventing an undo action', 
     const projected = recordResult(a, [{ entries }], 0)!;
     assert.deepEqual(projected.changes, []);
     view.sync([{ index: 0, stage: 'after', result: projected }], 0, ready); view.open(0);
-    const log = dialog.querySelector('details')!;
-    log.open = true; log.dispatchEvent(new Event('toggle'));
-    assert.equal(log.querySelectorAll('.lwb-state3-change').length, 2);
+    const readHistory = () => {
+        const log = dialog.querySelector<HTMLDetailsElement>('.lwb-state3-history')!;
+        log.open = true; log.dispatchEvent(new Event('toggle'));
+        return [...log.querySelectorAll('.lwb-state3-change')].map(row =>
+            row.querySelector('div')?.textContent?.match(/\d+/g)?.map(Number));
+    };
+    assert.deepEqual(readHistory(), [[100, 50], [50, 100]]);
     assert.equal(dialog.querySelectorAll('main button').length, 0);
     view.sync([{ index: 0, stage: 'after', result: {
         ok: false, diagnostics: [{ code: 'model-request' }], breakdown: entries,
     } }], 0, ready);
-    const failedLog = dialog.querySelector('details')!;
-    failedLog.open = true; failedLog.dispatchEvent(new Event('toggle'));
-    assert.equal(failedLog.querySelectorAll('.lwb-state3-change').length, 2);
+    assert.deepEqual(readHistory(), [[100, 50], [50, 100]]);
 });
 
 test('opening-only results offer no gameplay undo, while subsequent gameplay can be undone', async t => {

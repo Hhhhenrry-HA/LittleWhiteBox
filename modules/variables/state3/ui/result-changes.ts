@@ -23,7 +23,7 @@ export function showHistory(root: HTMLElement, entries?: readonly Receipt[], def
             if (!rows.length) {body.append(element('p', COPY.empty));}
             showFields(body, rows, null, definition);
         });
-    }, 'lwb-state3-change-group'));
+    }, 'lwb-state3-change-group lwb-state3-history'));
 }
 
 interface Group { source: Source; count: number; rows: ChangeRow[] }
