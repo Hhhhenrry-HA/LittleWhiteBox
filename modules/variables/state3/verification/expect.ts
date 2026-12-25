@@ -99,6 +99,10 @@ const business = new Set(['action-precondition', 'action-parameters', 'constrain
     'scope-target', 'increment-target', 'increment-overflow', 'effect-conflict']);
 export const canExpectRejection = (issues: Diagnostic[]) => issues.every(issue => business.has(issue.code));
 
+export function rejectionStatus(expect: Step['expect'], actual: Diagnostic[]): Status {
+    return 'reject' in expect && canExpectRejection(actual) ? matchReasons(expect.reject, actual) : 'mismatch';
+}
+
 function unavailable(issue: Diagnostic): boolean {
     return issue.code === 'prepared-missing' || issue.code === 'cancelled' || issue.code === 'execution'
         || issue.code.startsWith('function_') || issue.code === 'extension-calculation'
@@ -113,8 +117,7 @@ export async function checkResult(compiled: Compiled, before: Json, result: Resu
     if (!result.ok) {
         const actual = result.diagnostics;
         const phase = actual.some(unavailable) ? 'incomplete' : 'rejected';
-        const status = phase === 'incomplete' ? 'incomplete' : 'reject' in expect && canExpectRejection(actual)
-            ? matchReasons(expect.reject, actual) : 'mismatch';
+        const status = phase === 'incomplete' ? 'incomplete' : rejectionStatus(expect, actual);
         return { phase, checks: [{ expected: expect, actual, status }] };
     }
     if ('reject' in expect) {return { phase: 'success', checks: [{ expected: expect, actual: { ok: true }, status: 'mismatch' }] };}

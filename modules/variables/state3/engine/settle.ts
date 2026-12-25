@@ -153,7 +153,10 @@ export async function settle(compiled: Compiled, start: Json, input: unknown, { 
             const condition = { ...local, trace: new EvaluationReads(local), evaluated: new Map<Expression, EvaluatedValue>() };
             watch?.condition?.(index, state, local.params);
             if (await evaluate(action.requires, condition, [...origin, 'requires']) !== true) {
-                reject('action-precondition', { blame: 'input', action: action.id, actionTitle: action.title, origin,
+                // This identifies the blocked action. The state it observed may
+                // have been changed by a previous action or trigger in the batch.
+                delete attribution.blame;
+                reject('action-precondition', { actionTitle: action.title,
                     condition: explainCondition(action.requires, condition, action.parameters) });
             }
             const edits = await writer.effects(action.effects, local,

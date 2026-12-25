@@ -10,7 +10,7 @@ import { inspectInput } from '../engine/input.js';
 import { settle } from '../engine/settle.js';
 import { checkOperands } from '../model/tools.js';
 import { activeScript } from '../extensions/definition.js';
-import { checkResult, canExpectRejection, verdict } from './expect.js';
+import { checkResult, canExpectRejection, rejectionStatus, verdict } from './expect.js';
 import { parseRequest, type ExpectedCondition, type Step } from './request.js';
 import { replayTrace, type TraceOptions } from './replay-trace.js';
 import { startingIssue, verify } from './runner.js';
@@ -65,10 +65,10 @@ export async function regressionCase(record: FailureRecord, bundle: Bundle) {
     if (digest(bundle) !== record.version) {reject('failure-rules-changed');}
     if (!hasCheckCandidate(record)) {reject('failure-no-check');}
     const attempt = record.attempts.at(-1)!;
-    const candidate = request(record, attempt.submission!.state, { reject: attempt.check!.diagnostics.map(reason) });
-    // Run the downloadable case itself. A faithful replay can still lack the
-    // valid start or preparation required by the gameplay checker.
-    const report = await verify(bundle, candidate);
+    const input = attempt.submission!.state, recorded = attempt.check!.diagnostics;
+    // First check the retained evidence against the original rules. Verification
+    // also checks the starting state and preparation, and returns the full refusal.
+    const report = await verify(bundle, request(record, input, { reject: recorded.map(reason) }));
     if (!report.ok) {
         const scenario = report.cases[0];
         const cause = report.diagnostics[0] ?? scenario?.diagnostics?.[0] ?? scenario?.steps[0]?.checks?.[0]?.issue;
@@ -76,6 +76,13 @@ export async function regressionCase(record: FailureRecord, bundle: Bundle) {
         if (cause?.code === 'prepared-missing') {reject('failure-check-prepared', { path: cause.path });}
         reject('failure-no-check', { cause });
     }
+    const actual = report.cases[0].steps[0].result?.diagnostics;
+    if (!actual || !equal(actual.map(evidence), recorded.map(evidence))) {reject('failure-no-check');}
+    // Restore only condition operands, not the validator's copies of entire
+    // catalogs. Check the serialized expectations against this same execution.
+    const exact = actual.map(({ condition }, i) => reason({ ...recorded[i], condition }));
+    const candidate = request(record, input, { reject: exact });
+    if (rejectionStatus(candidate.cases[0].steps[0].expect, actual) !== 'pass') {reject('failure-no-check');}
     return candidate;
 }
 

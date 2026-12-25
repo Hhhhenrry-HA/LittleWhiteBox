@@ -2,7 +2,7 @@ import type { Definition, Diagnostic } from '../types.js';
 import { fieldName } from '../definition/schema-fields.js';
 import { equal } from '../engine/data.js';
 import { COPY } from './copy.js';
-import { showDiagnostics } from './diagnostics.js';
+import { showConditionDetails, showDiagnostics } from './diagnostics.js';
 import { element, fold } from './result-elements.js';
 import { brief } from './result-outcome.js';
 import { itemChecks, type AttemptCheck } from '../runtime/failure-record.js';
@@ -21,7 +21,10 @@ function submissionTitle(item: unknown, definition?: Definition) {
 
 export function operationRow(index: number, item: unknown, definition?: Definition, diagnostics?: Diagnostic[], describe?: (body: HTMLElement) => void) {
     return fold((index + 1) + '. ' + brief(submissionTitle(item, definition), 48), body => {
-        if (diagnostics) {showDiagnostics(body, diagnostics, definition);}
+        if (diagnostics) {
+            showDiagnostics(body, diagnostics, definition);
+            for (const issue of diagnostics) {showConditionDetails(body, issue.condition);}
+        }
         describe?.(body);
         body.append(element('pre', JSON.stringify(item, null, 2)));
     }, 'lwb-state3-operation');

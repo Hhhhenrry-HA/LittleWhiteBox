@@ -1,6 +1,6 @@
 import type { BeforeUpdate, Condition, ConditionValue, Diagnostic, Receipt, Snapshot, SwipeRecord } from '../types.js';
 import { displayChanges } from '../engine/delta-view.js';
-import { hasDenial } from '../engine/expressions.js';
+import { hasFunctionCondition } from '../engine/expressions.js';
 import { shortOperand } from '../engine/diagnostic-facts.js';
 import { effectiveDelta, settlementRange, recordResult } from './history.js';
 import { modelSource } from '../definition/stages.js';
@@ -36,7 +36,7 @@ function briefCondition(condition: Condition, limit = CONDITION_LIMIT): Conditio
             const kept = new Map<Condition, Condition>();
             for (const priority of [true, false]) {
                 for (const child of condition.conditions) {
-                    if (hasDenial(child) !== priority) {continue;}
+                    if (hasFunctionCondition(child, true) !== priority) {continue;}
                     const separator = Number(kept.size > 0);
                     const item = briefCondition(child, remaining - separator);
                     const size = JSON.stringify(item).length + separator;

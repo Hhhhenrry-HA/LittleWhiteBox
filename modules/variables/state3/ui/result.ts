@@ -1,6 +1,6 @@
 import type { Result, Definition, Pattern, SubmissionItem } from '../types.js';
-import { COPY, conditionText, restorationText } from './copy.js';
-import { showDiagnostics, syntaxRow } from './diagnostics.js';
+import { COPY, restorationText } from './copy.js';
+import { showConditionDetails, showDiagnostics, syntaxRow } from './diagnostics.js';
 import { operationRow } from './submission.js';
 import type { Timeline } from '../runtime/reply-tasks.js';
 import { brief, issueSummary, outcome } from './result-outcome.js';
@@ -96,10 +96,7 @@ function showFailure(root: HTMLElement, result: Result, verdict: ReturnType<type
     const effect = task?.rewound ? COPY.rollbackEffect : items?.length ? COPY.failedBatch(items.length) : rejection ? COPY.actionNotApplied : COPY.failed;
     root.append(element('p', effect, 'lwb-state3-effect'));
     if (result.breakdown?.length) {root.append(element('p', COPY.keptEdits));}
-    const condition = issue?.condition;
-    if (condition?.kind === 'function' || condition?.kind === 'any') {
-        root.append(fold(COPY.conditionDetails, body => body.append(element('p', conditionText(condition)))));
-    }
+    showConditionDetails(root, issue?.condition);
     if (items?.length) {showSubmission(root, items, definition);}
     if (syntaxRows?.length) {root.append(...syntaxRows);}
     else if (!cancelled && refused.diagnostics.length) {

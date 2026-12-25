@@ -122,15 +122,24 @@ async function evaluateNode(expression: Expression, context: EvaluationContext, 
 
 const inverse: Record<Comparison, Comparison> = { eq: 'ne', ne: 'eq', lt: 'gte', lte: 'gt', gt: 'lte', gte: 'lt' };
 
-export function hasDenial(condition: Condition): boolean {
-    return condition.kind === 'any' ? condition.conditions.some(hasDenial) : condition.kind === 'function' && !!condition.denial;
+export function hasFunctionCondition(condition: Condition, requireDenial = false): boolean {
+    if (condition.kind === 'any') {return condition.conditions.some(child => hasFunctionCondition(child, requireDenial));}
+    return condition.kind === 'function' && (!requireDenial || !!condition.denial);
 }
 
 /** Called only after requires failed. Preserve lazy branches and explain the required truth value. */
 export function explainCondition(expression: Expression, context: EvaluationContext & { evaluated: NonNullable<EvaluationContext['evaluated']> }, parameters: Schema, expected = true): Condition {
     const args = expression.args || [];
     if (expression.op === 'not') {return explainCondition(args[0], context, parameters, !expected);}
-    if (expression.op === 'if') {return explainCondition(args[context.evaluated.get(args[0])?.value ? 1 : 2], context, parameters, expected);}
+    if (expression.op === 'if') {
+        const [test, yes, no] = args;
+        // Opposite boolean literals only forward or negate the predicate.
+        // Otherwise the selector alone does not explain why the chosen arm failed.
+        if (typeof yes.literal === 'boolean' && no.literal === !yes.literal) {
+            return explainCondition(test, context, parameters, yes.literal === expected);
+        }
+        return explainCondition(context.evaluated.get(test)?.value ? yes : no, context, parameters, expected);
+    }
     if (expression.op === 'and' || expression.op === 'or') {
         const findOne = (expression.op === 'and') === expected;
         const conditions: Condition[] = [];
@@ -161,7 +170,7 @@ export function explainCondition(expression: Expression, context: EvaluationCont
             const [predicate, target] = typeof args[0].literal === 'boolean' ? [args[1], args[0]] : args;
             if (typeof target.literal === 'boolean' && typeof context.evaluated.get(predicate)?.value === 'boolean') {
                 const cause = explainCondition(predicate, context, parameters, operator === 'eq' ? target.literal : !target.literal);
-                if (hasDenial(cause)) {return cause;}
+                if (hasFunctionCondition(cause)) {return cause;}
             }
         }
         return { kind: 'comparison', operator, left: operand(args[0]), right: operand(args[1]) };

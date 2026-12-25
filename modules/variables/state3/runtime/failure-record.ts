@@ -179,6 +179,12 @@ export function parseFailureFile(text: string): FailureFile {
         || !issues(value.diagnostics) || !Array.isArray(value.attempts) || !Array.isArray(value.tools)
         || value.tools.some(tool => typeof tool?.name !== 'string' || !Object.hasOwn(tool, 'input'))) {reject('failure-file');}
     assertJson(value as unknown);
+    // Earlier state3-failure-1 exports classified every failed precondition as
+    // bad input. Discard that attribution on import, not the refusal evidence.
+    const normalize = (issue: Diagnostic) => {
+        if (issue.code === 'action-precondition' && issue.blame === 'input') {delete issue.blame;}
+    };
+    value.diagnostics.forEach(normalize);
     for (const attempt of value.attempts) {
         if (!attempt || typeof attempt !== 'object' || Array.isArray(attempt)
             || attempt.request !== undefined && !Number.isSafeInteger(attempt.request)
@@ -191,6 +197,7 @@ export function parseFailureFile(text: string): FailureFile {
         if (!['settlement', 'input', 'submission', 'publish', 'prepare'].includes(check?.point) || !issues(check.diagnostics)
             || check.items !== undefined && (!Array.isArray(check.items) || check.items.length !== attempt.submission?.state.length
                 || check.items.some(item => !['static-passed', 'passed', 'rejected', 'unchecked'].includes(item?.status)))) {reject('failure-file');}
+        check.diagnostics.forEach(normalize);
         attempt.check = attemptCheck(check.point, check);
     }
     if (digest(compileDefinition(value.bundle).bundle) !== value.version) {reject('failure-file');}

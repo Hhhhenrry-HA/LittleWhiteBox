@@ -1,13 +1,19 @@
-import type { Definition, Diagnostic } from '../types.js';
+import type { Condition, Definition, Diagnostic } from '../types.js';
 import type { ErrorObject } from 'ajv';
 import { parameterIssues } from '../definition/schema-fields.js';
-import { COPY, diagnosticHelp, diagnosticLocation, errorText, playerErrorText, parameterIssueText, syntaxText } from './copy.js';
+import { COPY, conditionText, diagnosticHelp, diagnosticLocation, errorText, playerErrorText, parameterIssueText, syntaxText } from './copy.js';
 import type { JsonSyntax } from '../model/json-syntax.js';
 import { element, fold } from './result-elements.js';
 
 export function syntaxRow(syntax: JsonSyntax, request?: number) {
     const title = [request && COPY.requestNumber(request), syntaxText(syntax)].filter(Boolean).join(' · ');
     return fold(title, body => body.append(element('small', COPY.jsonFragment(syntax.field, syntax.offset)), element('pre', syntax.snippet)));
+}
+
+export function showConditionDetails(root: HTMLElement, condition?: Condition) {
+    if (condition?.kind === 'function' || condition?.kind === 'any') {
+        root.append(fold(COPY.conditionDetails, body => body.append(element('p', conditionText(condition)))));
+    }
 }
 
 export function showDiagnostics(root: HTMLElement, diagnostics: Diagnostic[], definition?: Definition, author = false) {

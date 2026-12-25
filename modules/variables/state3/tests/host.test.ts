@@ -26,7 +26,8 @@ import { beforeReceipt, beforeOutcome, beforeFloorOutcome } from '../runtime/bef
 import { compileDefinition } from '../definition/compile.js';
 import { decodeBundle, projectVariableFiles } from '../definition/card-files.js';
 import type { FailureSlot } from '../runtime/failure-slot.js';
-import { shop } from './shop.js';
+import { salon, shop } from './shop.js';
+import { state3JsApiNamespace } from '../skill/public-api.js';
 import { verify } from '../verification/runner.js';
 import { equipmentExample } from '../definition/example.js';
 import { CHAT_KEY, CARD_EXTENSION } from '../definition/format.js';
@@ -39,6 +40,7 @@ import { activeTools, TOOL_CALL_LIMIT } from '../extensions/definition.js';
 import { createRuleRefresh } from '../definition/refresh.js';
 import { createResultDialog, type FloorResult, type ResultHistory } from '../ui/result-dialog.js';
 import { resultLabel, resultStage, showResult } from '../ui/result.js';
+import { showProcess } from '../ui/settlement-progress.js';
 import { COPY, playerErrorText } from '../ui/copy.js';
 import { captureReplyVersion, leaveReplyVersion, trackSwipeDeletion } from '../../shared/reply-version.js';
 
@@ -689,6 +691,113 @@ test('shop: recover every submission from the floor and recheck the repaired tur
     assert.equal(JSON.stringify([h.ctx.chat, h.ctx.chatMetadata]), unchanged);
 });
 
+// Losing an earlier write would blame a parameterless receive, leading to
+// paid retries. Each attempt must be inspectable and retestable without them.
+test('salon: trace a silent root replacement through an automatic turn and recheck every attempt via the assistant', async t => {
+    const card = salon(), h = runtimeHarness(card);
+    t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+    const ages = [25, 30, 35, 40];
+    for (const age of ages) {
+        const state = [
+            { action: 'reply', params: {} }, { action: 'filter', params: { age } },
+            { action: 'advance', params: {} }, { action: 'receive', params: {} },
+        ];
+        h.answers.push({ completion: 'complete', toolCalls: [{ name: 'write', arguments: JSON.stringify({ state }) }] });
+    }
+    h.preferences.LittleWhiteBox.state3Updater.auto = true;
+    await h.handlers.get('GENERATION_STARTED')!('normal', {}, false);
+    h.ctx.chat.push({ mes: 'Reply, change the age filter, advance one day and receive another application.' });
+    await h.handlers.get('GENERATION_ENDED')!(); await h.drain();
+    const floor = h.rendered()!.timelines.get(1)!;
+    const id = floor.failureId!;
+    assert.ok(id);
+    const previous = globalThis.document;
+    const { document, Event } = parseHTML('<html><body></body></html>');
+    globalThis.document = document;
+    t.after(() => {globalThis.document = previous;});
+    const timeline = document.createElement('section');
+    showProcess(timeline, floor, floor.failure, card.definition);
+    function expand(parent: Element) {
+        for (const detail of parent.querySelectorAll('details')) {
+            detail.open = true;
+            detail.dispatchEvent(new Event('toggle'));
+            expand(detail);
+        }
+    }
+    const rows = timeline.querySelectorAll('.lwb-state3-request');
+    assert.equal(rows.length, ages.length);
+    for (const row of rows) {
+        expand(row);
+        assert.ok(row.textContent?.includes(card.definition.functions.salon.description));
+    }
+    const chat = JSON.stringify([h.ctx.chat, h.ctx.chatMetadata]), saves = h.saves();
+    const assistant = state3JsApiNamespace(h.api);
+    const fixed = clone(card), root = 'card/';
+    fixed.definition.actions[1].effects = [{ path: ['salon', 'minimum'], value: { param: ['age'] } }];
+    const draft = { root, avatar: h.ctx.characters[0].avatar, name: 'Test', files: projectVariableFiles(root, fixed) };
+    for (const [attempt, age] of ages.entries()) {
+        assert.deepEqual(assistant.getFailure(id, { attempt, operation: 1 }),
+            { item: { action: 'filter', params: { age } }, status: 'passed' });
+        const report = await assistant.replayFailure(id, { attempt, path: ['salon', 'open'] }) as Awaited<ReturnType<State3Api['replayFailure']>>;
+        assert.equal(report.status, 'reproduced');
+        const [issue] = report.diagnostics;
+        assert.equal(issue.operation, 3);
+        assert.equal(issue.blame, undefined);
+        assert.ok(issue.condition?.kind === 'function' && issue.condition.id === 'salon' && !issue.condition.denial);
+        assert.ok('trace' in report && report.trace);
+        const events = report.trace.events;
+        assert.ok(events.some(e => e.kind === 'write' && e.operation === 1 && e.before === true && e.after === false));
+        assert.ok(events.some(e => e.kind === 'condition' && e.operation === 3 && e.current === false));
+        const value = { open: true, minimum: age, pending: 2, day: 1 };
+        const success = [{ op: 'eq', args: [{ get: ['salon'] }, { literal: value }] }];
+        const checked = await assistant.verifyFailure(id, draft, { attempt, expect: { success } }) as Awaited<ReturnType<State3Api['verifyFailure']>>;
+        assert.equal(checked.status, 'pass');
+    }
+    assert.equal(h.requests(), ages.length);
+    assert.equal(h.saves(), saves);
+    assert.equal(JSON.stringify([h.ctx.chat, h.ctx.chatMetadata]), chat);
+});
+
+// A compact display must not weaken the exported test: a change in the
+// required value or the observed value could otherwise certify a different rule.
+test('exported comparisons rehydrate exact object, list and long text values only for the check', async t => {
+    const card = equipmentExample(), action = card.definition.actions[0];
+    action.parameters = { type: 'object', properties: { member: {} } };
+    const prefix = 'tier-'.repeat(30);
+    const targets = [['vip'], { tier: 'vip' }, prefix + 'vip'];
+    action.requires = { op: 'or', args: targets.map(literal => ({
+        op: 'eq', args: [{ param: ['member'] }, { literal }],
+    })) };
+    const h = runtimeHarness(card);
+    t.after(() => h.cleanup()); await h.drain(); accepted(await h.api.enable());
+    h.ctx.chat.push({ mes: 'Unequip.' });
+    const state = [{ action: 'unequip', params: { member: { tier: 'regular' } } }];
+    const answer = { completion: 'complete', toolCalls: [{ name: 'write', arguments: JSON.stringify({ state }) }] };
+    h.answers.push(answer, answer, answer, answer);
+    assert.equal((await h.api.update()).ok, false);
+    const [{ id }] = h.api.listFailures();
+    const compact = h.api.getFailure(id, { part: 'diagnostics' });
+    assert.ok(!JSON.stringify(compact).includes(prefix));
+    const request = JSON.parse(await h.failures.exportCheck(id));
+    assert.deepEqual(h.api.getFailure(id, { part: 'diagnostics' }), compact);
+    assert.equal((await verify(card, request)).status, 'pass');
+    // Existing files must remain replayable when only the input blame changed.
+    const file = JSON.parse(h.failures.exportFile(id));
+    file.diagnostics[0].blame = 'input';
+    file.attempts.at(-1).check.diagnostics[0].blame = 'input';
+    const imported = h.failures.importFile(JSON.stringify(file));
+    assert.equal((await h.api.replayFailure(imported)).status, 'reproduced');
+    assert.deepEqual(JSON.parse(await h.failures.exportCheck(imported)), request);
+    for (const [index, literal] of [['staff'], { tier: 'staff' }, prefix + 'staff'].entries()) {
+        const changed = clone(card);
+        changed.definition.actions[0].requires.args![index].args![1] = { literal };
+        assert.equal((await verify(changed, request)).status, 'mismatch');
+    }
+    request.cases[0].steps[0].input[0].params.member.tier = 'guest';
+    assert.equal((await verify(card, request)).status, 'mismatch');
+    assert.equal(h.requests(), 4);
+});
+
 // A missing parameter must not become a wildcard after JSON export. Rejecting
 // another value is a different result even if action, position and rule match.
 test('exported refusals distinguish absence, null and false and require a valid starting state', async t => {
@@ -749,7 +858,8 @@ test('failure slot round-trips a rejection and expires older attempts independen
     const guarded = equipmentExample();
     guarded.definition.functions.allowed = { reads: [], description: 'Eligibility' };
     guarded.functions.allowed = '(_, {deny}) => deny("already-equipped", "Occupied")';
-    guarded.definition.actions[1].requires = { op: 'eq', args: [{ call: 'allowed', args: [] }, { literal: true }] };
+    const allowed = { op: 'if', args: [{ call: 'allowed', args: [] }, { literal: true }, { literal: false }] };
+    guarded.definition.actions[1].requires = { op: 'eq', args: [allowed, { literal: true }] };
     ctx.characters[0].data!.extensions![CARD_EXTENSION] = JSON.stringify(guarded);
     const adapter = exports.createHostAdapter(), service = createSettlementService(adapter);
     accepted(await service.enable());

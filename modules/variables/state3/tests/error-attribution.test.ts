@@ -78,7 +78,8 @@ test('the correction receives the predicate denial and a different target can su
     bundle.definition.initial.group = { A: { score: 1 }, B: { score: 1 } };
     bundle.definition.functions.eligible = { reads: [], description: 'Eligibility' };
     bundle.functions.eligible = '([who], {deny}) => who === "B" || deny("inactive", "Member is inactive")';
-    bundle.definition.actions[0].requires = { op: 'eq', args: [{ call: 'eligible', args: [{ param: ['who'] }] }, { literal: true }] };
+    const eligible = { call: 'eligible', args: [{ param: ['who'] }] };
+    bundle.definition.actions[0].requires = { op: 'if', args: [eligible, { literal: true }, { literal: false }] };
     const model = await update(bundle, [{ who: 'A' }, { who: 'B' }]);
     assert.equal(model.requests.length, 2);
     const report = JSON.parse(String(model.requests[1].messages.at(-1)?.content).split('\n\n').at(-1)!);
