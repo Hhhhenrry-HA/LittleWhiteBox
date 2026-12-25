@@ -1712,7 +1712,7 @@ test('B9: a late save retry never resumes another chat or replaces its result', 
         const saving = new Promise<void>(resolve => { started = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
         h.ctx.saveChat = async () => { started(); await gate; };
         const retrying = h.api.retrySave(); await saving;
-        let current: typeof result | undefined = result;
+        let current: ReturnType<State3Api['lastResult']> = result;
         if (switchChat) {
             h.ctx.chat = [{ mes: 'another chat', extra: {} }]; h.ctx.chatMetadata = clone(h.ctx.chatMetadata); h.ctx.chatId = 'another';
             await h.handlers.get('CHAT_CHANGED')!(); await h.drain();
