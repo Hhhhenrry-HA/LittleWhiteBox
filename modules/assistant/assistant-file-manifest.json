@@ -14826,7 +14826,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/engine/expressions.ts",
       "relativePath": "modules/variables/state3/engine/expressions.ts",
       "extension": ".ts",
-      "sizeBytes": 10304
+      "sizeBytes": 10810
     },
     {
       "source": "littlewhitebox",
@@ -14889,7 +14889,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/engine/settle.ts",
       "relativePath": "modules/variables/state3/engine/settle.ts",
       "extension": ".ts",
-      "sizeBytes": 18332
+      "sizeBytes": 18495
     },
     {
       "source": "littlewhitebox",
@@ -15085,14 +15085,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/runtime/before-result.ts",
       "relativePath": "modules/variables/state3/runtime/before-result.ts",
       "extension": ".ts",
-      "sizeBytes": 5441
+      "sizeBytes": 5469
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/runtime/failure-record.ts",
       "relativePath": "modules/variables/state3/runtime/failure-record.ts",
       "extension": ".ts",
-      "sizeBytes": 10753
+      "sizeBytes": 11154
     },
     {
       "source": "littlewhitebox",
@@ -15694,7 +15694,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/tests/action-diagnostics.test.ts",
       "relativePath": "modules/variables/state3/tests/action-diagnostics.test.ts",
       "extension": ".ts",
-      "sizeBytes": 8399
+      "sizeBytes": 9023
     },
     {
       "source": "littlewhitebox",
@@ -15757,7 +15757,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/tests/error-attribution.test.ts",
       "relativePath": "modules/variables/state3/tests/error-attribution.test.ts",
       "extension": ".ts",
-      "sizeBytes": 40520
+      "sizeBytes": 40571
     },
     {
       "source": "littlewhitebox",
@@ -15848,7 +15848,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/tests/host.test.ts",
       "relativePath": "modules/variables/state3/tests/host.test.ts",
       "extension": ".ts",
-      "sizeBytes": 197834
+      "sizeBytes": 204445
     },
     {
       "source": "littlewhitebox",
@@ -15995,7 +15995,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/tests/shop.ts",
       "relativePath": "modules/variables/state3/tests/shop.ts",
       "extension": ".ts",
-      "sizeBytes": 1505
+      "sizeBytes": 3130
     },
     {
       "source": "littlewhitebox",
@@ -16100,7 +16100,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/diagnostics.ts",
       "relativePath": "modules/variables/state3/ui/diagnostics.ts",
       "extension": ".ts",
-      "sizeBytes": 2110
+      "sizeBytes": 2408
     },
     {
       "source": "littlewhitebox",
@@ -16163,7 +16163,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/result.ts",
       "relativePath": "modules/variables/state3/ui/result.ts",
       "extension": ".ts",
-      "sizeBytes": 9509
+      "sizeBytes": 9338
     },
     {
       "source": "littlewhitebox",
@@ -16198,14 +16198,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/ui/submission.ts",
       "relativePath": "modules/variables/state3/ui/submission.ts",
       "extension": ".ts",
-      "sizeBytes": 2944
+      "sizeBytes": 3080
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/verification/expect.ts",
       "relativePath": "modules/variables/state3/verification/expect.ts",
       "extension": ".ts",
-      "sizeBytes": 7836
+      "sizeBytes": 7959
     },
     {
       "source": "littlewhitebox",
@@ -16233,7 +16233,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/variables/state3/verification/replay.ts",
       "relativePath": "modules/variables/state3/verification/replay.ts",
       "extension": ".ts",
-      "sizeBytes": 9021
+      "sizeBytes": 9663
     },
     {
       "source": "littlewhitebox",
