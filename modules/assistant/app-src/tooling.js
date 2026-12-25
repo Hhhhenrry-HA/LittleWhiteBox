@@ -13,6 +13,7 @@ import { READ_IMAGE, READ_IMAGE_TOOL, IMAGE_COPY, imageResultFiles } from '../sh
 import { COPY as CARD_COPY } from '../../card-workspace/copy.js';
 import { isPrivateCardPath } from '../../card-workspace/paths.js';
 import { LOOKUP_SCOPES, LOOKUP_SCOPE_PROJECT, LOOKUP_SCOPE_LOCAL } from '../shared/lookup-scope.js';
+import { MAX_READ_LINES, MAX_READ_LINE_CHARS, MAX_READ_RETURN_CHARS } from '../shared/read-window.js';
 import { INSPECT_PAGE, getInspectPageTool } from '../../live-page-inspection/tool-contract.ts';
 import { COPY as INSPECTION_COPY } from '../../live-page-inspection/contract.ts';
 import { PAGE_VIEW_COPY } from '../../live-page-inspection/page-view-copy.js';
@@ -156,7 +157,8 @@ const BASE_TOOL_DEFINITIONS = [
             name: TOOL_NAMES.READ,
             description: [
                 'Read the current contents of a text file as numbered lines, or list a directory.',
-                'Returns up to 2000 lines or entries with nextOffset for the following range; nextOffset is null at the end.',
+                `Returns up to ${MAX_READ_LINES} lines or entries with nextOffset for the following range; nextOffset is null at the end.`,
+                `Workspace lines longer than ${MAX_READ_LINE_CHARS} characters start with a preview. A line_fragment contains unnumbered text from charOffset. While nextCharOffset is present, pass nextOffset and nextCharOffset together as offset and charOffset to resume that line. Continuations return up to ${MAX_READ_RETURN_CHARS} characters.`,
                 'All results in a tool batch share the next model request\'s context budget. Read needed sections with offset and limit; page through large files in successive batches.',
             ].join('\n'),
             parameters: {
@@ -165,8 +167,9 @@ const BASE_TOOL_DEFINITIONS = [
                     filePath: { type: 'string', description: 'File or directory to read.' },
                     scope: lookupScopeParameter('filePath'),
                     offset: { type: 'number', description: '1-based line or entry offset. Default 1.' },
-                    limit: { type: 'number', description: 'Lines or entries to return. Default 2000, max 2000.' },
-                    tail: { type: 'number', description: 'Return the last N lines of a file, max 2000. Use alone, without offset or limit.' },
+                    charOffset: { type: 'integer', minimum: 0, description: 'Workspace text only. Zero-based UTF-16 position within the requested line, from nextCharOffset. Default 0.' },
+                    limit: { type: 'number', description: `Lines or entries to return. Default and maximum ${MAX_READ_LINES}.` },
+                    tail: { type: 'number', description: `Return the last N lines of a file, max ${MAX_READ_LINES}. Use alone, without offset, charOffset or limit.` },
                 },
                 required: ['filePath'],
                 additionalProperties: false,
@@ -765,6 +768,7 @@ export function formatToolResultDisplay(message) {
         return {
             summary: parsed.ok === false ? parsed.message : [INSPECTION_COPY.result, parsed.next ? INSPECTION_COPY.continued : ''].filter(Boolean).join(' · '),
             details: [parsed.frame ? JSON.stringify(parsed.frame, null, 2) : '', parsed.content || ''].filter(Boolean).join('\n\n'),
+            ...(parsed.next && { readNext: parsed.next }),
         };
     }
 
@@ -975,6 +979,7 @@ export function formatToolResultDisplay(message) {
 
     if (message.toolName === TOOL_NAMES.READ) {
         const isDirectory = parsed.entryType === 'directory' || parsed.contentFormat === 'directory_entries';
+        const fragment = parsed.contentFormat === 'line_fragment';
         const totalLinesLabel = Number.isFinite(parsed.totalLines)
             ? `共 ${parsed.totalLines} 行`
             : parsed.totalLinesKnown === false
@@ -993,7 +998,9 @@ export function formatToolResultDisplay(message) {
                 lines.push('当前已是完整读取结果。');
             }
         } else {
-            if (Number.isFinite(Number(parsed.tailLines)) && parsed.tailLines > 0) {
+            if (fragment) {
+                lines.push(ACTIVITY_COPY.readFragment(parsed.startLine));
+            } else if (Number.isFinite(Number(parsed.tailLines)) && parsed.tailLines > 0) {
                 lines.push(`范围：末尾 ${Number(parsed.tailLines)} 行 / ${totalLinesLabel}`);
             } else {
                 lines.push(`范围：第 ${parsed.startLine || 1} 行到第 ${parsed.endLine || 0} 行 / ${totalLinesLabel}`);
@@ -1003,16 +1010,18 @@ export function formatToolResultDisplay(message) {
                     ? '格式：末尾内容'
                     : '格式：带行号内容');
             }
-            if (parsed.autoChunked) {
+            if (parsed.autoChunked && !fragment) {
                 lines.push('文件较大，当前自动返回首段。');
             }
-            if (parsed.charLimited) {
+            if (parsed.charLimited && !fragment) {
                 lines.push('当前结果还受输出预算限制，继续读取时请按 nextOffset 往后读。');
             }
             if (parsed.hasMoreBefore) {
                 lines.push('前面还有内容。');
             }
-            if (parsed.hasMoreAfter) {
+            if (parsed.nextCharOffset != null) {
+                lines.push(ACTIVITY_COPY.moreInLine);
+            } else if (parsed.hasMoreAfter) {
                 lines.push(`后面还有内容；如需继续，可从第 ${parsed.nextOffset} 行继续读。`);
             }
             if (!parsed.hasMoreBefore && !parsed.hasMoreAfter) {
@@ -1022,6 +1031,10 @@ export function formatToolResultDisplay(message) {
         return {
             summary: lines.filter(Boolean).join('\n'),
             details: String(parsed.content || ''),
+            ...(!isDirectory && parsed.hasMoreAfter && { readNext: {
+                filePath: parsed.path, scope: parsed.scope, offset: parsed.nextOffset,
+                ...(parsed.nextCharOffset != null && { charOffset: parsed.nextCharOffset }),
+            } }),
         };
     }
 

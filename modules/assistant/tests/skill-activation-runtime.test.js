@@ -403,21 +403,29 @@ test('slash-triggered successful ReadSkill activates tools before the first mode
     assert.deepEqual(h.dispatched.map(item => item.name), [TOOL_NAMES.READ_SKILL, TOOL_NAMES.CARD_FILES]);
 });
 
-// Lost instructions: a slash command must reach the first main request intact even when older work needs compaction.
-test('compaction before the first reply preserves the automatic slash skill exchange', async t => {
+// Lost instructions / unbounded paid input: keep a fitting slash exchange intact;
+// archive an oversized one while preserving its confirmed tool activation.
+for (const oversized of [false, true]) test(`compaction before the first reply budgets the automatic slash skill exchange (${oversized})`, async t => {
     const id = 'builtin-card-files';
-    const content = 'instruction '.repeat(8000) + 'END-OF-SKILL';
+    const content = 'instruction '.repeat(oversized ? 8000 : 2000) + 'END-OF-SKILL';
     const h = harness(t, { user: '/card', skills: [{ id, slashTriggers: ['/card'] }],
         results: { [id]: { ok: true, builtin: true, id, content } },
         steps: [summaryResult('Prior work.'), summaryResult('Next task.'), done] });
     h.state.config = { compactionPercent: 70 };
-    h.state.messages.unshift({ role: 'user', content: 'earlier '.repeat(20000) });
+    h.state.messages.unshift({ role: 'user', content: 'earlier '.repeat(25000) });
     await h.start();
     assert.ok(h.state.compactions.at(-1).summary);
-    const [request, receipt] = h.requests.at(-1).messages.slice(-2);
-    assert.equal(request.tool_calls?.[0]?.function.name, TOOL_NAMES.READ_SKILL);
-    assert.equal(request.tool_calls[0].id, receipt.tool_call_id);
-    assert.equal(JSON.parse(receipt.content).content, content);
+    const main = h.requests.at(-1);
+    assert.equal(names(main).has(TOOL_NAMES.CARD_FILES), true);
+    if (oversized) {
+        assert.ok(h.state.archivedSkillIds.includes(id));
+        assert.equal(JSON.stringify(main.messages).includes(content), false);
+    } else {
+        const [request, receipt] = main.messages.slice(-2);
+        assert.equal(request.tool_calls?.[0]?.function.name, TOOL_NAMES.READ_SKILL);
+        assert.equal(request.tool_calls[0].id, receipt.tool_call_id);
+        assert.equal(JSON.parse(receipt.content).content, content);
+    }
     assert.deepEqual(h.dispatched.map(item => item.name), [TOOL_NAMES.READ_SKILL]);
 });
 

@@ -23,6 +23,8 @@ export const ACTIVITY_COPY = {
     webFetchFailed: count => `${count} 个网页未能读取`,
     readResultPage: '继续读取结果',
     resultPage: (offset, total) => `结果片段 ${offset} / ${total}`,
+    readFragment: line => `第 ${line} 行的部分内容`,
+    moreInLine: '这一行还有后续内容。',
     resultExpired: '这份结果已过期，请重新读取来源。',
     resultRangeInvalid: '读取位置无效，请使用结果提供的下一页位置。',
     process: count => count ? `处理经过 · ${count} 项操作` : '处理经过',

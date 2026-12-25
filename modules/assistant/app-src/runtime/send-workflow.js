@@ -1,4 +1,5 @@
 import { ACTIVITY_COPY } from '../ui/activity-copy.js';
+import { messageWithFiles } from './text-drafts.js';
 
 export function appendHostDraft(input, value) {
     const text = String(value || '').trim();
@@ -9,7 +10,7 @@ export function appendHostDraft(input, value) {
     return true;
 }
 
-export function createSendWorkflow({ state, normalizeAttachments, freezeHandoff, commit, prepareRun, executeRun, cancelRun, render, reportFailure, describeError }) {
+export function createSendWorkflow({ state, normalizeAttachments, freezeHandoff, commit, onFilesSaved, prepareRun, executeRun, cancelRun, render, reportFailure, describeError }) {
     let pendingSend = null;
     let pendingClose = null;
     // A failed message returns to the composer with the position it was sent from.
@@ -21,15 +22,21 @@ export function createSendWorkflow({ state, normalizeAttachments, freezeHandoff,
     function draftHandoff(draft) {
         const retry = failed && failed.sessionId === state.assistantSessionId
             && draft.content.trimStart().startsWith(failed.content.trim())
-            && failed.attachments.every(attachment => draft.attachments.includes(attachment)) ? failed.handoff : null;
+            && failed.attachments.every(attachment => draft.attachments.includes(attachment))
+            && failed.files.every(file => draft.files.includes(file)) ? failed.handoff : null;
         return retry ?? freezeHandoff();
     }
 
     function previewDraft(input) {
-        const content = input.value.trim();
-        const attachments = state.draftAttachments;
+        const draft = readDraft(input);
+        const content = messageWithFiles(draft.content, draft.files);
+        const attachments = draft.attachments;
         if (!content && !attachments.length) return;
-        return { role: 'user', content, attachments, handoff: draftHandoff({ content, attachments }).text };
+        return { role: 'user', content, attachments, handoff: draftHandoff(draft).text };
+    }
+
+    function readDraft(input) {
+        return { content: input.value, attachments: state.draftAttachments, files: state.draftTextFiles ?? [] };
     }
 
     function closeWith(attemptClose) {
@@ -64,20 +71,23 @@ export function createSendWorkflow({ state, normalizeAttachments, freezeHandoff,
             return;
         }
         if (sendLocked()) return;
-        const draft = { content: input.value, attachments: state.draftAttachments };
+        const draft = readDraft(input);
+        const content = messageWithFiles(draft.content, draft.files);
         const attachments = normalizeAttachments(draft.attachments);
-        if (!draft.content.trim() && !attachments.length) return;
+        if (!content && !attachments.length) return;
         const run = prepareRun();
         if (!run) return;
         const handoff = draftHandoff(draft);
         failed = null;
         input.value = '';
         state.draftAttachments = [];
+        state.draftTextFiles = [];
         state.composeMenuOpen = false;
         resizeComposer();
-        return sendTurn(run, () => commit({ content: draft.content.trim(), attachments, handoff }), draft.attachments.length, () => {
+        return sendTurn(run, () => commit({ content, attachments, handoff, files: draft.files }), draft.attachments.length, () => {
             input.value = [draft.content, input.value].filter(Boolean).join('\n\n');
             state.draftAttachments = [...draft.attachments, ...state.draftAttachments];
+            state.draftTextFiles = [...draft.files, ...state.draftTextFiles];
             failed = { ...draft, handoff, sessionId: state.assistantSessionId };
             resizeComposer();
         });
@@ -104,6 +114,7 @@ export function createSendWorkflow({ state, normalizeAttachments, freezeHandoff,
             render();
             const saved = await saving;
             if (saved.ok) {
+                if (saved.observations) onFilesSaved(run, saved.observations);
                 // A refused close leaves this committed message in the open window.
                 // Resume its one dispatch, unless another close is already pending.
                 while (pendingClose) {

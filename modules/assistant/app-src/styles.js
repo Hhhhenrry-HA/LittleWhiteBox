@@ -56,13 +56,13 @@ export function injectAssistantStyles(rootId) {
             overflow-x: hidden;
         }
         #${rootId} { width: 100%; height: 100%; overflow: hidden; box-sizing: border-box; background: var(--xb-assistant-surface); }
-        .xb-assistant-confirm-dialog, .xb-assistant-backup-dialog {
+        .xb-assistant-confirm-dialog, .xb-assistant-backup-dialog, .xb-assistant-text-preview {
             box-sizing: border-box; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 32px);
             padding: 22px; border: 1px solid var(--xb-assistant-border); border-radius: 16px;
             background: var(--xb-assistant-surface); color: var(--xb-assistant-text);
             box-shadow: 0 16px 48px var(--xb-assistant-shadow); overflow: auto; overflow-wrap: anywhere;
         }
-        .xb-assistant-confirm-dialog::backdrop { background: rgb(25 25 23 / 32%); }
+        .xb-assistant-confirm-dialog::backdrop, .xb-assistant-text-preview::backdrop { background: rgb(25 25 23 / 32%); }
         .xb-assistant-backup-dialog::backdrop { background: rgb(25 25 23 / 32%); }
         .xb-assistant-backup-dialog h2 { margin: 0; font-size: 17px; }
         .xb-assistant-backup-dialog p { margin: 14px 0; line-height: 1.6; }
@@ -1975,6 +1975,41 @@ export function injectAssistantStyles(rootId) {
             gap: 8px;
             margin: 4px 8px 0;
             min-width: 0;
+        }
+        .xb-assistant-text-drafts:not([hidden]) {
+            display: flex; gap: 6px; min-width: 0; overflow-x: auto; padding: 2px;
+        }
+        .xb-assistant-text-drafts > div {
+            display: flex; align-items: center; flex: 0 0 auto; min-width: 0; max-width: 100%;
+            box-sizing: border-box; background: var(--xb-assistant-surface-soft);
+            border: 1px solid var(--xb-assistant-border); border-radius: 12px;
+        }
+        .xb-assistant-compose .xb-assistant-text-drafts button, .xb-assistant-text-preview button {
+            background: transparent; border: none; color: var(--xb-assistant-text-soft);
+            display: grid; place-items: center; flex-shrink: 0; min-height: 40px; min-width: 38px;
+            font: inherit; font-size: 12px; padding: 4px 6px; cursor: pointer; border-radius: 10px;
+        }
+        .xb-assistant-compose .xb-assistant-text-drafts button:first-child {
+            flex-shrink: 1; min-width: 0; grid-template-columns: 24px minmax(0,1fr);
+            gap: 2px 6px; justify-items: start; padding: 7px; color: var(--xb-assistant-text);
+        }
+        .xb-assistant-text-drafts span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+        .xb-assistant-text-drafts small { color: var(--xb-assistant-text-soft); font-size: 11px; }
+        .xb-assistant-text-drafts svg, .xb-assistant-text-preview svg {
+            display: block; width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.7;
+            stroke-linecap: round; stroke-linejoin: round;
+        }
+        .xb-assistant-text-drafts button:first-child svg { grid-row: 1 / 3; width: 22px; height: 22px; }
+        .xb-assistant-compose .xb-assistant-text-drafts button:hover,
+        .xb-assistant-text-preview button:hover { background: var(--xb-assistant-accent-soft); }
+        .xb-assistant-compose .xb-assistant-text-drafts button:focus-visible { outline-offset: -2px; }
+        .xb-assistant-text-preview[open] {
+            display: grid; width: min(680px, calc(100% - 24px)); padding: 12px 16px 16px;
+            grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px;
+        }
+        .xb-assistant-text-preview pre {
+            grid-column: 1 / -1; min-height: 0; max-height: 65dvh; overflow: auto;
+            white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: inherit; line-height: 1.65;
         }
         .xb-assistant-draft-gallery .xb-assistant-attachment-card {
             width: clamp(72px, 30%, 104px);

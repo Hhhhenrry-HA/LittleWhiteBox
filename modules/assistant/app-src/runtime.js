@@ -256,9 +256,9 @@ export function createAssistantRuntime(deps) {
         state.messages.push(prepareMessage(message));
     }
 
-    function pushMessage(message) {
+    function pushMessage(message, files) {
         appendMessage(message);
-        return persistSession();
+        return persistSession(undefined, files);
     }
 
     const {
@@ -812,6 +812,10 @@ export function createAssistantRuntime(deps) {
             const options = mainRequestContext(delivery, {
                 pinnedMessages,
                 unseenBatchSize,
+                onUnseenArchived() {
+                    unseenBatchSize = 0;
+                    pendingToolResponses = null;
+                },
                 finalAnswerReminderText: batchFeedback.pending || pendingContinuation,
             });
             run.requestContext = options;
@@ -1110,6 +1114,7 @@ export function createAssistantRuntime(deps) {
         getToolActivity,
         resetCompactionState,
         compactionThreshold,
+        requestInputLimit,
         updateDisplayContextStats,
         pushMessage,
         cancelActiveRun,

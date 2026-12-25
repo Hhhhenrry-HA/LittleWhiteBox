@@ -1,5 +1,13 @@
 export const COMPOSER_COPY = Object.freeze({
     attach: '添加附件或载入角色卡',
+    pasteFilename: id => `粘贴文本-${id}.txt`,
+    fileReference: path => `附件：${path}`,
+    previewFile: name => `预览 ${name}`,
+    removeFile: name => `移除 ${name}`,
+    restoreText: '还原为文字',
+    fileSize: length => `${length.toLocaleString()} 字符`,
+    closePreview: '关闭预览',
+    fileExists: '工作区已存在同名文件，请移除这份附件后重新粘贴。',
     send: '发送',
     stop: '终止',
     modelPicker: '模型与思考强度',

@@ -20,6 +20,9 @@ import {
 import { storedCardWorkspacePath } from '../../card-workspace/paths.js';
 import { captureHandoff, commitUserTurn } from './context/handoff.js';
 import { appendHostDraft, createSendWorkflow } from './runtime/send-workflow.js';
+import { pastedTextFile } from './runtime/text-drafts.js';
+import { renderTextDrafts } from './ui/text-drafts.js';
+import { applyWorkspaceObservations, observeRunWorkspace } from '../shared/workspace-preconditions.js';
 import { clearWorkspaceSelection, reconcileWorkspaceSelection, updateSelectionFromDom, updateSelectionFromEditor } from './context/workspace-selection.js';
 import { INVALID_LOOKUP_SCOPE, describeInvalidLookupScope } from '../shared/lookup-scope.js';
 import { hostToolErrorFacts } from '../shared/host-tool-error.js';
@@ -153,6 +156,7 @@ const state = {
     modelOptionsByProvider: {},
     pullStateByProvider: {},
     draftAttachments: [],
+    draftTextFiles: [],
     localSources: [],
     composeMenuOpen: false,
     isWorkspaceOpen: false,
@@ -294,8 +298,8 @@ async function persistWorkspaceUiState() {
     return result;
 }
 
-function persistSession(appendedMessage) {
-    return sessionStore?.persistSession(appendedMessage);
+function persistSession(appendedMessage, files) {
+    return sessionStore?.persistSession(appendedMessage, files);
 }
 
 async function saveHistoryEdit(next) {
@@ -1317,7 +1321,12 @@ async function executeComposerAction(action) {
 const sendWorkflow = createSendWorkflow({
     state, normalizeAttachments,
     freezeHandoff: () => captureHandoff(state),
-    commit: ({ content, attachments, handoff }) => commitUserTurn({ state, pushMessage, post, content, attachments, handoff }),
+    commit: draft => commitUserTurn({ state, pushMessage, post, ...draft }),
+    onFilesSaved(run, observations) {
+        observeRunWorkspace(run, observations);
+        state.localSources = applyWorkspaceObservations(state.localSources, observations);
+        post(WORKSPACE_MESSAGE_TYPES.HYDRATE, { localSources: state.localSources, kernelVersion: WORKSPACE_KERNEL_VERSION });
+    },
     prepareRun: createAssistantRun,
     executeRun: executeAssistantRun,
     cancelRun: cancelActiveRun,
@@ -1464,6 +1473,7 @@ function render() {
     scheduleContextStatsUpdateForRender();
     ensureWorkspaceSelection();
     renderActivity();
+    renderTextDrafts(root, state, render);
     renderAppChrome(root, state, {
         maxImageAttachments: MAX_IMAGE_ATTACHMENTS,
         getWorkspaceSummary,
@@ -1830,7 +1840,6 @@ function bindEvents(root) {
                 showToast(ACTIVITY_COPY.clearFailed(result.error));
                 return;
             }
-            state.draftAttachments = [];
             state.pendingApproval = null;
             state.editingMessageIndex = -1;
             resetCompactionState();
@@ -1898,17 +1907,20 @@ function bindEvents(root) {
     }
 
     input.addEventListener('paste', async (event) => {
-        if (state.isBusy) return;
         const items = Array.from(event.clipboardData?.items || []);
-        if (!items.length) return;
-        const pastedImageFiles = items
+        const pastedImageFiles = state.isBusy ? [] : items
             .filter((item) => item.kind === 'file' && String(item.type || '').startsWith('image/'))
             .map((item) => item.getAsFile())
             .filter(Boolean);
-        if (!pastedImageFiles.length) return;
+        const file = pastedTextFile(event.clipboardData?.getData('text/plain'), runtime.requestInputLimit());
+        if (!file && !pastedImageFiles.length) return;
 
         event.preventDefault();
-        await appendDraftImageFiles(pastedImageFiles);
+        if (file) {
+            state.draftTextFiles = [...state.draftTextFiles, file];
+            render();
+        }
+        if (pastedImageFiles.length) await appendDraftImageFiles(pastedImageFiles);
     });
 
     root.querySelector('#xb-assistant-form').addEventListener('submit', async (event) => {
