@@ -1,20 +1,21 @@
 import type { ChatMessage, Context } from './host.js';
-import type { Diagnostic, Failure, Path, Result, Success, UpdateStage } from '../types.js';
+import type { Bundle, Diagnostic, Failure, Path, Result, Success, UpdateStage } from '../types.js';
 import { overlaps } from '../engine/data.js';
 import type { RetryProgress } from '../model/retry.js';
 import type { Submission } from '../model/updater.js';
 import { captureReplyVersion } from '../../shared/reply-version.js';
-import { diagnostic } from '../engine/diagnostics.js';
+import { calculationCause, diagnostic } from '../engine/diagnostics.js';
 import { digest } from '../definition/digest.js';
 import { passageText } from '../../shared/passage.js';
 import { stripDrawImageSlots } from '../../../draw/shared/image-marker-syntax.js';
-import { attemptCheck, failureRecord, type AttemptCheck, type Basis, type ObserveUpdate } from './failure-record.js';
-import { createFailureSlot, DIAGNOSTIC_BUDGET, dataSize } from './failure-slot.js';
+import { attemptCheck, checkedBatch, failureRecord, lastAttempt, shareAttempts, type AttemptCheck, type Basis, type ObserveUpdate } from './failure-record.js';
+import { createFailureSlot } from './failure-slot.js';
 
 const storyDigest = (message: ChatMessage) => digest(passageText(stripDrawImageSlots(message.mes)).replace(/\s+/g, ' ').trim());
 
 export interface Step {
     phase: string; at: number; progress?: RetryProgress; issue?: Diagnostic; reason?: string; status?: number;
+    request?: number;
     submission?: Submission; check?: AttemptCheck; withdrawn?: boolean; resubmitted?: boolean;
 }
 export interface Unchanged {
@@ -27,6 +28,8 @@ export interface Timeline {
     stage: UpdateStage;
     finished: boolean;
     failure?: Failure;
+    /** A completed before action can be refused without a technical failure. */
+    rejection?: Failure;
     unsaved?: Success;
     /** null binds a failed attempt to a floor with no receipts. */
     revision?: number | null;
@@ -49,6 +52,7 @@ interface ReplyView extends Timeline {
 interface Task extends ReplyView {
     basis?: Basis;
     bytes?: number;
+    traceBytes?: number;
     intent: 'settle' | 'continue';
     submission?: Submission;
     message: ChatMessage;
@@ -62,6 +66,7 @@ interface Generation {
 }
 interface Owner {
     context(): Context;
+    bundle(): Bundle;
     floorRevision?(message: ChatMessage): number | null;
     enabled(intent: Task['intent']): boolean;
     busy(): boolean;
@@ -70,7 +75,6 @@ interface Owner {
     run(index: number, signal: AbortSignal, intent: Task['intent']): Promise<Result>;
     refresh(): void;
     observe(promise: Promise<void>): void;
-    oversized?(json: string): void;
     captureFailed?(error: unknown): void;
 }
 
@@ -109,12 +113,46 @@ function unchanged(result: Success, submission?: Submission): Unchanged | undefi
 // Older floors get their changes from the chat receipt. Keep only the status
 // and edit tracking once the live diagnostics fall outside the recent window.
 const RECENT_TASKS = 32;
+// Only auxiliary traces and older timelines compete for space. The latest
+// failure has one live slot and never needs a file download to inspect it.
+export const DIAGNOSTIC_BUDGET = 4 * 1024 * 1024;
+const encoder = new TextEncoder();
+
+function briefFailure(failure: Failure): Failure {
+    const diagnostics = failure.diagnostics.slice(0, 1).map(({ code, reason, cause, extension, api }) => {
+        if (code === 'extension-execution') {return { code, extension };}
+        if (code !== 'model-request' && code !== 'model-delivery-unknown') {return { code, reason };}
+        const provider = cause as Diagnostic | undefined;
+        return { code, api, cause: { code: provider?.code, status: provider?.status } };
+    });
+    return { ok: false, diagnostics };
+}
 
 /** The running update owns its request. Only the next reply needs a waiting slot. */
 export function createReplyTasks(owner: Owner) {
     const tasks = new Map<ChatMessage, Task>();
-    const failures = createFailureSlot(owner.context, () => {trim(); owner.refresh();});
+    const failures = createFailureSlot(owner.context, owner.bundle, () => {trim(); owner.refresh();});
     const reduced = new WeakMap<Diagnostic[], Failure>();
+    const publicViews = new WeakMap<Failure, Failure>();
+    // Manual updates finish before retain(); queued ones finish after it.
+    // A captured batch can subsequently lose its trace or be archived.
+    function retained(result: Failure): Failure {
+        const shared = reduced.get(result.diagnostics) ?? result;
+        return reduced.get(shared.diagnostics) ?? shared;
+    }
+    function publicFailure(result: Failure) {
+        const shared = retained(result);
+        const cached = publicViews.get(shared);
+        if (cached) {return cached;}
+        if ((!shared.items && !shared.diagnostics[0]?.syntax) || !failures.owns(shared)) {return shared;}
+        // Keep a stable API identity without exposing the replay evidence
+        // or permanently pinning a second copy of the submission.
+        const view: Failure = { ...shared, get items() {return structuredClone(shared.items);},
+            get diagnostics() {return structuredClone(shared.diagnostics);} };
+        publicViews.set(shared, view);
+        failures.bind(failures.currentId, view);
+        return view;
+    }
     let history = new WeakMap<ChatMessage, ReplyView>();
     let generation: Generation | undefined, active: Task | undefined, next: Task | undefined;
     let checking: AbortController | undefined;
@@ -126,28 +164,68 @@ export function createReplyTasks(owner: Owner) {
         tasks.set(message, task);
         return task;
     }
-    function trim(live?: Task, extensions?: Result['extensions']) {
+    function measured(value: unknown) {
+        try {return encoder.encode(JSON.stringify(value)).byteLength;}
+        catch (error) {owner.captureFailed?.(error); return Infinity;}
+    }
+    function trim() {
         const completed = [...tasks.values()].filter(task => task.finished && !task.unsaved);
-        let remaining = DIAGNOSTIC_BUDGET - failures.bytes;
-        for (const [rank, task] of completed.reverse().entries()) {
-            if (task.bytes === undefined) {
-                try {
-                    task.bytes = dataSize({ steps: task.steps, failure: task.failure, unchanged: task.unchanged,
-                        reason: task.noChangeReason, extensions: task === live ? extensions : undefined });
-                }
-                catch (error) {task.bytes = Infinity; owner.captureFailed?.(error);}
+        let remaining = DIAGNOSTIC_BUDGET;
+        const pinned = failures.currentId && completed.find(task => task.failureId === failures.currentId);
+        if (pinned) {
+            // The detached record already pays for submissions and checks. Reserve
+            // only timing and non-replayable feedback before considering older floors.
+            const timingBytes = () => measured(pinned.steps.map(({ submission: _submission, check: _check, issue: _issue, ...step }) => step));
+            let cost = timingBytes();
+            if (cost > remaining) {
+                // Keep only request markers and borrowed evidence at the boundary.
+                pinned.steps = pinned.steps.filter((step, index, steps) => index === 0 || index === steps.length - 1
+                    || step.phase === 'sent' || step.submission || step.check || step.issue || step.progress || step.phase === 'resuming');
+                cost = timingBytes();
             }
+            remaining = Math.max(0, remaining - cost);
+            // A raw provider response is deliberately excluded from the export.
+            // It still consumes space when retained for the live result dialog.
+            const feedback = pinned.failure;
+            if (feedback && !feedback.items) {
+                const bytes = measured(feedback.diagnostics);
+                if (bytes <= remaining) {remaining -= bytes;}
+                else {
+                    pinned.failure = briefFailure(feedback);
+                    reduced.set(feedback.diagnostics, pinned.failure);
+                    failures.bind(pinned.failureId, pinned.failure);
+                }
+            }
+            if ((pinned.traceBytes ?? 0) > remaining) {
+                pinned.traceBytes = 0;
+                if (pinned.failure) {
+                    reduced.set(pinned.failure.diagnostics, pinned.failure);
+                    failures.bind(pinned.failureId, pinned.failure);
+                }
+            }
+            remaining -= pinned.traceBytes ?? 0;
+        }
+        for (const [rank, task] of completed.reverse().entries()) {
+            if (task === pinned) {continue;}
+            task.bytes ??= measured({ steps: task.steps, failure: task.failureId && task.failure?.items ? undefined : task.failure,
+                unchanged: task.unchanged, reason: task.noChangeReason }) + (task.traceBytes ?? 0);
             if (rank < RECENT_TASKS && task.bytes <= remaining) {remaining -= task.bytes; continue;}
             const message = task.message;
             const { stage, story, current, revision, requests, corrections, local, resumed, steps, failure, rewound } = task;
             const last = steps.at(-1)!;
-            const diagnostics = failure?.diagnostics.slice(0, 1).map(({ code, reason, cause, extension, api }) => {
-                if (code === 'extension-execution') {return { code, extension };}
-                if (code !== 'model-request' && code !== 'model-delivery-unknown') {return { code, reason };}
-                const provider = cause as Diagnostic | undefined;
-                return { code, api, cause: { code: provider?.code, status: provider?.status } };
-            });
-            const brief: Failure | undefined = diagnostics && { ok: false, diagnostics };
+            const brief = failure && briefFailure(failure);
+            // If a paid submission is still waiting for local recovery, retain
+            // its dispatch and receipt times, not the discarded batch itself.
+            const markers: Step[] = [{ phase: steps[0].phase, at: steps[0].at }];
+            if (requests && failure && owner.context().chat[owner.retryIndex() ?? -1] === message) {
+                const sent = steps.findIndex(step => step.phase === 'sent' && step.request === requests);
+                if (sent >= 0) {
+                    markers.push({ phase: 'sent', at: steps[sent].at, request: requests });
+                    const received = steps.slice(sent).find(step => step.phase === 'processing');
+                    if (received) {markers.push({ phase: 'processing', at: received.at });}
+                }
+            }
+            markers.push({ phase: last.phase, at: last.at });
             if (failure && brief) {
                 reduced.set(failure.diagnostics, brief);
                 failures.bind(task.failureId, brief);
@@ -156,7 +234,7 @@ export function createReplyTasks(owner: Owner) {
                 stage, story, current, revision, requests, corrections, local, resumed, rewound, finished: true, archived: true, failureId: task.failureId,
                 // A zero delta alone cannot distinguish an empty submission from a rule correction.
                 unchanged: task.unchanged && { kind: task.unchanged.kind, paths: [], same: [] },
-                steps: [{ phase: steps[0].phase, at: steps[0].at }, { phase: last.phase, at: last.at }],
+                steps: markers,
                 failure: brief,
             });
             tasks.delete(message);
@@ -184,7 +262,8 @@ export function createReplyTasks(owner: Owner) {
         }
         const marker = result.ok ? result.receipt?.beforeUpdate : undefined;
         const rejected = marker?.outcome === 'rejected';
-        const issues = result.ok ? rejected ? marker.diagnostics : undefined : result.diagnostics;
+        const refusal = rejected ? lastAttempt(task)?.check : undefined;
+        const issues = result.ok ? rejected ? refusal?.diagnostics ?? marker.diagnostics : undefined : result.diagnostics;
         const basis = task.basis;
         delete task.basis;
         if (basis && issues?.length && !['cancelled', 'stale-target', 'context-busy'].includes(issues[0].code)
@@ -193,17 +272,23 @@ export function createReplyTasks(owner: Owner) {
                 const record = failureRecord(task, basis, issues, rejected);
                 const saved = failures.capture(record, task.message, task.current);
                 task.failureId = saved.id;
-                failures.bind(saved.id, result);
-                if (saved.overflow) {
-                    task.bytes = Infinity;
-                    owner.oversized?.(saved.overflow);
+                shareAttempts(task, saved.attempts);
+                const batch = checkedBatch(saved.attempts.at(-1));
+                if (rejected) {task.rejection = batch;}
+                if (!result.ok && batch && (result.items && batch.items || batch.diagnostics[0]?.syntax)) {
+                    task.failure = batch;
+                    const shared = result.extensions ? { ...batch, extensions: result.extensions } : batch;
+                    reduced.set(result.diagnostics, shared);
+                    failures.bind(saved.id, shared);
                 }
+                failures.bind(saved.id, result);
             } catch (error) {
                 task.bytes = Infinity;
                 owner.captureFailed?.(error);
             }
         }
-        trim(task, issues ? result.extensions : undefined);
+        if (issues && result.extensions) {task.traceBytes = measured(result.extensions);}
+        trim();
     }
     function stop(task: Task, code: string) {
         task.controller.abort();
@@ -322,21 +407,19 @@ export function createReplyTasks(owner: Owner) {
         if (!task || task.finished) {return;}
         if ('staged' in event) {task.basis = event.staged; return;}
         // Invalid tool arguments have a request but no decoded operation list.
-        const step = [...task.steps].reverse().find(item => item.submission || item.phase === 'sent' || item.phase === 'local');
+        const step = lastAttempt(task);
         if (step) {step.check = attemptCheck(event.point, event.result);}
     };
     return {
         failures, observeUpdate,
-        // Manual updates finish before retain(); automatic ones finish after it.
-        // In either order the author view must release the same items as the floor.
-        retained(result: Failure) {return reduced.get(result.diagnostics) ?? result;},
+        retained, publicFailure,
         retainedBefore(result: Success) {
             const receipt = result.receipt, outcome = receipt?.beforeUpdate?.outcome;
             if (!result.extensions || !receipt || outcome !== 'failed' && outcome !== 'rejected') {return result;}
             // The saved marker survives its timeline, but the author-only copy
             // of host calls belongs to that timeline's diagnostic budget.
             for (const task of tasks.values()) {
-                if (task.stage === 'before' && task.revision === receipt.revision) {return result;}
+                if (task.stage === 'before' && task.revision === receipt.revision && task.traceBytes !== 0) {return result;}
             }
             const { extensions: _released, ...brief } = result;
             return brief;
@@ -359,7 +442,7 @@ export function createReplyTasks(owner: Owner) {
             const task = tasks.get(owner.context().chat[index]);
             if (task && !task.finished) {
                 task.requests = requests; task.corrections = corrections;
-                record(task, 'sent');
+                task.steps.push({ phase: 'sent', at: Date.now(), request: requests });
             }
         },
         track(index: number, stage: UpdateStage, phase: string, progress?: RetryProgress, issue?: Diagnostic, submission?: Submission) {
@@ -377,6 +460,16 @@ export function createReplyTasks(owner: Owner) {
                     task.corrections = previous.corrections;
                     task.resumed = true;
                     task.rewound = previous.rewound;
+                    task.local = previous.local;
+                    task.steps = previous.steps.map(step => ({ ...step }));
+                    const write = lastAttempt(task);
+                    const cause = write?.check?.diagnostics[0] ?? previous.failure?.diagnostics[0];
+                    record(task, 'resuming', undefined, cause && calculationCause(cause));
+                    if (write?.submission) {
+                        // The latest calculation owns this request's verdict. Do not
+                        // label the previous failed calculation as a new AI write.
+                        delete write.check;
+                    }
                     // Claim the current text for late host events independently of the paid input.
                     if (stage === 'after' && generation) {generation.manual = { message, current: task.current, story: storyDigest(message) };}
                 }
@@ -391,6 +484,7 @@ export function createReplyTasks(owner: Owner) {
             }
             if (submission) {
                 task.submission = submission;
+                if (task.resumed && task.steps.some(step => step.submission)) {return;}
                 if (submission.local) {task.local = true; task.steps.push({ phase, at: Date.now(), submission }); return;}
                 const withdrawn = !submission.state.length && task.steps.some(step => step.submission?.state.length);
                 task.steps.push({ phase, at: Date.now(), submission, withdrawn, resubmitted: Boolean(task.corrections) });

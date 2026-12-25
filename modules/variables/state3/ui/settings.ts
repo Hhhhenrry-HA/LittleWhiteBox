@@ -18,8 +18,8 @@ import { createAuthorExtensions } from './author-extensions.js';
 import { EXTENSION_COPY as EC } from '../extensions/copy.js';
 import { fieldName } from '../definition/schema-fields.js';
 import { createVariableApiSettings } from '../../shared/agent-api-settings.js';
-import { downloadJson, failureTools, offerFailureExport } from './failure-tools.js';
-import { DIAGNOSTIC_BUDGET, type FailureSlot } from '../runtime/failure-slot.js';
+import { downloadJson, failureFiles, investigateButton } from './failure-tools.js';
+import type { FailureSlot } from '../runtime/failure-slot.js';
 import { reject } from '../engine/diagnostics.js';
 
 type Action = (signal: AbortSignal) => unknown | Promise<unknown>;
@@ -144,16 +144,15 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
             panel.replaceChildren(element('summary', COPY.failureTools));
             if (info) {
                 const source = info.imported ? COPY.importedFailure : COPY.recentFailure;
-                const controls = failureTools(slot, info, api, button, () => dialog.close(), saveWorking);
                 panel.append(element('p', [source, COPY.floorResult(info.target.floor), COPY.stageNames[info.stage],
-                    new Date(info.time).toLocaleString()].join(' · ')), controls.ask, controls.files);
+                    new Date(info.time).toLocaleString()].join(' · ')),
+                    investigateButton(slot, info, api, button, () => dialog.close(), saveWorking), failureFiles(slot, info, button));
             }
             panel.append(element('p', COPY.failureHelp, 'lwb-state3-help'), load, picker);
         }
         picker.addEventListener('change', () => {
             const file = picker.files?.[0]; picker.value = ''; if (!file) {return;}
             observeBackgroundTask(act(async signal => {
-                if (file.size > DIAGNOSTIC_BUDGET) {reject('failure-large');}
                 const text = await file.text();
                 signal.throwIfAborted();
                 if (!panel.isConnected || !globalThis.confirm(COPY.importFailureConfirm)) {return;}
@@ -299,7 +298,6 @@ export function createState3Page(api: State3Api, planRollback: (index: number, w
     dialog.addEventListener('close', () => { if (!dialog.open) {destroyApiEditor();} });
     dialog.append(header, nav, main, notice); document.head.append(style); document.body.append(dialog);
     return {
-        offerFailureExport(json: string) {offerFailureExport(json);},
         async open(nextPage: 'play' | 'author' = 'play', tab?: typeof authorTab, path?: string) {
             page = nextPage; await syncDraft();
             if (tab) {authorTab = tab;}

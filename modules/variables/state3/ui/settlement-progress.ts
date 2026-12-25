@@ -6,6 +6,7 @@ import { element, expandableText, fold } from './result-elements.js';
 import { brief, issueSummary, outcome } from './result-outcome.js';
 import type { Step, Timeline } from '../runtime/reply-tasks.js';
 import { showBatch } from './submission.js';
+import { syntaxRow } from './diagnostics.js';
 
 function stepLabel(step: Step, definition?: Definition) {
     if (step.submission && !step.submission.local) {
@@ -27,7 +28,9 @@ function stepLabel(step: Step, definition?: Definition) {
 }
 
 export function taskSummary(task: Timeline) {
-    const duration = (task.steps.at(-1)!.at - task.steps[0].at) / 1000;
+    const idle = task.resumed ? task.steps.reduce((sum, step, i) =>
+        step.phase === 'resuming' && i ? sum + step.at - task.steps[i - 1].at : sum, 0) : 0;
+    const duration = (task.steps.at(-1)!.at - task.steps[0].at - idle) / 1000;
     return COPY.summary(task.requests ?? 0, task.corrections ?? 0, Math.round(duration * 10) / 10, task.local, task.resumed);
 }
 
@@ -61,14 +64,19 @@ export function showProcess(main: HTMLElement, task: Timeline, result?: Result, 
         const finish = processed ?? retry ?? (end !== undefined ? task.steps[end] : task.finished ? last : undefined);
         const row = element('section', undefined, 'lwb-state3-request');
         const head = element('div');
-        head.append(element('strong', COPY.requestNumber(i + 1)));
+        head.append(element('strong', COPY.requestNumber(task.steps[start].request ?? i + 1)));
         if (finish) {head.append(element('span', COPY.requestTime(finish.at - task.steps[start].at)));}
         row.append(head);
+        const syntax = steps.find(step => step.check)?.check?.diagnostics[0]?.syntax;
+        if (syntax) {
+            row.append(syntaxRow(syntax));
+            main.append(row);
+            return;
+        }
         if (write?.submission) {
             const { state, noChangeReason } = write.submission;
             const label = stepLabel(write, definition);
-            const rejected = result?.ok && result.receipt?.beforeUpdate?.outcome === 'rejected' ? result.receipt.beforeUpdate.diagnostics[0] : undefined;
-            const problem = correction?.issue ?? (end === undefined && task.finished ? issue ?? rejected : undefined);
+            const problem = correction?.issue ?? (end === undefined && task.finished ? issue : undefined);
             if (state.length) {row.append(showBatch(label, state, definition, previous, problem, write.check));}
             else if (noChangeReason) {row.append(fold(label, body => body.append(element('p', noChangeReason))));}
             else {row.append(element('small', label));}

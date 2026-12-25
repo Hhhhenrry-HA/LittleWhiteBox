@@ -1,7 +1,12 @@
 import { createModelRetryBudget, createModelAttempts, modelErrorKind, retryDelayMs, waitForModelRetry } from '../../../agent-core/runtime/model-retry.js';
 import { calculationCause, diagnostic, reject, retryableCalculation } from '../engine/diagnostics.js';
+import { diagnosticFacts } from '../engine/diagnostic-facts.js';
 import type { Result, Success, Diagnostic } from '../types.js';
 import type { ValidateFunction } from 'ajv';
+import { createSyntaxHistory, type JsonSyntax } from './json-syntax.js';
+
+type RejectedCall = { name: string } & ({ args: Record<string, unknown>; validate: ValidateFunction; malformed?: never }
+    | { malformed: { raw: string; field: JsonSyntax['field'] } });
 
 export type RetryProgress = { attempt: number; limit: number };
 type RetryPhase = 'requesting' | 'correcting' | 'calculating' | 'saving';
@@ -11,6 +16,7 @@ const LOCAL_RETRY_LIMIT = 3;
 export function createUpdateRetries(signal: AbortSignal, show: (phase: RetryPhase, progress: RetryProgress, issue?: Diagnostic) => void,
     sent?: (sends: number, corrections: number) => void) {
     const budget = createModelRetryBudget();
+    const syntax = createSyntaxHistory();
     let sends = 0;
     let corrections = 0, correcting = false, dispatched = false;
     function dispatch() {
@@ -27,9 +33,10 @@ export function createUpdateRetries(signal: AbortSignal, show: (phase: RetryPhas
     }, dispatch);
     return {
         get sends() {return sends;},
-        get rejectedCall(): { name: string; args: Record<string, unknown>; validate: ValidateFunction } | undefined {
+        get rejectedCall(): RejectedCall | undefined {
             return attempts.rejectedCall;
         },
+        syntax(raw: string, field: JsonSyntax['field'] = 'arguments') {return syntax(raw, field, sends);},
         bind<T extends object>(input: T): T {
             dispatched = false;
             return attempts.bind(input);
@@ -47,7 +54,7 @@ export function createUpdateRetries(signal: AbortSignal, show: (phase: RetryPhas
             const progress = budget.claim();
             if (!progress) {return false;}
             correcting = true;
-            show('correcting', progress, issue);
+            show('correcting', progress, diagnosticFacts(issue));
             return true;
         },
         environmentFailure(result: Result) {

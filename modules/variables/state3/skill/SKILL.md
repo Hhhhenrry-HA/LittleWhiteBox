@@ -186,9 +186,9 @@ A panel reads native roots for display through the shared [refresh guidance](<..
 
 ## Investigate a recorded update
 
-When given a failure ID, follow [recorded failures](<references/api.md#recorded-failures>) first. Keep that ID throughout. Use `replayFailure` before proposing changes. If it expired, ask for the original export. Report incomplete or different evidence; never substitute the current chat or buy another update.
+When given a failure ID, start with that [recorded update](<references/api.md#recorded-failures>). Check each request in the summary. A JSON parsing failure happened before rule evaluation: explain the syntax fault and whether it recurred. For a decoded batch, use `replayFailure` to distinguish a reproduction with matching rules from a trial with changed rules.
 
-Trace the failing operation to earlier writes, corrections and triggers. Distinguish a valid refusal from an input mistake, missing preparation, rule defect or engine failure. Function declarations give permissions; check actual reads and the original source. Explain the evidence and proposed fix to the player. Wait for approval before editing. Recheck the same attempts with `verifyFailure` and independent intended outcomes, including unaffected values. A draft trial does not repair live progress. Keep private state and submitted text out of saved notes and cases.
+Trace the failing operation to earlier writes, corrections and triggers. Distinguish a valid refusal from an input mistake, missing preparation, rule defect or engine failure. Function declarations give permissions; check actual reads and the source version you tested. Explain the evidence and proposed fix to the player. Wait for approval before editing. Recheck the same attempts with `verifyFailure` and independent intended outcomes, including unaffected values. Trials leave live progress untouched. Keep private state and submitted text out of saved notes and cases.
 
 ## From design to a playable card
 

@@ -117,7 +117,7 @@ export function initState3() {
             refresh();
             if (result.ok && result.committed) {document.dispatchEvent(new CustomEvent('lwb:state3:committed', { detail: structuredClone(result) }));}
         }
-        return result;
+        return result.ok || !result.items && !result.diagnostics[0]?.syntax ? result : replies.publicFailure(result);
     };
     // Every rule writeback, through CardFiles or this API, refreshes the description macros before it resolves.
     const rulesChanged = async () => {
@@ -129,8 +129,8 @@ export function initState3() {
     const autoAfter = () => readSettings().auto && adapter.bundle().definition.updates.includes('after');
     const replies: ReturnType<typeof createReplyTasks> = createReplyTasks({
         context: getContext,
+        bundle: adapter.bundle,
         floorRevision: adapter.floorRevision,
-        oversized: json => page?.offerFailureExport(json),
         captureFailed: error => notifyError({ code: 'failure-capture', cause: diagnostic(error) }),
         enabled: intent => state3Selected() && !inGroup(getContext()) && Boolean(getContext().chatMetadata[CHAT_KEY])
             && (intent === 'continue' || autoAfter()),
@@ -192,7 +192,7 @@ export function initState3() {
         openDraft, saveDraft, checkDraft, verifyDraft, exportRules, prepareRuleImport,
         saveCardDraft, importRules,
         refreshRules: options => reloadRules({ ...options, signal: mergeAbortSignals(lifecycle.signal, options.signal)! }),
-        lastResult: () => lastResult,
+        lastResult: () => lastResult && !lastResult.ok ? replies.publicFailure(lastResult) : lastResult,
         listFailures: replies.failures.listFailures, getFailure: replies.failures.getFailure,
         replayFailure: (id, options) => replies.failures.replayFailure(id, owned(options)),
         verifyFailure: (id, draft, options) => replies.failures.verifyFailure(id, draft, owned(options)),

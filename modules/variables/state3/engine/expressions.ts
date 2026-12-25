@@ -122,7 +122,7 @@ async function evaluateNode(expression: Expression, context: EvaluationContext, 
 
 const inverse: Record<Comparison, Comparison> = { eq: 'ne', ne: 'eq', lt: 'gte', lte: 'gt', gt: 'lte', gte: 'lt' };
 
-function hasDenial(condition: Condition): boolean {
+export function hasDenial(condition: Condition): boolean {
     return condition.kind === 'any' ? condition.conditions.some(hasDenial) : condition.kind === 'function' && !!condition.denial;
 }
 

@@ -9,15 +9,11 @@ export function downloadJson(content: string, filename: string) {
     try {link.click();} finally {setTimeout(() => URL.revokeObjectURL(url), 0);}
 }
 
-export function offerFailureExport(json: string) {
-    if (globalThis.confirm(COPY.failureOverflow)) {downloadJson(json, 'state3-failure.json');}
-}
-
 type Button = (label: string, action: () => void | Promise<void>) => HTMLButtonElement;
 type Info = ReturnType<FailureSlot['listFailures']>[number];
-export function failureTools(slot: FailureSlot, info: Info, api: State3Api, button: Button, close: () => void, handoff?: () => Promise<unknown>) {
+export function investigateButton(slot: FailureSlot, info: Info, api: State3Api, button: Button, close: () => void, handoff?: () => Promise<unknown>) {
     const { id, target, stage, imported } = info;
-    const ask = button(COPY.investigate, async () => {
+    return button(COPY.investigate, async () => {
         const assertCurrent = () => {slot.getFailure(id);};
         assertCurrent();
         await handoff?.();
@@ -25,14 +21,18 @@ export function failureTools(slot: FailureSlot, info: Info, api: State3Api, butt
         await api.openAssistant({ message: COPY.failureRequest(target.floor, stage), context: COPY.failureContext(id, imported), assertDraft: assertCurrent });
         close();
     });
+}
+
+export function failureFiles(slot: FailureSlot, info: Info, button: Button) {
+    const { id } = info;
     const files = element('div', undefined, 'lwb-state3-actions');
     files.append(button(COPY.exportFailure, () => {
         if (globalThis.confirm(COPY.exportFailureConfirm)) {downloadJson(slot.exportFile(id), 'state3-failure.json');}
     }));
-    if (info.canExportCheck) {
-        files.append(button(COPY.exportCheck, () => {
-            if (globalThis.confirm(COPY.exportCheckConfirm)) {downloadJson(slot.exportFile(id, true), 'state3-check.json');}
+    if (info.checkCandidate) {
+        files.append(button(COPY.exportCheck, async () => {
+            if (globalThis.confirm(COPY.exportCheckConfirm)) {downloadJson(await slot.exportCheck(id), 'state3-check.json');}
         }));
     }
-    return { ask, files };
+    return files;
 }

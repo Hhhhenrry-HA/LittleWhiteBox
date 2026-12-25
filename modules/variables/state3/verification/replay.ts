@@ -4,6 +4,7 @@ import { digest } from '../definition/digest.js';
 import { compileDefinition } from '../definition/compile.js';
 import { equal } from '../engine/data.js';
 import { calculationCause, diagnostic, reject, retryableCalculation } from '../engine/diagnostics.js';
+import { diagnosticFacts } from '../engine/diagnostic-facts.js';
 import { assertOwnedRoots } from '../engine/validation.js';
 import { inspectInput } from '../engine/input.js';
 import { settle } from '../engine/settle.js';
@@ -12,6 +13,7 @@ import { activeScript } from '../extensions/definition.js';
 import { checkResult, canExpectRejection, verdict } from './expect.js';
 import { parseRequest, type ExpectedCondition, type Step } from './request.js';
 import { replayTrace, type TraceOptions } from './replay-trace.js';
+import { startingIssue, verify } from './runner.js';
 
 export interface ReplayOptions extends TraceOptions { attempt?: number; signal?: AbortSignal; expect?: Step['expect'] }
 
@@ -23,8 +25,8 @@ function conditionReason(condition: Condition): ExpectedCondition {
             ...(condition.denial ? { denial: { code: condition.denial.code } } : {}) };
     }
     if (condition.kind === 'any') {return { kind: condition.kind, conditions: condition.conditions.map(conditionReason) };}
-    const operand = ({ kind, path, value, before }: Extract<Condition, {kind: 'value'}>['operand']) =>
-        ({ kind, path, value, ...(kind === 'field' ? { before: !!before } : {}) });
+    const operand = ({ kind, path, value, before, omitted }: Extract<Condition, {kind: 'value'}>['operand']) =>
+        ({ kind, path, ...(value === undefined ? { exists: !!omitted } : { value }), ...(kind === 'field' ? { before: !!before } : {}) });
     if (condition.kind === 'comparison') {return { ...condition, left: operand(condition.left), right: operand(condition.right) };}
     return { ...condition, operand: operand(condition.operand) };
 }
@@ -38,7 +40,8 @@ function reason({ code, operation, action, rule, path, member, condition, parame
         })) : undefined };
 }
 
-function evidence(issue: Diagnostic): object {
+function evidence(input: Diagnostic): object {
+    const issue = diagnosticFacts(input);
     const { origin, path, functionId, reason: detail, cause, field, target, actual, blame, stage, conflicting } = issue;
     return { ...reason(issue), origin, path, functionId, detail, field, target, actual, blame, stage, conflicting,
         cause: cause && typeof cause === 'object' && 'code' in cause ? evidence(cause as Diagnostic) : undefined };
@@ -51,39 +54,58 @@ function request(record: FailureRecord, input: unknown[], expect: unknown, attem
         steps: [{ stage, input, prepared, expect }] }] })));
 }
 
-export function canExportCheck(record: FailureRecord) {
+export function hasCheckCandidate(record: FailureRecord) {
     const attempt = record.attempts.at(-1);
     const check = attempt?.check;
     return !!attempt?.submission && !!check && ['input', 'settlement'].includes(check.point)
         && canExpectRejection(check.diagnostics);
 }
 
-export function regressionCase(record: FailureRecord) {
-    if (!canExportCheck(record)) {reject('failure-no-check');}
+export async function regressionCase(record: FailureRecord, bundle: Bundle) {
+    if (digest(bundle) !== record.version) {reject('failure-rules-changed');}
+    if (!hasCheckCandidate(record)) {reject('failure-no-check');}
     const attempt = record.attempts.at(-1)!;
-    const compiled = compileDefinition(record.bundle);
-    if (!compiled.validate(record.state)) {reject('failure-no-check');}
-    return request(record, attempt.submission!.state, { reject: attempt.check!.diagnostics.map(reason) });
+    const candidate = request(record, attempt.submission!.state, { reject: attempt.check!.diagnostics.map(reason) });
+    // Run the downloadable case itself. A faithful replay can still lack the
+    // valid start or preparation required by the gameplay checker.
+    const report = await verify(bundle, candidate);
+    if (!report.ok) {
+        const scenario = report.cases[0];
+        const cause = report.diagnostics[0] ?? scenario?.diagnostics?.[0] ?? scenario?.steps[0]?.checks?.[0]?.issue;
+        if (cause?.code === 'verification-state') {reject('failure-check-state');}
+        if (cause?.code === 'prepared-missing') {reject('failure-check-prepared', { path: cause.path });}
+        reject('failure-no-check', { cause });
+    }
+    return candidate;
 }
 
 // Same AI operand checks, settlement and live root ownership. No host, tools,
 // prepare/committed invocation, publication, network request or retry.
-export async function replayRecord(record: FailureRecord, options: ReplayOptions = {}, draft?: Bundle) {
+export async function replayRecord(record: FailureRecord, source: Bundle | (() => Bundle), options: ReplayOptions = {}, draft = false) {
     const { attempt = record.attempts.length - 1, signal, expect } = options;
     const turn = record.attempts[attempt];
     const check = turn?.check;
-    const incomplete = (diagnostics: Diagnostic[]) => ({ status: 'incomplete' as const, attempt, diagnostics });
-    if (!turn) {return incomplete(attempt === -1 ? record.diagnostics : [{ code: 'failure-attempt' }]);}
-    if (!turn.submission || !check || !['input', 'settlement'].includes(check.point)) {
-        return incomplete(check?.diagnostics ?? (attempt === record.attempts.length - 1 ? record.diagnostics : [{ code: 'failure-no-submission' }]));
+    if (!turn?.submission || !check || !['input', 'settlement'].includes(check.point)) {
+        const diagnostics: Diagnostic[] = check?.diagnostics ?? (attempt === record.attempts.length - 1 ? record.diagnostics
+            : [{ code: turn ? 'failure-no-submission' : 'failure-attempt' }]);
+        return { status: 'incomplete' as const, attempt, mode: 'diagnose' as const, version: record.version,
+            diagnostics: structuredClone(diagnostics) };
     }
+    const bundle = typeof source === 'function' ? source() : source;
+    const version = digest(bundle);
+    const mode = draft || version !== record.version ? 'verify' as const : 'replay' as const;
+    const incomplete = (diagnostics: Diagnostic[]) => ({ status: 'incomplete' as const, attempt, version, mode,
+        diagnostics: diagnostics.map(diagnosticFacts) });
     const input = turn.submission.state;
     const { stage, state, roots } = record;
-    const prepared = preparedFor(record, attempt);
+    const prepared = structuredClone(preparedFor(record, attempt));
     try {
         signal?.throwIfAborted();
-        const compiled = compileDefinition(draft ?? record.bundle);
-        const version = digest(compiled.bundle);
+        const compiled = compileDefinition(bundle);
+        // The original settlement can explain an invalid live state; a draft
+        // must not pass by rejecting an operation before that state is checked.
+        const invalid = mode === 'verify' && startingIssue(compiled, state);
+        if (invalid) {return incomplete([invalid]);}
         const trace = replayTrace(options);
         const inspected = inspectInput(structuredClone(input), compiled, stage, checkOperands);
         let result: Result;
@@ -97,19 +119,20 @@ export async function replayRecord(record: FailureRecord, options: ReplayOptions
         const { diagnostics } = result;
         // The original run can faithfully reproduce an absent field. A new
         // draft cannot claim success (or an intended refusal) on that basis.
-        if (draft && trace.missingPreparation) {
-            return { ...incomplete([trace.missingPreparation]), version, trace: trace.report() };
+        if (mode === 'verify' && trace.missingPreparation) {
+            return { ...incomplete([trace.missingPreparation]), trace: trace.report() };
         }
         if (diagnostics.some(item => retryableCalculation(item)
             || ['function_worker_unavailable', 'function_aborted', 'prepared-missing', 'cancelled'].includes(calculationCause(item).code))) {
             return incomplete(diagnostics);
         }
-        const matched = !result.ok && check.point === (inspected.ok ? 'settlement' : 'input')
+        const matched = mode === 'replay' && !result.ok && check.point === (inspected.ok ? 'settlement' : 'input')
             && equal(diagnostics.map(evidence), check.diagnostics.map(evidence))
             && equal(result.items?.map(item => item.status), check.items?.map(item => item.status));
         const checked = expect && await checkResult(compiled, state, result, request(record, input, expect, attempt).cases[0].steps[0].expect);
-        const status = draft ? checked ? verdict(checked.checks) : result.ok ? 'accepted' : 'rejected' : matched ? 'reproduced' : 'different';
-        return { status, attempt, version, matched, diagnostics, checks: checked?.checks, trace: trace.report(),
+        const status = mode === 'verify' ? checked ? verdict(checked.checks) : result.ok ? 'accepted' : 'rejected' : matched ? 'reproduced' : 'different';
+        return { status, mode, attempt, version, ...(mode === 'replay' && { matched }),
+            diagnostics: diagnostics.map(diagnosticFacts), checks: checked?.checks, trace: trace.report(),
             ...(result.ok ? { changes: result.changes } : { statuses: result.items?.map(item => item.status) }) };
     } catch (error) {
         return incomplete([signal?.aborted ? { code: 'cancelled' } : diagnostic(error)]);

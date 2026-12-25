@@ -13,6 +13,7 @@ import { diagnostic, reject } from '../engine/diagnostics.js';
 import { settle } from '../engine/settle.js';
 import { buildUpdateTask } from '../model/prompts.js';
 import { createUpdateRetries } from '../model/retry.js';
+import { diagnosticFacts } from '../engine/diagnostic-facts.js';
 import { checkOperands, needsModel, SUBMIT_TOOL } from '../model/tools.js';
 import type { createState3Updater } from '../model/updater.js';
 import { COPY } from '../ui/copy.js';
@@ -50,7 +51,7 @@ async function update(bundle: Bundle, submissions: JsonObject[]) {
     host.load({ ...opening, records: [...opening.records, { entries: [] }] });
     const original = host.saved(), counts = host.counts(), requests: AgentChatInput[] = [];
     const factory = runInNewContext(updaterSource + '\ncreateState3Updater', {
-        AbortController, structuredClone, setTimeout, correctionTask, handoffReceipt, createUpdateRetries, diagnostic, reject, digest, modelSource,
+        AbortController, structuredClone, setTimeout, correctionTask, handoffReceipt, createUpdateRetries, diagnosticFacts, diagnostic, reject, digest, modelSource,
         checkOperands, revise, revisionTask, needsModel, SUBMIT_TOOL, TOOL_CALL_LIMIT, activeTools, buildUpdateTask, mergeAbortSignals,
         getContext: () => ({ chat }), latestUserIndex: () => -1, beforeFloorOutcome: () => undefined,
         passageText: (text: string) => text, exposeVariableReads: () => () => {}, variableModel: async () => ({ modelId: 'm', label: 'main' }),

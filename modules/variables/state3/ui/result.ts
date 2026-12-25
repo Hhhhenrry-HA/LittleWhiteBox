@@ -1,7 +1,6 @@
-import type { Result, Definition, Diagnostic, Pattern, SubmissionItem } from '../types.js';
-import type { ErrorObject } from 'ajv';
-import { COPY, conditionText, diagnosticHelp, diagnosticLocation, errorText, playerErrorText, parameterIssueText, restorationText } from './copy.js';
-import { parameterIssues } from '../definition/schema-fields.js';
+import type { Result, Definition, Pattern, SubmissionItem } from '../types.js';
+import { COPY, conditionText, restorationText } from './copy.js';
+import { showDiagnostics, syntaxRow } from './diagnostics.js';
 import { operationRow } from './submission.js';
 import type { Timeline } from '../runtime/reply-tasks.js';
 import { brief, issueSummary, outcome } from './result-outcome.js';
@@ -9,27 +8,9 @@ import { element, expandableText, fold } from './result-elements.js';
 import { showChanges, showHistory } from './result-changes.js';
 import { taskSummary } from './settlement-progress.js';
 
-export { element };
+export { element, showDiagnostics };
 export { resultLabel, resultStage } from './result-outcome.js';
 
-export function showDiagnostics(root: HTMLElement, diagnostics: Diagnostic[], definition?: Definition, author = false) {
-    for (const error of diagnostics) {
-        const rule = [...(definition?.rules || []), ...(definition?.constraints || []), ...(definition?.triggers || [])].find(item => item.id === error.rule);
-        const location = diagnosticLocation(error, definition), help = diagnosticHelp(error);
-        if (location) {root.append(element('p', location));}
-        root.append(element('p', [(author ? errorText : playerErrorText)(error, definition), !error.condition && !error.parameters ? rule?.description ?? error.description : undefined].filter(Boolean).join(' ')));
-        if (help) {root.append(element('p', help));}
-        if (Array.isArray(error.errors) && !error.parameters) {
-            const fields = parameterIssues(error.code === 'state-schema' && definition ? definition.schema : {}, error.errors as ErrorObject[]);
-            for (const field of fields) {root.append(element('p', parameterIssueText(field)));}
-        }
-        if (author) {
-            const details = element('details'); details.append(element('summary', COPY.details));
-            details.append(element('pre', JSON.stringify(error, null, 2)));
-            root.append(details);
-        }
-    }
-}
 /** Rule check: whether the draft works, and the opening state it produces. */
 export function showCheck(root: HTMLElement, result: Result) {
     root.replaceChildren();
@@ -88,9 +69,7 @@ export function showCheck(root: HTMLElement, result: Result) {
 function showSubmission(root: HTMLElement, items: SubmissionItem[], definition?: Definition) {
     root.append(fold(COPY.submittedList, body => {
         items.forEach(({ item, status, diagnostics }, index) => {
-            const row = operationRow(index, item, definition, detail => {
-                if (diagnostics) {showDiagnostics(detail, diagnostics, definition);}
-            });
+            const row = operationRow(index, item, definition, diagnostics);
             row.dataset.status = status;
             row.querySelector('summary')!.append(element('span', COPY.itemStatus[status]));
             body.append(row);
@@ -98,18 +77,23 @@ function showSubmission(root: HTMLElement, items: SubmissionItem[], definition?:
     }, 'lwb-state3-change-group'));
 }
 
-function showFailure(root: HTMLElement, result: Result, task?: Timeline, definition?: Definition) {
-    const { failure, issue, cancelled } = outcome(result, task);
-    if (!failure) {return;}
-    const items = 'items' in failure ? failure.items : undefined;
+function showFailure(root: HTMLElement, result: Result, verdict: ReturnType<typeof outcome>, author: boolean, task?: Timeline, definition?: Definition) {
+    const { failure, rejection, issue, cancelled } = verdict;
+    const refused = failure ?? rejection;
+    if (!refused) {return;}
+    const items = 'items' in refused ? refused.items : undefined;
+    const syntaxRows = issue?.syntax && task?.steps.flatMap(step => {
+        const syntax = step.check?.diagnostics[0]?.syntax;
+        return syntax ? [syntaxRow(syntax, step.request)] : [];
+    });
     if (!cancelled && issue) {
-        const headline = issueSummary(issue, definition);
+        const headline = syntaxRows?.length ? COPY.retryReasons['invalid-json'] : issueSummary(issue, definition);
         if (items?.length && items.every(item => item.status === 'passed') && issue.operation === undefined) {
             root.append(element('strong', COPY.batchCheck));
         }
         root.append(element('p', brief(headline, 140), 'lwb-state3-cause'));
     }
-    const effect = task?.rewound ? COPY.rollbackEffect : items?.length ? COPY.failedBatch(items.length) : COPY.failed;
+    const effect = task?.rewound ? COPY.rollbackEffect : items?.length ? COPY.failedBatch(items.length) : rejection ? COPY.actionNotApplied : COPY.failed;
     root.append(element('p', effect, 'lwb-state3-effect'));
     if (result.breakdown?.length) {root.append(element('p', COPY.keptEdits));}
     const condition = issue?.condition;
@@ -117,17 +101,16 @@ function showFailure(root: HTMLElement, result: Result, task?: Timeline, definit
         root.append(fold(COPY.conditionDetails, body => body.append(element('p', conditionText(condition)))));
     }
     if (items?.length) {showSubmission(root, items, definition);}
-    if (!cancelled && failure.diagnostics.length) {
-        const details = element('details');
-        details.append(element('summary', COPY.failureDetails));
-        showDiagnostics(details, failure.diagnostics, definition);
-        root.append(details);
+    if (syntaxRows?.length) {root.append(...syntaxRows);}
+    else if (!cancelled && refused.diagnostics.length) {
+        root.append(fold(COPY.failureDetails, body => showDiagnostics(body, refused.diagnostics, definition, author)));
     }
 }
 
 export function showResult(root: HTMLElement, result: Result, definition?: Definition, author = false, task?: Timeline, floor = false) {
     root.replaceChildren();
-    const { title, failure, unsaved, tone } = outcome(result, task);
+    const verdict = outcome(result, task);
+    const { title, failure, rejection, unsaved, tone } = verdict;
     const status = element('p', title, 'lwb-state3-status');
     status.setAttribute('role', 'status');
     status.dataset.tone = tone;
@@ -136,12 +119,13 @@ export function showResult(root: HTMLElement, result: Result, definition?: Defin
         const pending = result.ok && result.rolledBack;
         root.append(element('p', failure ? COPY.failurePending : pending ? COPY.rollbackPending : COPY.unconfirmed));
     }
-    if (floor && failure) {showFailure(root, result, task, definition);}
+    const showAttempt = (floor || author && task) && (failure || rejection);
+    if (showAttempt) {showFailure(root, result, verdict, author, task, definition);}
     if (task?.steps.length) {
         root.append(element('p', taskSummary(task), 'lwb-state3-summary'));
     }
     if (!result.ok) {
-        if (!floor) {showDiagnostics(root, result.diagnostics, definition, author);}
+        if (!showAttempt) {showDiagnostics(root, result.diagnostics, definition, author);}
         showHistory(root, result.breakdown, definition, true);
         return;
     }
@@ -153,7 +137,7 @@ export function showResult(root: HTMLElement, result: Result, definition?: Defin
         root.append(warning);
     }
     showDiagnostics(root, result.diagnostics, definition, author);
-    if ((!floor || !failure) && result.receipt?.beforeUpdate?.diagnostics.length) {
+    if (!showAttempt && result.receipt?.beforeUpdate?.diagnostics.length) {
         showDiagnostics(root, result.receipt.beforeUpdate.diagnostics, definition, author);
     }
     if (task?.noChangeReason && task.unchanged) {

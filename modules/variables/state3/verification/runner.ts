@@ -94,6 +94,11 @@ async function runStep(run: Run, state: Json, step: Step): Promise<{ report: Ste
     };
 }
 
+/** A supplied snapshot must be a valid start before a draft can pass any expectation. */
+export function startingIssue(compiled: Compiled, state: Json): Diagnostic | undefined {
+    if (!compiled.validate(state)) {return { code: 'verification-state', errors: structuredClone(compiled.validate.errors) };}
+}
+
 async function runCase(run: Run, scenario: Scenario, report: CaseReport, caseIndex: number) {
     const { compiled, coverage, limit, signal } = run;
     let state: Json | undefined = scenario.state;
@@ -106,10 +111,13 @@ async function runCase(run: Run, scenario: Scenario, report: CaseReport, caseInd
             return;
         }
         state = start.state;
-    } else if (!compiled.validate(state)) {
-        report.diagnostics = [{ code: 'verification-state', errors: structuredClone(compiled.validate.errors) }];
-        for (const item of report.steps) {item.skipped = 'state';}
-        return;
+    } else {
+        const issue = startingIssue(compiled, state);
+        if (issue) {
+            report.diagnostics = [issue];
+            for (const item of report.steps) {item.skipped = 'state';}
+            return;
+        }
     }
     let observed = run.explorer?.seed(state, caseIndex, 0);
     for (const [index, step] of scenario.steps.entries()) {

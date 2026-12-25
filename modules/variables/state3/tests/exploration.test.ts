@@ -1,28 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Action, Bundle, Expression, Json } from '../types.js';
+import type { Expression, Json } from '../types.js';
+import { shop, literal, field } from './shop.js';
 import { verify } from '../verification/runner.js';
 
-const object = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
-const literal = (literal: Json): Expression => ({ literal });
-const field = (key: string) => ({ get: [key] });
 const eq = (key: string, value: Expression) => ({ op: 'eq', args: [field(key), value] });
-const action = (id: string, key: string, value: Expression, requires = literal(true)): Action => ({
-    id, title: id, description: id, parameters: object({}), conversions: [], requires, effects: [{ path: [key], value }],
-});
-function shop(): Bundle {
-    const integer = { type: 'integer' };
-    const filter = action('filter', 'minimum', { param: ['age'] });
-    filter.parameters = object({ age: { ...integer, maximum: 60 } });
-    filter.conversions = [{ path: ['age'], value: { op: 'multiply', args: [{ param: ['age'] }, literal(10)] } }];
-    return { functions: {}, definition: {
-        format: 1, name: 'shop', updates: ['after'], access: [], views: {}, functions: {}, rules: [], constraints: [],
-        initial: { open: true, editing: false, minimum: 20, pending: 1, day: 0 },
-        schema: object({ open: { type: 'boolean' }, editing: { type: 'boolean' }, minimum: integer, pending: integer, day: integer }),
-        actions: [filter, action('receive', 'pending', literal(2), field('open')), action('close', 'open', literal(false)),
-            action('reply', 'pending', literal(0)), action('advance', 'day', literal(1))],
-    } };
-}
 const filter = { action: 'filter', params: { age: 4 } };
 const input = (action: string) => ({ action, params: {} });
 const step = (input: Json[], ...success: Expression[]) => ({ stage: 'after', input, expect: { success } });

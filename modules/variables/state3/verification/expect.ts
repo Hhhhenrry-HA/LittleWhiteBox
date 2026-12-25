@@ -31,6 +31,9 @@ function compare(expected: unknown, actual: unknown, key?: string): Status {
             if (pairs.some(([k]) => k !== 'kind' && !Object.hasOwn(fields, k))) {return 'mismatch';}
         }
         return pairs.length ? verdict(pairs.map(([k, v]): { status: Status } => {
+            if (k === 'exists' && (key === 'left' || key === 'right' || key === 'operand')) {
+                return { status: compare(v, 'value' in actual && actual.value !== undefined) };
+            }
             // Only a state-field operand has a time. explainCondition omits
             // the flag for a current read, while a parameter has no such flag.
             if (k === 'before' && (key === 'left' || key === 'right' || key === 'operand') && 'kind' in actual) {

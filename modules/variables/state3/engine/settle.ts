@@ -6,7 +6,7 @@ import { difference } from './difference.js';
 import { displayChanges } from './delta-view.js';
 import { digest } from '../definition/digest.js';
 import { EvaluationReads, observeState, type StateRead } from './evaluation-reads.js';
-import { inputFields, inspectInput, validateActionParameters } from './input.js';
+import { inputFields, inspectInput, validateActionParameters, type CheckItem } from './input.js';
 import { contributors, ValueOrigins } from './value-origins.js';
 import { assertOwnedRoots, validationFailures } from './validation.js';
 import { advanceRoles, bindAction, instances } from './bindings.js';
@@ -21,7 +21,7 @@ export const TRIGGER_ROUND_LIMIT = 1024;
 
 type Point = 'flush' | 'action' | 'trigger' | 'exit' | 'script';
 interface DraftOptions extends RunOptions {
-    checkItem?: (item: JsonObject) => void;
+    checkItem?: CheckItem;
 }
 interface SettlementOptions extends DraftOptions {
     existing?: Json; replaced?: Path[]; seedFields?: Path[];

@@ -14,7 +14,8 @@ import { openingInput, openingSeedFields } from '../definition/openings.js';
 import type { BeforeUpdate, Compiled, History, HostAdapter, Json, JsonObject, Receipt, Result, RunOptions, Snapshot, Success, SwipeRecord } from '../types.js';
 import { modelSource } from '../definition/stages.js';
 import { createExtensionRun, type ExtensionHost, type ExtensionBasis } from '../extensions/runtime.js';
-import { inspectInput } from '../engine/input.js';
+import { inspectInput, type CheckItem } from '../engine/input.js';
+import { savedBefore } from './before-result.js';
 
 interface StageOptions extends RunOptions { index?: number; replace?: boolean }
 interface ApplyOptions extends StageOptions { preview?: boolean; source?: string; beforeUpdate?: BeforeUpdate }
@@ -82,7 +83,7 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
         const receipt = makeReceipt({ before: snapshot.state, result, source, revision: history.revision + 1,
             retainParams: entries.some(entry => entry.beforeUpdate) });
         if (isPanelReceipt(receipt)) {result.changes = displayChanges(receipt.delta);}
-        if (beforeUpdate) {receipt.beforeUpdate = clone(beforeUpdate);}
+        if (beforeUpdate) {receipt.beforeUpdate = savedBefore(beforeUpdate);}
         const latest = index === records.length - 1;
         const updated = { ...clone(history), version };
         if (!latest) {updated.checkpoints = [];}
@@ -154,7 +155,7 @@ export function createSettlementService<S extends Snapshot>(adapter: HostAdapter
             reviewEntries: review ? reviewEntries(target) : undefined,
             ok: true as const, snapshot: clone(start), bundle: clone(compiled.bundle), roots: clone(history.roots), target: snapshot.target,
             assertCurrent: () => assertExecutionCurrent(), extensions,
-            async prepare(input: unknown, stage?: RunOptions['stage'], activeSignal?: AbortSignal, checkItem?: (item: JsonObject) => void) {
+            async prepare(input: unknown, stage?: RunOptions['stage'], activeSignal?: AbortSignal, checkItem?: CheckItem) {
                 const checked = inspectInput(clone(input), compiled, stage, checkItem);
                 if (!checked.ok) {return checked;}
                 try {

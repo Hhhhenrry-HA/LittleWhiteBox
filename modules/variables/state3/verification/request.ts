@@ -7,7 +7,7 @@ import { reject } from '../engine/diagnostics.js';
 export type Assertion = Expression | { path: Path; exists: boolean };
 // A check selects structural evidence. Display names, descriptions and the
 // player's denial message belong to the actual diagnostic, never the request.
-type ExpectedOperand = Partial<Omit<ConditionValue, 'name'>>;
+type ExpectedOperand = Partial<Pick<ConditionValue, 'kind' | 'path' | 'before'>> & ({ value?: Json; exists?: never } | { exists: boolean; value?: never });
 export type ExpectedCondition =
     | { kind?: 'comparison'; operator?: Comparison; left?: ExpectedOperand; right?: ExpectedOperand }
     | { kind?: 'any'; conditions?: ExpectedCondition[] }
@@ -43,7 +43,8 @@ const params = { type: 'object', minProperties: 1 };
 const parameter = record({ path: rootPath, keyword: name, params }, ['path', 'keyword']);
 const schemaIssue = record({ keyword: name, instancePath: { type: 'string' }, schemaPath: name, params }, ['keyword']);
 const operand = { ...record({ kind: { enum: ['parameter', 'field', 'value'] }, path: rootPath,
-    before: { type: 'boolean' }, value: {} }, []), minProperties: 1 };
+    before: { type: 'boolean' }, value: {}, exists: { type: 'boolean' } }, []),
+    minProperties: 1, not: { type: 'object', properties: { value: {}, exists: {} }, required: ['value', 'exists'] } };
 const condition = { $ref: '#/$defs/condition' };
 const boolean = { type: 'boolean' };
 export const conditionFields = {

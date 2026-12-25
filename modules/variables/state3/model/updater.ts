@@ -14,6 +14,7 @@ import { buildUpdateTask } from './prompts.js';
 import { SUBMIT_TOOL, checkOperands, needsModel } from './tools.js';
 import { variableModel } from '../../shared/model-selection.js';
 import { reject, diagnostic } from '../engine/diagnostics.js';
+import { diagnosticFacts } from '../engine/diagnostic-facts.js';
 import { modelSource } from '../definition/stages.js';
 import { compileDefinition } from '../definition/compile.js';
 import { digest } from '../definition/digest.js';
@@ -28,14 +29,13 @@ export interface Review {
     confirm(preview: Success, findings: string, signal: AbortSignal, hasProposal: boolean): Promise<boolean>;
 }
 
-function decodeWrite(response: AgentChatResult): Record<string, unknown> {
+function writeArguments(response: AgentChatResult) {
     if (response.truncated || response.completion !== 'complete') {reject('model-submission', { reason: 'truncated', completion: response.completion, truncated: response.truncated, response: response.text });}
     if (!response.toolCalls?.length && !response.text?.trim()) {reject('model-submission', { reason: 'empty-response' });}
     const calls = (response.toolCalls ?? []).filter(call => !handoffReceipt(call.name));
     if (calls.length !== 1 || calls[0].name !== SUBMIT_TOOL) {reject('model-submission', {
         reason: !calls.length && response.toolCalls?.length ? 'repeated-handoff' : 'missing-write' });}
-    try { return JSON.parse(calls[0].arguments); }
-    catch (error) { reject('model-submission', { reason: 'invalid-json', arguments: calls[0].arguments, cause: diagnostic(error) }); }
+    return calls[0].arguments;
 }
 
 function parseWrite(args: Record<string, unknown>, draft: Draft | undefined, review: boolean): Submission {
@@ -51,6 +51,14 @@ function parseWrite(args: Record<string, unknown>, draft: Draft | undefined, rev
 }
 
 function correctionGuidance(issue: Diagnostic) {
+    if (issue.reason === 'invalid-json') {
+        return [
+            'The previous write failed JSON parsing before any rules ran. errors[0].arguments is the malformed text.',
+            'Rebuild the full argument object as valid JSON. Check quoting, escapes, commas and matching brackets around the zero-based syntax.offset.',
+            issue.syntax?.field === 'input_json' && 'The error is inside input_json. Serialize the corrected object once as the string value of that field.',
+            issue.syntax?.repeat && 'This syntax error recurred. Reconstruct the affected value from the task before serializing it.',
+        ].filter(Boolean).join(' ');
+    }
     if (issue.reason === 'missing-findings') {return 'Include your comparison in findings before state, even when no correction is needed.';}
     if (issue.reason === 'repeated-handoff') {return 'The four handoff steps are complete. Submit write now.';}
     if (issue.reason === 'missing-no-change-reason') {return 'Recheck all events and update conditions. If nothing changes, explain why in noChangeReason.';}
@@ -66,7 +74,10 @@ async function modelRequest<T>(request: () => Promise<T>): Promise<T> {
 }
 
 function correctionErrors(result: Failure): unknown[] {
-    const project = ({ actionTitle: _title, operation: _operation, origin: _origin, blame: _blame, ...detail }: Diagnostic) => detail;
+    const project = (issue: Diagnostic) => {
+        const { actionTitle: _title, operation: _operation, origin: _origin, blame: _blame, ...detail } = diagnosticFacts(issue);
+        return detail;
+    };
     if (!result.items) {return result.diagnostics.map(project);}
     const diagnostics = result.diagnostics.filter(issue => issue.operation === undefined).map(project);
     return [{ items: result.items.map(({ item, status, diagnostics }, index) => ({ index, item, status,
@@ -88,7 +99,8 @@ export function createState3Updater({ service, adapter, available, idle, changed
     let active: UpdateTask | undefined, phase = 'ready';
     // An interrupted calculation keeps its current run, including already acquired
     // facts. Cancel, context changes and a new update release this in-memory slot.
-    let pending: { submission: Submission; stage: UpdateStage; index: number; inputDigest: string; staged: Awaited<ReturnType<SettlementService['stage']>> } | undefined;
+    type Staged = Awaited<ReturnType<SettlementService['stage']>>;
+    let pending: { submission: Submission; stage: UpdateStage; index: number; inputDigest: string; staged: Staged; requests: number } | undefined;
     const correctable = (result: Result) => !result.ok && result.diagnostics.length > 0 && result.diagnostics.every(issue => {
         if (issue.blame !== undefined) {return issue.blame === 'input';}
         return [
@@ -246,7 +258,21 @@ export function createState3Updater({ service, adapter, available, idle, changed
                     if (!review && !result.ok && !signal.aborted) {observe?.(target, { point, result });}
                     return result;
                 };
-                const finish = async (staged: Awaited<ReturnType<SettlementService['stage']>>, submission: Submission, inputDigest: string): Promise<Result> => {
+                const isRefusal = (result: Failure) => stage === 'before' && result.diagnostics.length > 0
+                    && result.diagnostics.every(issue => issue.code === 'action-precondition');
+                const complete = async (result: Result, { staged, inputDigest }: { staged: Staged; inputDigest: string }) => {
+                    // No correction remains on a local retry. A gameplay refusal
+                    // still belongs to the USER receipt and can continue prose.
+                    if (!result.ok && isRefusal(result)) {
+                        signal.throwIfAborted(); setPhase('saving');
+                        const recorded = await confirmSave(await staged.recordBefore({ inputDigest, outcome: 'rejected', diagnostics: result.diagnostics }));
+                        if (result.extensions) {recorded.extensions = result.extensions;}
+                        result = recorded;
+                    }
+                    setPhase(result.ok ? result.saved === false ? 'unsaved' : 'success' : 'failed');
+                    return details(result);
+                };
+                const finish = async (staged: Staged, submission: Submission, inputDigest: string): Promise<Result> => {
                     const input = submission.state;
                     const assertReviewed = () => {
                         signal.throwIfAborted(); staged.assertCurrent();
@@ -273,7 +299,8 @@ export function createState3Updater({ service, adapter, available, idle, changed
                         if (!retries.environmentFailure(preview) || !retries.calculate(execution, preview.diagnostics[0])) {break;}
                     }
                     if (retries.environmentFailure(preview)) {
-                        if (!review) {pending = { submission: structuredClone(submission), stage, index: target, inputDigest, staged };}
+                        if (!review) {pending = { submission: structuredClone(submission), stage, index: target, inputDigest, staged,
+                            requests: retry?.requests ?? retries.sends };}
                         return preview;
                     }
                     if (!preview.ok) {return preview;}
@@ -300,17 +327,15 @@ export function createState3Updater({ service, adapter, available, idle, changed
                     observe?.(target, { staged });
                     submitted(retry.submission);
                     const result = checked(await finish(staged, retry.submission, retry.inputDigest));
-                    setPhase(result.ok ? result.saved === false ? 'unsaved' : 'success' : 'failed');
-                    return result;
+                    if (result.extensions) {result.extensions.modelRequests = retry.requests;}
+                    return await complete(result, retry);
                 }
                 const prepared = await prepare(stage, target, signal, own.origin, review);
                 if (!review) {observe?.(target, { staged: prepared.staged });}
                 if (!prepared.task) {
                     const submission = { state: [], local: true };
                     submitted(submission);
-                    const result = checked(await finish(prepared.staged, submission, prepared.inputDigest));
-                    setPhase(result.ok ? result.saved === false ? 'unsaved' : 'success' : 'failed');
-                    return result;
+                    return await complete(checked(await finish(prepared.staged, submission, prepared.inputDigest)), prepared);
                 }
                 // A local retry must never fall through to a paid session if its input expired.
                 if (localOnly) {reject('stale-target');}
@@ -381,40 +406,46 @@ export function createState3Updater({ service, adapter, available, idle, changed
                     const rejected = !response ? retries.rejectedCall : undefined;
                     const previous = draft;
                     draft = undefined;
-                    let validate = rejected?.validate;
+                    const decoded = rejected && 'args' in rejected ? rejected : undefined;
+                    let validate = decoded?.validate;
+                    // Parser messages can quote private values. Both the message
+                    // and the original text belong only to the next correction.
+                    let invalid: { arguments: string; cause: { errorName: unknown; message?: string } } | undefined;
                     try {
-                        if (!response && rejected?.name !== SUBMIT_TOOL) {reject('model-submission', { reason: 'invalid-arguments' });}
-                        const args = response ? decodeWrite(response) : rejected!.args;
+                        let args: Record<string, unknown>;
+                        if (decoded?.name === SUBMIT_TOOL) {args = decoded.args;}
+                        else {
+                            const raw = response ? writeArguments(response) : rejected?.name === SUBMIT_TOOL ? rejected.malformed?.raw : undefined;
+                            if (raw === undefined) {reject('model-submission', { reason: 'invalid-arguments' });}
+                            try {args = JSON.parse(raw);}
+                            catch (error) {
+                                const { errorName, message } = diagnostic(error);
+                                invalid = { arguments: raw, cause: { errorName, message } };
+                                reject('model-submission', { reason: 'invalid-json', syntax: retries.syntax(raw, rejected?.malformed?.field) });
+                            }
+                        }
                         submission = parseWrite(args, previous, !!review);
                         // Include decoded writes rejected by the tool schema before calculation.
                         submitted(submission);
                         if (review && !submission.findings) {reject('model-submission', { reason: 'missing-findings' });}
                         if (!review && !submission.state.length && !submission.noChangeReason) {reject('model-submission', { reason: 'missing-no-change-reason' });}
-                        if (rejected && !rejected.validate({ ...args, state: [] })) {reject('model-submission', { reason: 'invalid-arguments' });}
+                        if (decoded && !decoded.validate({ ...args, state: [] })) {reject('model-submission', { reason: 'invalid-arguments' });}
                         if (Object.hasOwn(args, 'patch')) {validate ??= previous?.validate;}
-                        preview = validate && (rejected || !validate(submission))
-                            ? rejectedSubmission(submission, validate, service.compiled(prepared.staged), stage)
-                            : await finish(prepared.staged, submission, prepared.inputDigest);
+                        if (validate && (decoded || !validate(submission))) {
+                            const refusal = rejectedSubmission(submission, validate, service.compiled(prepared.staged), stage);
+                            point = refusal.point;
+                            preview = refusal.result;
+                        } else {preview = await finish(prepared.staged, submission, prepared.inputDigest);}
                     } catch (error) { signal.throwIfAborted(); preview = { ok: false, diagnostics: [diagnostic(error)] }; }
-                    if (preview.ok) {
-                        setPhase(preview.saved === false ? 'unsaved' : 'success');
-                        return detailed(preview);
-                    }
+                    if (preview.ok) {return await complete(preview, prepared);}
                     checked(preview);
-                    if (!correctable(preview)) { setPhase('failed'); return detailed(preview); }
-                    const precondition = stage === 'before' && preview.diagnostics.every(issue => issue.code === 'action-precondition');
-                    const rejectedAction = precondition && preconditionRetried;
-                    if (rejectedAction || !retries.correct(preview.diagnostics[0])) {
-                        if (rejectedAction) {
-                            signal.throwIfAborted(); setPhase('saving');
-                            const result = await confirmSave(await prepared.staged.recordBefore({ inputDigest: prepared.inputDigest, outcome: 'rejected', diagnostics: preview.diagnostics }));
-                            setPhase(result.saved === false ? 'unsaved' : 'success'); return detailed(result);
-                        }
-                        setPhase('failed'); return detailed(preview);
+                    const precondition = isRefusal(preview);
+                    if (!correctable(preview) || precondition && preconditionRetried || !retries.correct(preview.diagnostics[0])) {
+                        return await complete(preview, prepared);
                     }
                     preconditionRetried ||= precondition;
                     const issue = preview.diagnostics[0];
-                    const errors = correctionErrors(preview);
+                    const errors = invalid ? [{ ...issue, ...invalid }] : correctionErrors(preview);
                     // Only an invalid edit instruction leaves its target intact.
                     // A decoded replacement or merge owns its explanation errors too.
                     if (previous && !submission && issue.reason === 'invalid-patch') {
@@ -424,7 +455,7 @@ export function createState3Updater({ service, adapter, available, idle, changed
                         draft = { id: ++draftNumber, items: preview.items.map(item => item.item), errors, validate };
                         task = revisionTask(base, draft, !!review);
                     } else {
-                        const raw = submission ?? (response && !Object.hasOwn(issue, 'actual') && !Object.hasOwn(issue, 'arguments')
+                        const raw = submission ?? (response && !invalid && !Object.hasOwn(issue, 'actual')
                             ? { text: response.text, toolCalls: response.toolCalls, completion: response.completion } : undefined);
                         task = correctionTask(base, raw, errors, 'state', correctionGuidance(issue));
                     }

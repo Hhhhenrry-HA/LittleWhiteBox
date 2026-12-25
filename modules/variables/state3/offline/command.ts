@@ -23,7 +23,8 @@ export async function runCommand(args: string[]) {
         if (positionals.length !== counts[command] || (command !== 'try' && Object.keys(values).length)) {throw new Error(C.arguments);}
         if (command === 'schema') {return { ok: true, format: FORMAT, cardExtension: CARD_EXTENSION, definition: definitionSchema };}
         if (command === 'replay') {
-            const report = await replayRecord(parseFailureFile(await readFile(source, 'utf8')));
+            const record = parseFailureFile(await readFile(source, 'utf8'));
+            const report = await replayRecord(record, record.bundle);
             return { ok: report.status === 'reproduced', ...report };
         }
         if (command === 'init') {

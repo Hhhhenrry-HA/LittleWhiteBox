@@ -4,6 +4,7 @@ import type { ValueOrigins } from './engine/value-origins.js';
 import type { EvaluationReads } from './engine/evaluation-reads.js';
 import type { StoredDelta } from './engine/difference.js';
 import type { createFunctionRunner } from './engine/functions.js';
+import type { JsonSyntax } from './model/json-syntax.js';
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type JsonObject = { [key: string]: Json };
@@ -86,15 +87,15 @@ export type Operation = ({ op: 'set'; path: Path; value: Json } | { op: 'remove'
 export interface Source { kind: 'init' | 'input' | 'action' | 'derive' | 'correct' | 'trigger' | 'script'; id?: string; title?: string; description?: string }
 export interface Change { path: Path; before?: Json; after?: Json; removed: boolean }
 export type Comparison = 'eq' | 'ne' | 'lt' | 'lte' | 'gt' | 'gte';
-export interface ConditionValue { kind: 'field' | 'parameter' | 'value'; name?: string; path?: Path; before?: boolean; value?: Json }
+export interface ConditionValue { kind: 'field' | 'parameter' | 'value'; name?: string; path?: Path; before?: boolean; value?: Json; omitted?: true }
 export interface Denial { code: string; message: string }
 export interface EvaluatedValue { value?: Json; path?: Path; denial?: Denial }
 export type Condition = { kind: 'comparison'; operator: Comparison; left: ConditionValue; right: ConditionValue }
-    | { kind: 'any'; conditions: Condition[] }
+    | { kind: 'any'; conditions: Condition[]; omitted?: number }
     | { kind: 'function'; id: string; description: string; expected: boolean; denial?: Denial }
     | { kind: 'value'; operand: ConditionValue; expected: boolean };
 export interface ParameterIssue { keyword: string; path: Path; name: string; params: Record<string, unknown> }
-export interface Diagnostic { code: string; message?: string; path?: unknown; rule?: string; actionTitle?: string; condition?: Condition; parameters?: ParameterIssue[]; [key: string]: unknown }
+export interface Diagnostic { code: string; message?: string; path?: unknown; rule?: string; actionTitle?: string; condition?: Condition; parameters?: ParameterIssue[]; syntax?: JsonSyntax; [key: string]: unknown }
 /** Only emitted by authoring checks. References into the definition, never saved world values. */
 export interface Finding {
     finding: 'error' | 'conflict' | 'risk';

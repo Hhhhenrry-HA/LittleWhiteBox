@@ -14,7 +14,7 @@ import { showProcess, showProgress } from './settlement-progress.js';
 import { outcome, retryControl } from './result-outcome.js';
 import type { Timeline } from '../runtime/reply-tasks.js';
 import type { FailureSlot } from '../runtime/failure-slot.js';
-import { failureTools } from './failure-tools.js';
+import { investigateButton } from './failure-tools.js';
 
 export interface FloorResult {
     index: number; result: Result; stage?: UpdateStage; edited?: boolean; firstUpdate?: boolean; localRetry?: boolean;
@@ -82,7 +82,10 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
         const previousScroll = main.scrollTop;
         main.replaceChildren(); process.replaceChildren();
         const item = results.find(item => item.index === selected);
-        const task = selected === undefined ? undefined : tasks.get(selected);
+        const info = failures?.listFailures()[0];
+        const authorScene = author && !check && standalone && info && failures?.owns(standalone) ? info : undefined;
+        const task = selected !== undefined ? tasks.get(selected) : authorScene
+            ? [...tasks.values()].find(entry => entry.failureId === authorScene.id) : undefined;
         const stage = item?.stage ?? task?.stage ?? (selected === undefined ? undefined : history?.stage(selected));
         let result = selected === undefined ? standalone : item?.result;
         if (history && selected !== undefined && !isLatest(selected, stage) && (!task || task.finished)) {
@@ -112,7 +115,6 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
             ? JSON.stringify([selected, result.receipt.id, result.receipt.revision, result.saved, task?.steps.length]) : undefined;
         const retained = key && previous?.dataset.receipt === key;
         const output = retained ? previous! : element('section');
-        output.querySelector('.lwb-state3-failure-files')?.remove();
         output.querySelector('.lwb-state3-actions')?.remove();
         if (key) {output.dataset.receipt = key;}
         if (check) {showCheck(output, result);}
@@ -122,19 +124,14 @@ export function createResultDialog(api: State3Api, confirmReplacement: (index: n
             showExtensionDetails(output, result.extensions);
         }
         const actions = element('div', undefined, 'lwb-state3-actions');
-        const { failure: recordedFailure, unsaved } = outcome(result, task);
-        const issues = recordedFailure?.diagnostics ?? result.diagnostics;
+        const { failure: recordedFailure, rejection, unsaved } = outcome(result, task);
+        const issues = (recordedFailure ?? rejection)?.diagnostics ?? result.diagnostics;
         const review = check && result.ok && !!result.warnings?.length;
-        const info = failures?.listFailures()[0];
-        const attached = info && !check && (task?.failureId === info.id || author && failures?.owns(result));
+        const attached = info && !check && (task?.failureId === info.id || authorScene);
         if (failures && info && attached) {
-            const { ask, files } = failureTools(failures, info, api, button, () => dialog.close(), author ? editableDraft : undefined);
-            actions.append(ask);
-            const detail = element('details', undefined, 'lwb-state3-failure-files');
-            detail.append(element('summary', COPY.failureTools), element('small', COPY.failureHelp), files);
-            output.append(detail);
+            actions.append(investigateButton(failures, info, api, button, () => dialog.close(), author ? editableDraft : undefined));
         }
-        if (author && (review || !result.ok || recordedFailure || issues.some(issue => issue.code === 'extension-after-failed'))) {
+        if (author && (review || !result.ok || recordedFailure || rejection || issues.some(issue => issue.code === 'extension-after-failed'))) {
             if (again) {actions.append(again);}
             const failed = result.extensions?.calls.find(call => call.error);
             if (failed) {actions.append(button(EXTENSION_COPY.retest, async () => {

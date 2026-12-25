@@ -21,9 +21,11 @@ export function issueSummary(issue: Diagnostic, definition?: Definition) {
 // marker for a before update does not turn the settlement into a success.
 export function outcome(result?: Result, task?: Timeline, historicalBefore?: BeforeUpdate) {
     const before = result?.ok ? result.receipt?.beforeUpdate : historicalBefore;
-    const failure = result && !result.ok ? result : before?.outcome === 'failed' ? task?.failure ?? before : undefined;
+    const liveFailure = task?.archived ? undefined : task?.failure;
+    const failure = result && !result.ok ? result : before?.outcome === 'failed' ? liveFailure ?? before : undefined;
+    const rejection = before?.outcome === 'rejected' ? task?.rejection ?? before : undefined;
     const unsaved = result?.ok && result.saved === false;
-    const issue = failure?.diagnostics[0];
+    const issue = (failure ?? rejection)?.diagnostics[0];
     const cancelled = issue?.code === 'cancelled';
     const kind = task?.unchanged?.kind;
     const unchanged = kind && kind !== 'empty'
@@ -49,7 +51,7 @@ export function outcome(result?: Result, task?: Timeline, historicalBefore?: Bef
     const warning = unsaved || before?.outcome === 'rejected' || result?.ok && (result.restoration?.length || result.diagnostics.length);
     const applied = result?.ok && result.committed && !result.rolledBack && !['skipped', 'undone'].includes(before?.outcome ?? '');
     const tone = failure && !cancelled ? 'failure' : warning ? 'warning' : applied ? 'success' : 'neutral';
-    return { title: title(), issue, failure, cancelled, unsaved, tone };
+    return { title: title(), issue, failure, rejection, cancelled, unsaved, tone };
 }
 
 export function resultLabel(result?: Result, task?: Timeline, historicalBefore?: BeforeUpdate) {
@@ -61,14 +63,13 @@ export function retryControl(result: Result | undefined, task: Timeline | undefi
     const { failure, issue, unsaved } = outcome(result, task);
     if (unsaved || !pending && !failure) {return;}
     const local = pending || localStage;
-    const hint = localStage ? undefined : pending ? COPY.retryLocal : COPY.retryCost;
     return {
         options: { localOnly: local },
         key: local ? 'retryCalculation' as const : 'retryAi' as const,
-        hint,
+        hint: pending && !localStage ? COPY.retryLocal : undefined,
         confirm(stillPending: boolean) {
             if (pending !== stillPending) {return false;}
-            return local || globalThis.confirm(issue?.code === 'model-delivery-unknown' ? COPY.uncertainRetry : COPY.confirmRetry);
+            return local || issue?.code !== 'model-delivery-unknown' || globalThis.confirm(COPY.uncertainRetry);
         },
     };
 }
