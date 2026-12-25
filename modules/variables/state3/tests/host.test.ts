@@ -146,7 +146,8 @@ function runtimeHarness(bundle: Bundle | null = equipmentExample(), initialMode 
         window: {} as { LWB_StateV3: State3Api },
     };
     const runtime = runInNewContext(source('index.ts') + '\ninitState3(); ({cleanupState3})', env);
-    return { ...h, api: env.window.LWB_StateV3, failures, handlers, preferences, selector, started, finish, fail, emitted, resumed, macroVersions,
+    const api: State3Api = env.window.LWB_StateV3;
+    return { ...h, api, failures, handlers, preferences, selector, started, finish, fail, emitted, resumed, macroVersions,
         answers, captures, captureLimits, requestStates, rollbackTargets,
         interruptCapture(count = 1) {interruptions = count;}, generating(value: boolean) {generating = value;},
         setRemote(card: typeof remoteCard) {remoteCard = structuredClone(card);},
