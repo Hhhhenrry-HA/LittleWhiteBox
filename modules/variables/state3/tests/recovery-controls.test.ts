@@ -102,7 +102,7 @@ test('before, after and historical controls distinguish quota from throttling wi
     assert.ok(dialog.textContent!.includes('Example · Model'));
     for (const detail of dialog.querySelectorAll<HTMLDetailsElement>('main details')) {
         detail.open = true;
-        detail.dispatchEvent(new Event('toggle'));
+        detail.dispatchEvent(new document.defaultView!.Event('toggle'));
     }
     assert.ok(dialog.textContent!.includes(message));
     assert.equal(retries, 0);
