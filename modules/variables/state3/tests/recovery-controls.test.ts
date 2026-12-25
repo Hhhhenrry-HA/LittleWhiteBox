@@ -100,6 +100,10 @@ test('before, after and historical controls distinguish quota from throttling wi
     const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-floor="2"] button')];
     buttons.find(node => node.textContent === COPY.floorButtons.result)!.click(); await Promise.all(tasks);
     assert.ok(dialog.textContent!.includes('Example · Model'));
+    for (const detail of dialog.querySelectorAll<HTMLDetailsElement>('main details')) {
+        detail.open = true;
+        detail.dispatchEvent(new Event('toggle'));
+    }
     assert.ok(dialog.textContent!.includes(message));
     assert.equal(retries, 0);
     render(4);
