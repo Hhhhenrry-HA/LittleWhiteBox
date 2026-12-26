@@ -2,6 +2,14 @@
 
 安装用户直接使用仓库内的产物，无须安装 Node 或自行编译。
 
+## 从独立仓库开发与分发
+
+1. 安装 Git 和 Node.js 24。独立克隆插件后，在插件根目录执行 `npm ci` 和 `npm test -- standalone`。浏览器用例需要 Chrome 或 Chromium，可用 `LWB_TEST_CHROMIUM` 指定可执行文件。
+2. 构建时，将插件放在官方 SillyTavern 的 `public/scripts/extensions/third-party/LittleWhiteBox` 目录下。建议使用 [参考版本](../host/official.json) 对应的干净检出，保留酒馆文件原样。进入插件目录执行 `npm ci`、`npm run build`，再用 `npm run check` 验收。
+3. 将改动和本次生成的全部安装产物一起提交。默认的 GitHub Actions 会检查提交中的文件；可以直接在自己的仓库创建版本标签和 Release。安装时填写自己仓库的地址。发布到自己的仓库无需设置额外的 Git 远端或交付变量。
+
+后端执行包内容未变时，构建会复用随包签名。需要分发自行修改的后端执行包时，请使用自己的签名密钥，并为用户提供信任相应公钥的匹配后端，详见[后端构建说明](../../server-plugin/littlewhitebox-server/README.md)。不要把私钥加入仓库。
+
 ## 按影响范围验收
 
 | 场景 | 执行方式 |

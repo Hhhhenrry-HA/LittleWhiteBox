@@ -1,5 +1,5 @@
 {
-  "buildId": "1268a4087d23296c2907",
+  "buildId": "a77254c118033d662522",
   "entries": {
     "apps/assistant": {
       "file": "apps/assistant-DMmRkGpd.js",
@@ -20,7 +20,7 @@
       "css": []
     },
     "apps/ena-planner": {
-      "file": "apps/ena-planner-DkmK5NWk.js",
+      "file": "apps/ena-planner-yopFuV-A.js",
       "css": [
         "assets/settings-ui-BTCFlfxm.css"
       ]
@@ -202,9 +202,10 @@
       "dynamicImports": [],
       "css": []
     },
-    "apps/ena-planner-DkmK5NWk.js": {
+    "apps/ena-planner-yopFuV-A.js": {
       "imports": [
         "shared/identifier-BmY7aKNz.js",
+        "shared/ena-planner-messages-By72QjSD.js",
         "shared/settings-ui-CFYmW4L1.js"
       ],
       "dynamicImports": [],
@@ -472,6 +473,7 @@
         "shared/catalog-DHF2x-V2.js",
         "shared/api-6lO9zL7l.js",
         "shared/catalog-BxtwmP3i.js",
+        "shared/ena-planner-messages-By72QjSD.js",
         "shared/public-api-n8FytY5i.js",
         "shared/docs-url-IvGWwRmu.js",
         "shared/tasks-BB88h5aH.js",
@@ -1838,6 +1840,11 @@
       "css": []
     },
     "shared/emotion-BLTh6-kL.js": {
+      "imports": [],
+      "dynamicImports": [],
+      "css": []
+    },
+    "shared/ena-planner-messages-By72QjSD.js": {
       "imports": [],
       "dynamicImports": [],
       "css": []

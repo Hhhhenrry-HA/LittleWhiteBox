@@ -210,7 +210,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/api-presets.md",
       "relativePath": "docs/user/api-presets.md",
       "extension": ".md",
-      "sizeBytes": 7708
+      "sizeBytes": 7723
     },
     {
       "source": "littlewhitebox",
@@ -245,7 +245,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/ena-planner.md",
       "relativePath": "docs/user/ena-planner.md",
       "extension": ".md",
-      "sizeBytes": 8212
+      "sizeBytes": 7921
     },
     {
       "source": "littlewhitebox",
@@ -7658,7 +7658,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/ena-planner/ena-planner-copy.js",
       "relativePath": "modules/ena-planner/ena-planner-copy.js",
       "extension": ".js",
-      "sizeBytes": 1094
+      "sizeBytes": 1246
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/ena-planner/ena-planner-editor.js",
+      "relativePath": "modules/ena-planner/ena-planner-editor.js",
+      "extension": ".js",
+      "sizeBytes": 9672
     },
     {
       "source": "littlewhitebox",
@@ -7693,14 +7700,14 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/ena-planner/ena-planner-messages.js",
       "relativePath": "modules/ena-planner/ena-planner-messages.js",
       "extension": ".js",
-      "sizeBytes": 359
+      "sizeBytes": 740
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/ena-planner/ena-planner-page.js",
       "relativePath": "modules/ena-planner/ena-planner-page.js",
       "extension": ".js",
-      "sizeBytes": 19687
+      "sizeBytes": 9600
     },
     {
       "source": "littlewhitebox",
@@ -7721,7 +7728,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/ena-planner/ena-planner-prompt-migration.js",
       "relativePath": "modules/ena-planner/ena-planner-prompt-migration.js",
       "extension": ".js",
-      "sizeBytes": 991
+      "sizeBytes": 1149
     },
     {
       "source": "littlewhitebox",
@@ -7742,28 +7749,28 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/ena-planner/ena-planner.css",
       "relativePath": "modules/ena-planner/ena-planner.css",
       "extension": ".css",
-      "sizeBytes": 21597
+      "sizeBytes": 10679
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/ena-planner/ena-planner.html",
       "relativePath": "modules/ena-planner/ena-planner.html",
       "extension": ".html",
-      "sizeBytes": 9220
+      "sizeBytes": 8706
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/ena-planner/ena-planner.js",
       "relativePath": "modules/ena-planner/ena-planner.js",
       "extension": ".js",
-      "sizeBytes": 27531
+      "sizeBytes": 25978
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/ena-planner/tests/context.test.js",
       "relativePath": "modules/ena-planner/tests/context.test.js",
       "extension": ".js",
-      "sizeBytes": 3622
+      "sizeBytes": 5463
     },
     {
       "source": "littlewhitebox",
