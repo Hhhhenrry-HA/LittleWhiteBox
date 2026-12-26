@@ -224,7 +224,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/card-gallery.md",
       "relativePath": "docs/user/card-gallery.md",
       "extension": ".md",
-      "sizeBytes": 11356
+      "sizeBytes": 11732
     },
     {
       "source": "littlewhitebox",
@@ -3318,7 +3318,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-gallery/controls.js",
       "relativePath": "modules/card-gallery/controls.js",
       "extension": ".js",
-      "sizeBytes": 4939
+      "sizeBytes": 5886
     },
     {
       "source": "littlewhitebox",
@@ -3353,7 +3353,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-gallery/gallery.css",
       "relativePath": "modules/card-gallery/gallery.css",
       "extension": ".css",
-      "sizeBytes": 8810
+      "sizeBytes": 18784
     },
     {
       "source": "littlewhitebox",
@@ -3361,6 +3361,13 @@
       "relativePath": "modules/card-gallery/host.js",
       "extension": ".js",
       "sizeBytes": 3374
+    },
+    {
+      "source": "littlewhitebox",
+      "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-gallery/icons.js",
+      "relativePath": "modules/card-gallery/icons.js",
+      "extension": ".js",
+      "sizeBytes": 1910
     },
     {
       "source": "littlewhitebox",
@@ -3388,7 +3395,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-gallery/model.js",
       "relativePath": "modules/card-gallery/model.js",
       "extension": ".js",
-      "sizeBytes": 7884
+      "sizeBytes": 7896
     },
     {
       "source": "littlewhitebox",
@@ -3402,7 +3409,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-gallery/preview.js",
       "relativePath": "modules/card-gallery/preview.js",
       "extension": ".js",
-      "sizeBytes": 6578
+      "sizeBytes": 7300
     },
     {
       "source": "littlewhitebox",
@@ -3444,7 +3451,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-gallery/sources.js",
       "relativePath": "modules/card-gallery/sources.js",
       "extension": ".js",
-      "sizeBytes": 5580
+      "sizeBytes": 5853
     },
     {
       "source": "littlewhitebox",
@@ -3500,7 +3507,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/card-gallery/ui.js",
       "relativePath": "modules/card-gallery/ui.js",
       "extension": ".js",
-      "sizeBytes": 41690
+      "sizeBytes": 46133
     },
     {
       "source": "littlewhitebox",

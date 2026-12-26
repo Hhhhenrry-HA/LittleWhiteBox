@@ -1,8 +1,8 @@
 {
-  "buildId": "9dc996a8351ebccd21ac",
+  "buildId": "1268a4087d23296c2907",
   "entries": {
     "apps/assistant": {
-      "file": "apps/assistant-B4nk3wWD.js",
+      "file": "apps/assistant-DMmRkGpd.js",
       "css": []
     },
     "apps/debug-panel": {
@@ -102,7 +102,7 @@
     }
   },
   "resources": {
-    "apps/assistant-B4nk3wWD.js": {
+    "apps/assistant-DMmRkGpd.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/build-assets-CzCSC94G.js",
@@ -146,7 +146,7 @@
         "shared/contract-CsRAcYTY.js",
         "shared/image-tools-BGagCdo6.js",
         "shared/web-results-Dj5TmeS5.js",
-        "shared/controls-DXHUiRSb.js",
+        "shared/controls-BNeIcBra.js",
         "shared/message-markdown-BtMeLxZ9.js",
         "shared/recovery-DMCTKLP_.js",
         "shared/image-gestures-C0YtCs90.js",
@@ -411,7 +411,7 @@
         "shared/host-request-headers-B0Lsctxz.js",
         "shared/tool-result-contract-Bs-oNKlO.js",
         "shared/summary-request-BEoNm-YG.js",
-        "shared/assistant-BSf4LSB1.js",
+        "shared/assistant-CW_BpTlq.js",
         "shared/workspace-repository-kazuMOV-.js",
         "shared/protocol-B-qCFtoG.js",
         "shared/vertex-config-1ty2Chil.js",
@@ -423,7 +423,7 @@
         "shared/protocol-DKBP4K0d.js",
         "shared/sillytavern-generation-state-B-nb3zPc.js",
         "shared/sheet-copy-Cg4mGTK5.js",
-        "shared/state3-BVtdILMZ.js",
+        "shared/state3-BBtGjfhU.js",
         "shared/after-ai-gate-D8nTgk4z.js",
         "shared/execution-BEDr38Au.js",
         "shared/catalog-DUirng2L.js",
@@ -474,21 +474,21 @@
         "shared/catalog-BxtwmP3i.js",
         "shared/public-api-n8FytY5i.js",
         "shared/docs-url-IvGWwRmu.js",
-        "shared/tasks-CCe1RwIK.js",
+        "shared/tasks-BB88h5aH.js",
         "shared/drawing-entry-Ci8reTN6.js",
-        "shared/gallery-BLVQtPgD.js",
-        "shared/controls-DXHUiRSb.js"
+        "shared/gallery-CycDyQrW.js",
+        "shared/controls-BNeIcBra.js"
       ],
       "dynamicImports": [
         "shared/gateway-B2V7p-nN.js",
         "shared/story-summary-OLCKvIJp.js",
-        "shared/assistant-BSf4LSB1.js",
+        "shared/assistant-CW_BpTlq.js",
         "shared/settings-repository-CTvdC8tL.js",
         "shared/provider-resolution-bStCLBD5.js",
         "shared/model-list-DuUQadIb.js",
         "shared/provider-config-CBw489vG.js",
         "shared/host-DjewXAhx.js",
-        "shared/ui-D02P5G8j.js",
+        "shared/ui-DeJ1XgUp.js",
         "shared/tavern-D1S_1q4k.js",
         "runtime/agent-core-DnDfvDQp.js",
         "shared/debug-panel-CKHP4ZDM.js"
@@ -1132,7 +1132,19 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/assistant-BSf4LSB1.js": {
+    "shared/assistant-CQrM4TK-.js": {
+      "imports": [
+        "shared/workspace-repository-kazuMOV-.js",
+        "shared/js-sha256-CjrkMIxL.js",
+        "shared/local-workspace-kernel-CNPOWH9C.js",
+        "shared/workspace-images-B7pUtwD_.js",
+        "shared/tasks-BB88h5aH.js",
+        "shared/release-review-CDq6vl-z.js"
+      ],
+      "dynamicImports": [],
+      "css": []
+    },
+    "shared/assistant-CW_BpTlq.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/constants-RJ4jNr01.js",
@@ -1167,7 +1179,7 @@
         "shared/jsapi-runtime-CJUKe35f.js",
         "shared/log-tool-D7aK-bLo.js",
         "shared/service-CE6cQtYb.js",
-        "shared/assistant-BT_yUpUW.js",
+        "shared/assistant-CQrM4TK-.js",
         "shared/service-BkSeciTf.js",
         "shared/host-F2FREeR4.js",
         "shared/recovery-DMCTKLP_.js",
@@ -1177,25 +1189,13 @@
         "shared/host-DjewXAhx.js",
         "shared/paths-5VtTviau.js",
         "shared/copy-CfrKV2gv.js",
-        "shared/state3-BVtdILMZ.js"
+        "shared/state3-BBtGjfhU.js"
       ],
       "css": []
     },
-    "shared/assistant-BT_yUpUW.js": {
+    "shared/assistant-Dq3GyyQI.js": {
       "imports": [
-        "shared/workspace-repository-kazuMOV-.js",
-        "shared/js-sha256-CjrkMIxL.js",
-        "shared/local-workspace-kernel-CNPOWH9C.js",
-        "shared/workspace-images-B7pUtwD_.js",
-        "shared/tasks-CCe1RwIK.js",
-        "shared/release-review-Uu9VewOW.js"
-      ],
-      "dynamicImports": [],
-      "css": []
-    },
-    "shared/assistant-C4qkAIwS.js": {
-      "imports": [
-        "shared/assistant-BSf4LSB1.js"
+        "shared/assistant-CW_BpTlq.js"
       ],
       "dynamicImports": [],
       "css": []
@@ -1588,7 +1588,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/controls-DXHUiRSb.js": {
+    "shared/controls-BNeIcBra.js": {
       "imports": [],
       "dynamicImports": [],
       "css": []
@@ -1972,9 +1972,9 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/gallery-BLVQtPgD.js": {
+    "shared/gallery-CycDyQrW.js": {
       "imports": [
-        "shared/tasks-CCe1RwIK.js"
+        "shared/tasks-BB88h5aH.js"
       ],
       "dynamicImports": [],
       "css": []
@@ -2935,10 +2935,10 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/release-review-Uu9VewOW.js": {
+    "shared/release-review-CDq6vl-z.js": {
       "imports": [
-        "shared/tasks-CCe1RwIK.js",
-        "shared/controls-DXHUiRSb.js"
+        "shared/tasks-BB88h5aH.js",
+        "shared/controls-BNeIcBra.js"
       ],
       "dynamicImports": [],
       "css": []
@@ -3369,7 +3369,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/state3-BVtdILMZ.js": {
+    "shared/state3-BBtGjfhU.js": {
       "imports": [
         "shared/rolldown-runtime-W-g5d7YK.js",
         "shared/preload-helper-BdDHxvum.js",
@@ -3405,13 +3405,13 @@
       ],
       "dynamicImports": [
         "shared/module-ES6BEMUI-CYMnblO_.js",
-        "shared/assistant-BSf4LSB1.js"
+        "shared/assistant-CW_BpTlq.js"
       ],
       "css": []
     },
-    "shared/state3-sZlhGWI4.js": {
+    "shared/state3-Bxbmyv1l.js": {
       "imports": [
-        "shared/state3-BVtdILMZ.js"
+        "shared/state3-BBtGjfhU.js"
       ],
       "dynamicImports": [],
       "css": []
@@ -3525,7 +3525,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/tasks-CCe1RwIK.js": {
+    "shared/tasks-BB88h5aH.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/abort-utils-C76zWFGO.js",
@@ -3537,7 +3537,7 @@
         "shared/save-timeout-D9Gz45hC.js",
         "shared/editor-fields-D622uZ_t.js",
         "shared/asset-image-DOdC_hO4.js",
-        "shared/controls-DXHUiRSb.js"
+        "shared/controls-BNeIcBra.js"
       ],
       "dynamicImports": [
         "shared/host-DjewXAhx.js"
@@ -3647,17 +3647,17 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/ui-D02P5G8j.js": {
+    "shared/ui-DeJ1XgUp.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/preview-image-url-NM3MsE8l.js",
         "shared/gallery-image-window-DYZDCjoT.js",
         "shared/sillytavern-generation-state-B-nb3zPc.js",
-        "shared/tasks-CCe1RwIK.js",
-        "shared/gallery-BLVQtPgD.js",
-        "shared/controls-DXHUiRSb.js",
+        "shared/tasks-BB88h5aH.js",
+        "shared/gallery-CycDyQrW.js",
+        "shared/controls-BNeIcBra.js",
         "shared/image-gestures-C0YtCs90.js",
-        "shared/release-review-Uu9VewOW.js"
+        "shared/release-review-CDq6vl-z.js"
       ],
       "dynamicImports": [
         "shared/workspace-repository-kazuMOV-.js",
