@@ -704,8 +704,9 @@ export function createChatUi(deps) {
             bottomFollowPending = false;
             // A render can run after the browser moved the chat but before its scroll event.
             pauseIfChatMovedUp(container);
-            if (state.autoScroll && container.isConnected && !atChatBottom(container)) {
-                container.scrollTop = container.scrollHeight;
+            if (state.autoScroll && container.isConnected) {
+                const bottom = Math.max(0, container.scrollHeight - container.clientHeight);
+                if (container.scrollTop !== bottom) container.scrollTop = bottom;
                 lastChatScrollTop = container.scrollTop;
             }
         });
