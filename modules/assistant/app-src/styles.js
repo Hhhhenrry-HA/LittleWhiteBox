@@ -114,6 +114,7 @@ export function injectAssistantStyles(rootId) {
             display: none;
         }
         .xb-assistant-settings-entries { display: flex; flex-direction: column; min-height: 0; }
+        [data-settings-home]:not([hidden]) + .xb-assistant-settings-entries { display: block; overflow: auto; padding-block: 4px; }
         .xb-assistant-settings-entries > div { display: flex; flex-direction: column; min-height: 0; }
         .xb-assistant-settings-entries > div > .xb-assistant-api-summary { margin: 2px 8px; width: calc(100% - 16px); }
         .xb-assistant-settings-entries > [hidden], .xb-assistant-settings-entries button[hidden],
@@ -124,7 +125,7 @@ export function injectAssistantStyles(rootId) {
             align-items: center;
             gap: 10px;
             width: 100%;
-            min-height: 44px;
+            min-height: 48px;
             padding: 6px 10px;
             border: 0;
             border-radius: 10px;
@@ -136,17 +137,25 @@ export function injectAssistantStyles(rootId) {
         }
         .xb-assistant-api-summary:hover,
         .xb-assistant-api-summary[aria-expanded="true"] { background: var(--xb-assistant-surface-muted); }
+        .xb-assistant-api-summary:disabled, .xb-service-header button:disabled { opacity: .52; cursor: default; }
         .xb-assistant-api-summary:focus-visible { outline: 2px solid var(--xb-assistant-accent); outline-offset: 1px; }
         .xb-assistant-api-summary-icon { display: inline-flex; flex: 0 0 auto; color: var(--xb-assistant-accent-strong); }
         .xb-assistant-api-summary-icon svg {
             width: 18px; height: 18px; fill: none; stroke: currentColor;
             stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
         }
-        .xb-assistant-api-summary-text { display: grid; min-width: 0; line-height: 1.35; }
+        .xb-assistant-api-summary-text {
+            display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+            flex: 1; gap: 14px; min-width: 0; line-height: 1.4;
+        }
         .xb-assistant-api-summary-text strong,
         .xb-assistant-api-summary-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .xb-assistant-api-summary-text strong { font-size: 13px; font-weight: 700; }
-        .xb-assistant-api-summary-text small { font-size: 12px; color: var(--xb-assistant-text-muted); }
+        .xb-assistant-api-summary-text strong { font-size: 14px; font-weight: 550; }
+        .xb-assistant-api-summary-text small { text-align: end; font-size: 13px; color: var(--xb-assistant-text-soft); }
+        .xb-assistant-api-summary::after, [data-service-list] button::after, [data-service-body] [data-edit-model]::after {
+            content: ''; width: 6px; height: 6px; margin-inline-end: 4px; flex: none; transform: rotate(-45deg);
+            border-right: 1.5px solid; border-bottom: 1.5px solid; color: var(--xb-assistant-text-muted);
+        }
         .xb-assistant-api-popover {
             position: absolute;
             z-index: 60;
@@ -164,28 +173,80 @@ export function injectAssistantStyles(rootId) {
             box-shadow: 0 16px 44px var(--xb-assistant-shadow);
         }
         .xb-assistant-api-popover[hidden] { display: none; }
+        [data-settings-save-status]:not([hidden]) {
+            display: flex; align-items: center; gap: 8px; justify-content: space-between;
+            flex: none; max-height: 20dvh; overflow: auto; padding: 10px 16px;
+            font-size: 13px; line-height: 1.45; color: var(--xb-assistant-text-soft); overflow-wrap: anywhere;
+            border-top: 1px solid var(--xb-assistant-border);
+        }
+        [data-settings-save-status].is-error { color: #ad4037; }
+        [data-recheck-save] {
+            flex: none; min-height: 38px; padding: 0 12px; border: none; border-radius: 8px;
+            background: var(--xb-assistant-accent-strong); color: var(--xb-assistant-surface); font: inherit; cursor: pointer;
+        }
         .xb-assistant-api-popover-header {
             display: flex; align-items: center; justify-content: space-between; gap: 12px;
             padding: 10px 10px 10px 16px;
             border-bottom: 1px solid var(--xb-assistant-border);
             font-size: 15px;
         }
-        .xb-assistant-api-popover-header .xb-assistant-text-button {
-            padding: 6px 9px;
-            border: 0;
-            border-radius: 6px;
-            background: transparent;
-            color: var(--xb-assistant-text-soft);
-            font: inherit;
-            font-size: 13px;
-            cursor: pointer;
-        }
-        .xb-assistant-api-popover-header .xb-assistant-text-button:hover {
-            background: var(--xb-assistant-surface-muted);
-            color: var(--xb-assistant-text);
-        }
         .xb-assistant-api-popover-body { min-height: 0; overflow: auto; padding: 14px 16px 16px; scroll-padding-block: 10px 56px; }
         .xb-assistant-api-popover-body .xb-model-footer { bottom: -16px; padding-bottom: 14px; }
+        .xb-assistant-api-popover-header .xb-assistant-chrome-button {
+            border: 0; border-radius: 9px; width: 40px; height: 40px;
+        }
+        .xb-assistant-settings-page > .xb-assistant-api-popover-header {
+            justify-content: start; gap: 4px; padding: 6px 8px;
+        }
+        .xb-assistant-api-popover-header > strong {
+            flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+        }
+        [data-service-more] { position: relative; }
+        [data-service-more] summary::-webkit-details-marker { display: none; }
+        [data-service-more] #xb-assistant-delete-service {
+            position: absolute; z-index: 1; top: 100%; right: 0; padding: 12px 18px; white-space: nowrap;
+            border: 1px solid var(--xb-assistant-border); border-radius: 10px; background: var(--xb-assistant-surface);
+            box-shadow: 0 5px 20px var(--xb-assistant-shadow);
+        }
+        [data-service-body][data-view="list"] { padding: 4px 8px; }
+        [data-service-list] button {
+            display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 13px 10px;
+            width: 100%; text-align: start; background: transparent; color: inherit; border: 0;
+            border-radius: 9px; font: inherit; line-height: 1.45; cursor: pointer; overflow-wrap: anywhere;
+        }
+        [data-service-list] button:hover { background: var(--xb-assistant-surface-soft); }
+        [data-service-list] strong { font-size: 14px; font-weight: 600; }
+        [data-service-list] small { font-size: 13px; color: var(--xb-assistant-text-soft); }
+        [data-service-list] button::after { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+        [data-service-body] .xb-model-services #xb-assistant-connection summary { gap: 12px; min-height: 44px; }
+        [data-service-body] #xb-assistant-connection summary > span:first-child { flex: none; }
+        [data-service-body] #xb-assistant-connection-label { text-align: end; overflow-wrap: anywhere; }
+        [data-service-body] .xb-model-list-head { border-top: 1px solid var(--xb-assistant-border); padding-top: 8px; }
+        [data-service-body] [data-add-options]:not([hidden]) {
+            display: flex; gap: 4px; align-items: center; min-height: 40px; font-weight: 600;
+        }
+        [data-add-options] svg { height: 16px; width: 16px; stroke: currentColor; stroke-width: 1.8; }
+        [data-service-body] #xb-assistant-service-models [data-edit-model] { min-height: 48px; padding-inline: 2px 4px; }
+        [data-service-body] .xb-model-services #xb-assistant-service-models [data-edit-model] span:first-child {
+            min-width: 0; flex: 1; opacity: 1;
+        }
+        [data-service-more] button, #xb-assistant-remove-model {
+            color: #ad4037; background: transparent; border: 0; font: inherit; min-height: 42px; cursor: pointer;
+        }
+        .xb-assistant-config [data-web-services] #xb-assistant-save-web {
+            min-height: 42px; background: var(--xb-assistant-accent-strong); color: var(--xb-assistant-surface);
+        }
+        @keyframes xb-settings-forward { from { opacity: .5; transform: translateX(12px); } }
+        @keyframes xb-settings-back { from { opacity: .5; transform: translateX(-12px); } }
+        @media (prefers-reduced-motion: no-preference) {
+            .xb-assistant-settings-page:not(#xb-assistant-api-popover, [hidden]),
+            [data-direction="forward"] :is([data-service-list], #xb-assistant-service-overview, #xb-assistant-model-editor):not([hidden]) {
+                animation: xb-settings-forward .16s ease-out;
+            }
+            [data-direction="back"] :is([data-service-list], #xb-assistant-service-overview):not([hidden]) {
+                animation: xb-settings-back .16s ease-out;
+            }
+        }
         .xb-assistant-compaction-field { display: grid; gap: 8px; font-size: 13px; }
         .xb-assistant-compaction-options:not([hidden]) { display: grid; gap: 12px; margin-top: 12px; }
         .xb-assistant-compaction-confirm p { line-height: 1.6; overflow-wrap: anywhere; }
@@ -342,6 +403,11 @@ export function injectAssistantStyles(rootId) {
             grid-template-columns: minmax(0, 1fr) auto;
             gap: 8px;
             align-items: center;
+        }
+        .xb-assistant-config .xb-assistant-inline-input > button {
+            min-height: var(--xb-assistant-control-size); padding-inline: 12px; font: inherit; cursor: pointer;
+            border: 1px solid var(--xb-assistant-border); color: var(--xb-assistant-text);
+            background: transparent; border-radius: 9px;
         }
         .xb-assistant-grow { min-width: 0; }
         .xb-assistant-checkbox-row {
@@ -2345,6 +2411,7 @@ export function injectAssistantStyles(rootId) {
             padding: 0 4px 8px;
         }
         .xb-assistant-chat-toast.visible { display: block; }
+        .xb-assistant-topbar:has(#xb-assistant-settings-menu:not([hidden])) ~ main .xb-assistant-chat-toast.is-saving { display: none; }
         @keyframes xb-assistant-spin {
             from { transform: rotate(0deg); }
             to { transform: rotate(360deg); }

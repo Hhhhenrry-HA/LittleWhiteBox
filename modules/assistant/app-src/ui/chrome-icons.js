@@ -21,6 +21,8 @@ const PATHS = {
     workspace: ['M3 4h18v16H3Z', 'M15 4v16'],
     folder: ['M3 7V4h6l2 3h10v13H3Z'],
     plug: ['M9 3v5m6-5v5M7 8h10v3a5 5 0 0 1-10 0V8Zm5 8v5'],
+    people: ['M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM3 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M17 5a4 4 0 0 1 0 7m1 2a5 5 0 0 1 3 5v1'],
+    globe: ['M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18Z'],
     compress: ['M5 3h14M5 21h14', 'M12 5v5m-3-3 3 3 3-3M12 19v-5m-3 3 3-3 3 3'],
     memory: ['M5 3h15v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z', 'M7 3v18M11 8h5M11 12h5'],
     file: ['M5 3h9l5 5v13H5Z', 'M14 3v5h5'],

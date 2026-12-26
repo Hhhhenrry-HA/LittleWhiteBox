@@ -51,6 +51,8 @@ Responsibilities:
 - `app-shell.js` 负责根级 markup
 - 输入栏与主助手请求共用 `mainModelId`，协议由供应商决定。快捷思考强度仅属于当前会话和当前模型，不回写模型默认值。
 - `app-chrome.js` 负责 toolbar、文件侧栏、compose 区、workspace chrome 等壳层 UI；`settings-menu.js` 独立管理设置入口和各页可见性，不重建表单。
+- `service-browser.js` 只管理助手的供应商列表、页面切换与阅读位置。供应商草稿、模型编辑和保存由 `agent-core/ui/settings-panel.js` 处理，独立联网页与其他功能的内嵌联网表单共用 `agent-core/ui/web-settings.js`。
+- `config-save.js` 只在前台保存期间阻止发送。超时后按供应商、模型用途、联网和压缩设置分别核对，同一项的新请求取代旧请求。共享配置上传回执丢失时，存储层在放行下一次写入前清掉旧缓存；`agent-core/settings-repository.js` 在读到吻合的记录后补发一次共享通知。待核对记录只留在内存，不随配置写入酒馆。
 - `styles.js` 负责 iframe 全局样式
 
 `main.js` 应保持“装配器”角色，而不是重新长成一个全能大文件。
