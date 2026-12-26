@@ -7,7 +7,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/README.md",
       "relativePath": "README.md",
       "extension": ".md",
-      "sizeBytes": 1328
+      "sizeBytes": 2063
     },
     {
       "source": "littlewhitebox",
@@ -210,7 +210,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/api-presets.md",
       "relativePath": "docs/user/api-presets.md",
       "extension": ".md",
-      "sizeBytes": 7723
+      "sizeBytes": 7621
     },
     {
       "source": "littlewhitebox",
@@ -245,21 +245,21 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/ena-planner.md",
       "relativePath": "docs/user/ena-planner.md",
       "extension": ".md",
-      "sizeBytes": 7921
+      "sizeBytes": 7916
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/faq.md",
       "relativePath": "docs/user/faq.md",
       "extension": ".md",
-      "sizeBytes": 4621
+      "sizeBytes": 5753
     },
     {
       "source": "littlewhitebox",
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/index.md",
       "relativePath": "docs/user/index.md",
       "extension": ".md",
-      "sizeBytes": 4385
+      "sizeBytes": 4373
     },
     {
       "source": "littlewhitebox",
@@ -308,7 +308,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/docs/user/tasks.md",
       "relativePath": "docs/user/tasks.md",
       "extension": ".md",
-      "sizeBytes": 31218
+      "sizeBytes": 31451
     },
     {
       "source": "littlewhitebox",
@@ -5677,7 +5677,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/draw-theme.css",
       "relativePath": "modules/draw/shared/draw-theme.css",
       "extension": ".css",
-      "sizeBytes": 6098
+      "sizeBytes": 6080
     },
     {
       "source": "littlewhitebox",
@@ -7259,7 +7259,7 @@
       "publicPath": "scripts/extensions/third-party/LittleWhiteBox/modules/draw/shared/tests/recoverable-image-jobs.test.js",
       "relativePath": "modules/draw/shared/tests/recoverable-image-jobs.test.js",
       "extension": ".js",
-      "sizeBytes": 21320
+      "sizeBytes": 21290
     },
     {
       "source": "littlewhitebox",
