@@ -1,4 +1,3 @@
-import { ACTIVITY_COPY } from '../ui/activity-copy.js';
 import { messageWithFiles } from './text-drafts.js';
 
 export function appendHostDraft(input, value) {
@@ -10,7 +9,7 @@ export function appendHostDraft(input, value) {
     return true;
 }
 
-export function createSendWorkflow({ state, normalizeAttachments, freezeHandoff, commit, onFilesSaved, prepareRun, executeRun, cancelRun, render, reportFailure, describeError }) {
+export function createSendWorkflow({ state, normalizeAttachments, freezeHandoff, commit, persistSession, onFilesSaved, prepareRun, executeRun, cancelRun, render, reportFailure, describeError }) {
     let pendingSend = null;
     let pendingClose = null;
     // A failed message returns to the composer with the position it was sent from.
@@ -41,11 +40,14 @@ export function createSendWorkflow({ state, normalizeAttachments, freezeHandoff,
 
     function closeWith(attemptClose) {
         // Publish the attempt before the close path can read the send barrier.
-        pendingClose ??= Promise.resolve().then(attemptClose).finally(() => { pendingClose = null; });
+        pendingClose ??= Promise.resolve().then(attemptClose).then(closed => {
+            if (closed) discardReconnect();
+            return closed;
+        }).finally(() => { pendingClose = null; });
         return pendingClose;
     }
 
-    async function saveTurn(save, restoreDraft) {
+    async function saveTurn(save, rollback) {
         let saved;
         try {
             saved = await save();
@@ -53,7 +55,7 @@ export function createSendWorkflow({ state, normalizeAttachments, freezeHandoff,
             saved = { ok: false, error: describeError(error) };
         }
         if (!saved.ok) {
-            restoreDraft?.();
+            rollback?.();
             reportFailure(saved.error);
         } else {
             state.editingMessageIndex = -1;
@@ -93,10 +95,27 @@ export function createSendWorkflow({ state, normalizeAttachments, freezeHandoff,
         });
     }
 
-    function continueFromNotice() {
-        if (state.isBusy || sendLocked() || state.messages.at(-1)?.role !== 'notice') return;
-        const run = prepareRun();
-        if (run) return sendTurn(run, () => commit({ content: ACTIVITY_COPY.continueMessage, attachments: [], handoff: { text: '', hostId: null } }), 0);
+    // The original request is still waiting in the model loop. Only its own
+    // notice can wake it; a stored notice alone never starts a run.
+    function waitForReconnect(run, notice) {
+        return new Promise(resolve => {
+            state.activeRun = null;
+            state.isBusy = false;
+            state.progressLabel = '';
+            state.reconnect = { run, notice, resolve };
+            render();
+        });
+    }
+
+    function discardReconnect() {
+        state.reconnect?.resolve(false);
+        state.reconnect = null;
+    }
+
+    function reconnect() {
+        const pending = state.reconnect;
+        if (!pending || state.isBusy || sendLocked() || state.messages.at(-1) !== pending.notice) return;
+        return sendTurn(pending.run, persistSession, 0, undefined, pending);
     }
 
     function reroll(rewind) {
@@ -105,9 +124,9 @@ export function createSendWorkflow({ state, normalizeAttachments, freezeHandoff,
         if (run) return sendTurn(run, rewind, 0);
     }
 
-    async function sendTurn(run, save, attachmentSlots, restoreDraft) {
+    async function sendTurn(run, save, attachmentSlots, rollback, pending) {
         state.isPreparingRun = true;
-        const saving = saveTurn(save, restoreDraft).finally(() => { pendingSend = null; });
+        const saving = saveTurn(save, rollback).finally(() => { pendingSend = null; });
         pendingSend = { saving, attachmentSlots };
         let dispatch = false;
         try {
@@ -124,12 +143,21 @@ export function createSendWorkflow({ state, normalizeAttachments, freezeHandoff,
             }
         } finally {
             state.isPreparingRun = false;
-            if (!dispatch) run.imagePolicy?.release();
+            if (!dispatch && !pending) run.imagePolicy?.release();
         }
-        if (dispatch) await executeRun(run);
-        else render();
+        if (!dispatch) return render();
+        if (pending) {
+            state.reconnect = null;
+            state.activeRun = run;
+            state.isBusy = true;
+            pending.resolve(true);
+            render();
+            return;
+        }
+        discardReconnect();
+        await executeRun(run);
     }
 
-    return { submit, previewDraft, continueFromNotice, reroll, closeWith, waitForPendingSend: () => pendingSend?.saving,
+    return { submit, previewDraft, waitForReconnect, reconnect, discardReconnect, reroll, closeWith, waitForPendingSend: () => pendingSend?.saving,
         reservedAttachmentSlots: () => pendingSend?.attachmentSlots ?? 0 };
 }

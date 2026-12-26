@@ -175,10 +175,12 @@ export function createSessionStore(deps) {
 
     function buildSnapshot(appendedMessage) {
         const sessionId = getCurrentSessionIdSync();
-        const messages = getActiveContextMessages();
-        const activeMessages = (appendedMessage ? [...messages, appendedMessage] : messages)
-            .filter(isPersistableMessage)
-            .map((message, index) => serializeMessage(message, normalizeAttachments, normalizeThoughtBlocks, index, sessionId));
+        const messages = getActiveContextMessages().filter(isPersistableMessage);
+        // A retry's streaming draft is not a replacement for the last saved reply.
+        if (state.activeRun?.reconnectTail) messages.push(...state.activeRun.reconnectTail);
+        if (isPersistableMessage(appendedMessage)) messages.push(appendedMessage);
+        const activeMessages = messages.map((message, index) =>
+            serializeMessage(message, normalizeAttachments, normalizeThoughtBlocks, index, sessionId));
 
         return {
             sessionId,

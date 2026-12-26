@@ -1,3 +1,5 @@
+import { icon } from './icons.js';
+
 export function el(tag, cls, text) {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -15,6 +17,19 @@ export function button(text, action, cls = '') {
     btn.onclick = action;
     return btn;
 }
+export function tool(name, label, action, cls = '') {
+    const btn = button('', action, cls);
+    btn.append(icon(name), el('span', '', label));
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    return btn;
+}
+export function searchBox(field) {
+    const wrap = el('label', 'search');
+    field.type = 'search';
+    wrap.append(icon('search'), field);
+    return wrap;
+}
 export function input(placeholder, value = '') {
     const box = el('input');
     box.placeholder = placeholder;
@@ -27,11 +42,24 @@ export function options(choices) {
     for (const [value, title] of choices) select.add(new Option(title, value));
     return select;
 }
+let dialogId = 0;
+export function setCloseMode(close, background) {
+    const label = background ? '收起图库，后台继续' : '关闭';
+    close.classList.toggle('icon', !background);
+    close.querySelector('span').textContent = background ? '收起' : label;
+    close.title = label;
+    close.setAttribute('aria-label', label);
+}
 export function modal(root, title, cls = '') {
     const dialog = el('dialog', cls);
-    const close = button('×', () => dialog.close(), 'close');
-    close.setAttribute('aria-label', '关闭');
-    dialog.append(row(el('strong', 'grow', title), close));
+    const close = tool('close', '', () => dialog.close(), 'close');
+    setCloseMode(close, false);
+    const heading = el('strong', 'grow', title);
+    heading.id = 'gallery-' + ++dialogId;
+    dialog.setAttribute('aria-labelledby', heading.id);
+    const header = row(heading, close);
+    header.classList.add('titlebar');
+    dialog.append(header);
     root.append(dialog);
     dialog.addEventListener('close', () => dialog.remove(), { once: true });
     dialog.showModal();

@@ -1,4 +1,4 @@
-import { button, copy, el, modal, row, sizeText } from './controls.js';
+import { button, copy, el, modal, row, sizeText, tool } from './controls.js';
 import { binding, fileName, references } from './model.js';
 import { referencesIn } from './release-review.js';
 import { current, store } from './service.js';
@@ -9,23 +9,31 @@ import { versionList } from './management.js';
 export function preview(root, book, items, index, editing, perform, places) {
     const dialog = modal(root, '', 'preview');
     const stage = el('div', 'stage'), image = el('img'), strip = el('div', 'strip'), details = el('aside');
+    const count = el('small', 'position');
+    const inspector = tool('info', '资料与操作', () => showDetails(details.hidden), 'quiet');
+    function showDetails(visible) {
+        details.hidden = !visible;
+        inspector.setAttribute('aria-expanded', String(visible));
+        inspector.classList.toggle('active', visible);
+    }
+    showDetails(!matchMedia('(max-width: 740px)').matches);
+    dialog.querySelector('.close').before(count, inspector);
     const reset = gestures(stage, image, delta => display(index + delta));
     image.draggable = false;
-    const backgrounds = [['棋盘', ''], ['深色', '#161a21'], ['浅色', '#fff']];
+    const backgrounds = [['默认背景', ''], ['棋盘', 'var(--checker)'], ['深色', '#171717'], ['浅色', '#fff']];
     let background = 0;
-    const zoom = button('棋盘', () => {
+    const backdrop = button(backgrounds[0][0], () => {
         background = (background + 1) % backgrounds.length;
         const [name, color] = backgrounds[background];
-        zoom.textContent = name;
+        backdrop.textContent = name;
         stage.style.background = color;
-    });
+    }, 'backdrop');
     stage.append(image);
-    const prev = button('‹', () => display(index - 1), 'arrow');
-    const next = button('›', () => display(index + 1), 'arrow');
-    prev.setAttribute('aria-label', '上一张');
-    next.setAttribute('aria-label', '下一张');
+    const prev = tool('left', '上一张', () => display(index - 1), 'arrow icon');
+    const next = tool('right', '下一张', () => display(index + 1), 'arrow icon');
+    prev.hidden = next.hidden = strip.hidden = items.length === 1;
     const canvas = el('section');
-    canvas.append(stage, prev, next, zoom);
+    canvas.append(stage, prev, next, backdrop);
     dialog.append(canvas, details, strip);
     const card = current();
     const usage = binding(card)?.id === book.id && referencesIn(book, card.data);
@@ -61,7 +69,9 @@ export function preview(root, book, items, index, editing, perform, places) {
     function display(i) {
         index = (i + items.length) % items.length;
         const item = items[index];
-        dialog.querySelector('strong').textContent = fileName(item) + ' · ' + (index + 1) + ' / ' + items.length;
+        const heading = dialog.querySelector('strong');
+        heading.textContent = heading.title = fileName(item);
+        count.textContent = (index + 1) + ' / ' + items.length;
         image.alt = item.name;
         image.removeAttribute('src');
         reset();
@@ -76,6 +86,8 @@ export function preview(root, book, items, index, editing, perform, places) {
         strip.replaceChildren();
         for (let j = Math.max(0, index - 7); j < Math.min(items.length, index + 8); j++) {
             const thumb = button('', () => display(j), j === index ? 'active' : '');
+            thumb.setAttribute('aria-label', items[j].name);
+            thumb.setAttribute('aria-pressed', String(j === index));
             const img = el('img');
             img.alt = items[j].name;
             thumbs.artwork(img, book, items[j]);
@@ -84,10 +96,10 @@ export function preview(root, book, items, index, editing, perform, places) {
         }
         thumbs.sync(strip);
         strip.querySelector('.active').scrollIntoView({ block: 'nearest', inline: 'center' });
-        details.replaceChildren(el('strong', '', item.name), el('small', '', (item.group || '未分组') + ' · ' + item.width + ' × ' + item.height + ' · ' + sizeText(item.size)));
+        details.replaceChildren(el('strong', '', item.group || '未分组'), el('small', '', item.width + ' × ' + item.height + ' · ' + sizeText(item.size)));
         const storage = [places.device.has(item.digest) && '本机', places.tavern.has(item.digest) && '酒馆'].filter(Boolean).join('、');
         const info = el('details', 'info');
-        info.open = !matchMedia('(max-width:740px)').matches;
+        info.open = true;
         info.append(el('summary', '', '图片资料'), el('small', '', '来源：' + (item.source ?? '资源包') + ' · ' + (storage || '缺失')));
         info.append(el('small', '', [item.mime.split('/')[1].toUpperCase(), item.transparent && '透明背景',
             item.animated && '动图', item.metadata && '含元数据'].filter(Boolean).join(' · ')));
@@ -105,21 +117,23 @@ export function preview(root, book, items, index, editing, perform, places) {
         const menu = el('details');
         menu.append(el('summary', '', '复制引用'), copyButtons);
         details.append(menu);
-        const actions = row();
-        if (editing && versionList(book, item).length) actions.append(button('查看历史', () => {
-            dialog.close();
-            perform(item, 'history');
-        }));
-        if (book.local.device && !places.tavern.has(item.digest)) actions.append(button('保存作品到酒馆', () => {
-            dialog.close();
-            perform(item, 'sync');
-        }));
-        for (const [id, text] of [['replace', '替换图片'], ['rename', '重命名'], ['move', '移动'], ['compress', '压缩'], ['download', '下载'], ['remove', '删除']]) {
-            if (editing || id === 'download') actions.append(button(text, () => {
+        const actions = el('div', 'commands');
+        function command(name, text, id) {
+            actions.append(tool(name, text, () => {
                 dialog.close();
                 perform(item, id);
             }, id === 'remove' ? 'danger' : ''));
         }
+        if (editing && versionList(book, item).length) command('history', '查看历史', 'history');
+        if (book.local.device && !places.tavern.has(item.digest)) command('storage', '保存作品到酒馆', 'sync');
+        if (editing) {
+            command('swap', '替换图片', 'replace');
+            command('edit', '重命名', 'rename');
+            command('folder', '移动', 'move');
+            command('compress', '压缩', 'compress');
+        }
+        command('import', '下载', 'download');
+        if (editing) command('remove', '删除', 'remove');
         details.append(actions);
     }
     dialog.onkeydown = event => {

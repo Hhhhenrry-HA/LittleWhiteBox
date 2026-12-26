@@ -1,7 +1,7 @@
 import { base64ToBlob, parseBase64Image } from '../draw/shared/preview-image-url.js';
 import { normalizeMediaUrl } from '../draw/shared/media-url.js';
 import { imageWindow } from './thumbnails.js';
-import { button, el, input, modal, row, options } from './controls.js';
+import { button, el, input, modal, row, options, searchBox } from './controls.js';
 
 async function workspaceSources() {
     const { workspaceRepository } = await import('../assistant/shared/workspace-repository.js');
@@ -48,9 +48,10 @@ export async function pickSource(root, drawings) {
     const ctx = SillyTavern.getContext();
     const name = ctx.characters[ctx.characterId]?.name;
     const scope = options([['current', name ?? '当前角色'], ['all', '全部角色']]);
+    scope.setAttribute('aria-label', '角色范围');
     if (!drawings || !records.some(item => item.character === name)) scope.value = 'all';
     scope.hidden = !drawings;
-    dialog.append(row(scope, query, confirm), grid);
+    dialog.append(row(scope, searchBox(query), confirm), grid);
     let limit = 24;
     function render() {
         const scroll = grid.scrollTop;
@@ -62,9 +63,12 @@ export async function pickSource(root, drawings) {
             const btn = button('', () => {
                 if (selected.has(item)) selected.delete(item); else selected.add(item);
                 btn.classList.toggle('active', selected.has(item));
+                btn.setAttribute('aria-pressed', String(selected.has(item)));
                 confirm.textContent = '添加 ' + selected.size;
             }, 'tile');
             btn.classList.toggle('active', selected.has(item));
+            btn.setAttribute('aria-pressed', String(selected.has(item)));
+            btn.title = item.title;
             const inspect = button('预览', async () => {
                 const panel = modal(root, item.title, 'sheet comparison');
                 try {
@@ -78,7 +82,7 @@ export async function pickSource(root, drawings) {
                         panel.close();
                     }));
                 } catch (error) { panel.append(el('p', 'warn', error.message)); }
-            });
+            }, 'quiet');
             btn.append(img, el('span', '', item.title));
             const wrap = el('div');
             wrap.append(btn, inspect);

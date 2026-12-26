@@ -41,7 +41,7 @@ export function requirements(book, link) {
 }
 
 export function assertRepair(book, link) {
-    if (link?.id !== book.id) throw new Error('文件与当前角色不匹配。请重新选择，或从顶部导入其他作品。');
+    if (link?.id !== book.id) throw new Error('文件与当前角色不匹配。请重新选择，或从作品列表下方导入其他作品。');
     const { outdated, missing } = requirements(book, link);
     if (outdated) throw new Error('当前角色需要 v' + link.version + ' 或更新的图片资源包，所选文件为 v' + book.version + '。请获取新版。');
     if (missing.length) throw new Error('所选文件缺少当前角色需要的图片：' + missing.join('、') + '。请获取完整资源包。');

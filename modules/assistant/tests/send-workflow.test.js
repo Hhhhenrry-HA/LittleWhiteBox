@@ -52,7 +52,7 @@ async function setup(t, { fail = false, finishHostFlush = async () => {}, messag
         state.messages.push(message);
         return store.persistSession(undefined, files);
     } });
-    const flow = createSendWorkflow({ state, normalizeAttachments, commit, freezeHandoff: () => captureHandoff(state),
+    const flow = createSendWorkflow({ state, normalizeAttachments, commit, persistSession: store.persistSession, freezeHandoff: () => captureHandoff(state),
         onFilesSaved: observeRunWorkspace,
         prepareRun, cancelRun: () => events.push(['stop']), executeRun: async () => { dispatched.push(state.messages.at(-1).content); },
         render() {}, describeError: String, reportFailure: error => { events.push(['failed', !!error]); } });
@@ -76,7 +76,7 @@ async function setup(t, { fail = false, finishHostFlush = async () => {}, messag
     const rows = () => messagesTable.where('sessionId').equals(state.assistantSessionId).toArray();
     const send = () => flow.submit(input, () => {});
     return { state, input, store, preview: () => flow.previewDraft(input), entered: entered.promise, release: release.resolve,
-        events, dispatched, deliveries, close, send, resume: flow.continueFromNotice, reroll: flow.reroll, flushHostWrites, rows, hostHandoff: () => hostHandoff,
+        events, dispatched, deliveries, close, send, resume: flow.reconnect, pause: flow.waitForReconnect, reroll: flow.reroll, flushHostWrites, rows, hostHandoff: () => hostHandoff,
         appendDraftImageFiles, attachmentNotices };
 }
 
@@ -162,17 +162,21 @@ test('a missing model leaves the original reply and draft intact and never block
     await h.resume();
     h.state.isBusy = true;
     await h.send();
-    assert.equal(prepareRun.mock.callCount(), 3);
+    assert.equal(prepareRun.mock.callCount(), 2);
     assert.deepEqual(h.events, [['stop']]);
     assert.deepEqual(h.dispatched, []);
 });
 
-// 继续只提交一条独立 USER；保存失败可再点，双击不能多发、误发草稿或消耗附件和页面选区（聊天丢失、重复计费）。
-test('continue retries a failed write, then commits exactly one user turn without consuming the composer', async t => {
+// 保存失败不能发请求，双击重连只能唤醒原任务，不得开新任务或消耗草稿（聊天丢失、重复计费）。
+test('reconnect wakes only the waiting request after a successful save, leaving the composer intact', async t => {
     const previous = [{ role: 'user', content: 'Search' }, { role: 'assistant', content: '', toolCalls: [{ id: '1', name: 'Search' }] },
         { role: 'tool', toolCallId: '1', content: 'Evidence' }];
     const notice = { role: 'notice', content: 'Interrupted' };
     const h = await setup(t, { fail: true, messages: [...previous, notice] });
+    const run = {};
+    const waiting = h.pause(run, notice);
+    const file = pastedTextFile('draft'.repeat(24000), 224000);
+    h.state.draftTextFiles = [file];
     const saving = h.resume();
     await h.entered;
     await h.resume();
@@ -184,14 +188,36 @@ test('continue retries a failed write, then commits exactly one user turn withou
     await Promise.all([h.resume(), h.resume()]);
     await h.resume();
     await h.flushHostWrites();
-    assert.deepEqual(h.dispatched, ['基于已有结果继续']);
-    assert.deepEqual(h.state.messages, [...previous, { role: 'user', content: h.dispatched[0], attachments: [] }]);
+    assert.equal(await waiting, true);
+    assert.equal(h.state.activeRun, run);
+    assert.deepEqual(h.dispatched, []);
+    assert.deepEqual(h.state.messages, [...previous, notice]);
     assert.deepEqual((await h.rows()).sort((a, b) => a.order - b.order).map(m => [m.role, m.content]),
         h.state.messages.map(m => [m.role, m.content]));
     assert.equal(h.input.value, 'First message');
     assert.deepEqual(h.state.draftAttachments.map(a => a.name), ['first']);
+    assert.deepEqual(h.state.draftTextFiles, [file]);
     assert.equal(h.state.pendingHandoff.id, 'A');
     assert.deepEqual(h.events, [['failed', true], ['flush']]);
+});
+
+// 关闭时未发出的重连不能消耗请求，重开也不能把旧提示当作活任务。
+test('closing during reconnect keeps the last output without waking the request', async t => {
+    const notice = { role: 'notice', content: 'offline' };
+    const h = await setup(t, { messages: [{ role: 'user', content: 'Q' }, { role: 'assistant', content: 'partial' }, notice] });
+    const waiting = h.pause({}, notice);
+    const reconnect = h.resume();
+    await h.entered;
+    const closing = h.close();
+    h.release();
+    // Both operations are already in flight. Leave the suspended Dexie write
+    // context before reading the saved conversation as a new session.
+    await reconnect;
+    assert.equal(await closing, true);
+    assert.equal(await waiting, false);
+    await h.store.restoreSession();
+    assert.deepEqual(h.state.messages.map(message => message.content), ['Q', 'partial', 'offline']);
+    assert.deepEqual(h.dispatched, []);
 });
 
 // Contract: the submitted input is independent of anything composed after clicking Send.

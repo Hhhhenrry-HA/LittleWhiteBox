@@ -8,7 +8,8 @@ import { task, taskPanel } from './tasks.js';
 import { management, showHistory, versionList } from './management.js';
 import { renameBatch, downloadParts, selectionBar } from './batch.js';
 import { unpack } from './archive.js';
-import { button, choose, chooseAction, choosePackage, compression, copy, el, form, input, modal, options, row, sizeText } from './controls.js';
+import { button, choose, chooseAction, choosePackage, compression, copy, el, form, input, modal, options, row, searchBox, setCloseMode, sizeText, tool } from './controls.js';
+import { icon } from './icons.js';
 import { CheckCharacterError, installWork, replacement } from './import-work.js';
 import { drawingSources, pickSource } from './sources.js';
 import { preview } from './preview.js';
@@ -18,6 +19,9 @@ const accept = Object.keys(FORMATS).join(',');
 const localFiles = files => files.map(file => ({ name: file.name, read: () => file }));
 const noticeMissing = '导入资源包';
 const importLabel = '导入作品 / 资源包';
+const addLabel = '添加图片';
+const displayLabel = '显示';
+const sizeLabel = '缩略图大小';
 const confirmRemove = '使用这些图片的页面将无法显示它们。';
 const linked = book => SillyTavern.getContext().characters.filter(card => binding(card)?.id === book.id);
 
@@ -35,11 +39,12 @@ export function openGallery(importing = false, incoming) {
     const dialog = modal(root, '角色卡图库', 'app');
     const sidebar = el('aside'), main = el('main'), search = input('搜索作品'), entries = el('nav');
     const tools = el('div', 'tools'), groups = el('div', 'groups'), grid = el('div', 'grid'), status = el('output');
-    const size = input('缩略图大小', '152'), query = input('搜索图片');
+    const size = input(sizeLabel), query = input('搜索图片');
     size.type = 'range';
     size.min = '96';
     size.max = '250';
     size.oninput = () => grid.style.setProperty('--tile', size.value + 'px');
+    size.onchange = renderGrid;
     const layout = el('div', 'layout'), selection = new Set();
     let records = [], books = [], owner, book, group = '', editing = false, busy = false, statusTimer, check, controller;
     const damaged = new Set();
@@ -50,7 +55,13 @@ export function openGallery(importing = false, incoming) {
     const cleanTasks = taskPanel(dialog);
     let job, background = false, selecting = false, places, filtered = [], loaded = 24;
     const close = dialog.querySelector('.close');
-    dialog.oncancel = event => { if (busy && !background) event.preventDefault(); };
+    dialog.oncancel = event => {
+        if (busy && !background) event.preventDefault();
+        else if (sidebar.classList.contains('show') && narrow.matches) {
+            event.preventDefault();
+            showLibrary(false);
+        }
+    };
     let refreshNeeded = false;
     const onUpdate = event => {
         if (!dialog.open) return;
@@ -58,16 +69,38 @@ export function openGallery(importing = false, incoming) {
         else if (event.detail?.external) refreshNeeded = true;
     };
     updates.addEventListener('changed', onUpdate);
-    sort.onchange = filterBy.onchange = () => { grid.scrollTop = 0; loaded = 24; renderGrid(); };
-    const title = button('选择作品', () => sidebar.classList.toggle('show'), 'switch');
+    const title = button('', () => showLibrary(!sidebar.classList.contains('show')), 'switch');
+    const titleText = el('span');
+    title.append(titleText, icon('down'));
+    const shade = button('', () => showLibrary(false), 'shade');
+    shade.setAttribute('aria-label', '收起作品列表');
+    function showLibrary(visible) {
+        sidebar.classList.toggle('show', visible);
+        title.setAttribute('aria-expanded', String(visible));
+        main.inert = narrow.matches && visible;
+    }
+    const narrow = matchMedia('(max-width: 740px)');
+    const resetSidebar = () => showLibrary(false);
+    narrow.addEventListener('change', resetSidebar);
     const pickPackage = () => choose('.zip,.charx', true, receive);
     const repair = () => choosePackage(file => enqueue(file, true));
     const header = dialog.firstElementChild;
-    header.insertBefore(title, header.lastChild);
-    header.insertBefore(button(importLabel, pickPackage), header.lastChild);
-    sidebar.append(search, entries);
-    main.append(tools, groups, grid, batchBar);
-    layout.append(sidebar, main);
+    const brand = header.querySelector('strong');
+    brand.prepend(icon('library'));
+    const actions = el('div', 'actions');
+    header.insertBefore(title, close);
+    header.insertBefore(tools, close);
+    header.insertBefore(actions, close);
+    const importButton = tool('import', importLabel, pickPackage);
+    sidebar.append(searchBox(search), entries, importButton);
+    const notices = el('div', 'notices');
+    const display = tool('view', displayLabel, displayOptions, 'quiet');
+    const multiple = tool('select', '批量管理', () => select('none'), 'quiet');
+    const find = searchBox(query);
+    const controls = row(find, display, multiple);
+    controls.classList.add('browse');
+    main.append(notices, groups, grid, batchBar);
+    layout.append(sidebar, shade, main);
     const stop = button('停止', () => controller.abort(), 'danger');
     const refresh = button('重新载入', () => run(async () => {
         await reload(book?.id);
@@ -79,7 +112,33 @@ export function openGallery(importing = false, incoming) {
     dialog.append(layout, row(status, refresh, stop));
     status.classList.add('grow');
     search.oninput = renderLibrary;
-    query.oninput = sort.onchange;
+    function updateResults() {
+        grid.scrollTop = 0;
+        loaded = 24;
+        renderGrid();
+    }
+    query.oninput = updateResults;
+    sort.onchange = filterBy.onchange = () => {
+        updateDisplay();
+        updateResults();
+    };
+    function updateDisplay() {
+        const labels = [filterBy, sort].filter(field => field.selectedIndex > 0).map(field => field.selectedOptions[0].text);
+        display.classList.toggle('active', !!labels.length);
+        display.querySelector('span').textContent = labels.join(' · ') || displayLabel;
+        display.title = [displayLabel, ...labels].join(' · ');
+        display.setAttribute('aria-label', display.title);
+    }
+    function displayOptions() {
+        const panel = modal(root, displayLabel, 'sheet display-options');
+        size.value = parseFloat(getComputedStyle(grid).getPropertyValue('--tile'));
+        for (const [name, field] of [['筛选', filterBy], ['排序', sort], [sizeLabel, size]]) {
+            const label = el('label');
+            label.append(el('span', '', name), field);
+            panel.append(label);
+        }
+        panel.append(row(button('完成', () => panel.close(), 'primary')));
+    }
     grid.onscroll = () => {
         if (loaded < filtered.length && grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 260) {
             loaded += 24;
@@ -90,6 +149,7 @@ export function openGallery(importing = false, incoming) {
         if (!background) controller?.abort();
         for (const entry of queue.splice(0)) entry.job.finish(new Error('图库已收起，请重新确认导入。'));
         cleanTasks();
+        narrow.removeEventListener('change', resetSidebar);
         thumbs.dispose();
         updates.removeEventListener('changed', onUpdate);
         clearTimeout(statusTimer);
@@ -111,11 +171,10 @@ export function openGallery(importing = false, incoming) {
         message('', true);
     }
     function allowBackground() {
-        close.setAttribute('aria-label', '收起图库，后台继续');
         if (queue.length || !dialog.open) return;
         background = true;
         close.disabled = false;
-        close.textContent = '收起';
+        setCloseMode(close, true);
     }
     function run(work) {
         if (busy || !dialog.open) return;
@@ -124,6 +183,7 @@ export function openGallery(importing = false, incoming) {
         refresh.hidden = true;
         stop.hidden = false;
         layout.inert = true;
+        actions.inert = true;
         for (const child of header.children) if (child.tagName === 'BUTTON') child.disabled = true;
         let failure;
         Promise.resolve().then(work).catch(error => {
@@ -137,6 +197,7 @@ export function openGallery(importing = false, incoming) {
             busy = false;
             stop.hidden = true;
             layout.inert = false;
+            actions.inert = false;
             job?.finish(failure, failure instanceof CheckCharacterError);
             job = undefined;
             if (refreshNeeded && dialog.open) {
@@ -145,8 +206,7 @@ export function openGallery(importing = false, incoming) {
             }
             background = false;
             queueMicrotask(drain);
-            close.textContent = '×';
-            close.setAttribute('aria-label', '关闭');
+            setCloseMode(close, false);
             for (const child of header.children) if (child.tagName === 'BUTTON') child.disabled = false;
         }).catch(error => console.error(error));
     }
@@ -192,7 +252,7 @@ export function openGallery(importing = false, incoming) {
             filterBy.value = 'all';
         } else for (const id of selection) if (!book?.items.some(item => item.id === id)) selection.delete(id);
         if (!book?.groups.includes(group)) group = '';
-        sidebar.classList.toggle('show', !owner && !book);
+        showLibrary(!owner && !book);
         renderLibrary();
         renderTools();
         renderGrid();
@@ -206,6 +266,12 @@ export function openGallery(importing = false, incoming) {
 
     function renderLibrary() {
         entries.replaceChildren();
+        function workEntry(name, id, selected, count) {
+            const item = tool(id ? 'folder' : 'person', name, () => run(() => reload(id, true)), selected ? 'active' : '');
+            if (selected) item.setAttribute('aria-current', 'true');
+            if (count !== undefined) item.append(el('small', '', count));
+            return item;
+        }
         const filter = search.value.toLowerCase();
         const cards = SillyTavern.getContext().characters;
         const activeId = owner?.link?.id;
@@ -216,26 +282,26 @@ export function openGallery(importing = false, incoming) {
         for (const rows of issues()) {
             entries.append(button('待处理 · ' + rows[0].title, () => review(rows), 'warn'));
         }
-        if (owner) entries.append(el('small', '', '当前角色'), action(owner.name, () => reload(null, true), (!book || activeId === book.id) ? 'active' : ''));
+        if (owner) entries.append(el('small', '', '当前角色'), workEntry(owner.name, null, !book || activeId === book.id));
         const rest = books.filter((entry, index) => entry.id !== activeId && books.findIndex(row => row.id === entry.id) === index
             && entry.title.toLowerCase().includes(filter));
         for (const [caption, matches] of [['我的作品', true], ['已安装作品', false]]) {
             const rows = rest.filter(entry => (!entry.local.installed && entry.local.device === true) === matches);
             if (!rows.length) continue;
             entries.append(el('small', '', caption));
-            for (const entry of rows) entries.append(action(entry.title + ' · ' + entry.items.length, () => reload(entry.id, true), book === entry ? 'active' : ''));
+            for (const entry of rows) entries.append(workEntry(entry.title, entry.id, book === entry, entry.items.length));
         }
-        const select = action('切换角色卡', async () => {
+        const select = tool('swap', '切换角色卡', () => run(async () => {
             const picker = options(cards.map((card, index) => [String(index), card.name + ' · ' + card.avatar]));
             if (!await form(root, '切换酒馆中的角色', [['角色', picker]], '切换')) return;
             await SillyTavern.getContext().selectCharacterById(Number(picker.value));
             await reload(null, true);
-        });
-        entries.append(select);
+        }));
         sidebar.querySelector('footer')?.remove();
         const footer = el('footer');
-        footer.append(el('small', '', '图库共 ' + sizeText(books.reduce((n, entry) => n + totalBytes(entry.items), 0))),
-            action('存储与清理', manage));
+        const storage = tool('storage', '存储与清理', () => run(manage));
+        storage.append(el('small', '', sizeText(books.reduce((n, entry) => n + totalBytes(entry.items), 0))));
+        footer.append(select, storage);
         sidebar.append(footer);
     }
     function manage() {
@@ -424,7 +490,7 @@ export function openGallery(importing = false, incoming) {
         for (const item of items) if (!failures.has(item.id)) selection.delete(item.id);
         for (const id of failures.keys()) selection.add(id);
         selecting = selection.size > 0;
-        renderTools();
+        renderSelection();
         renderGrid();
         if (failures.size) message('未完成 ' + failures.size + ' 张，已保留勾选。' + [...failures.values()].join('；'), true);
     }
@@ -438,8 +504,17 @@ export function openGallery(importing = false, incoming) {
             if (mode === 'invert' && selection.has(item.id)) selection.delete(item.id);
             else selection.add(item.id);
         }
-        renderTools();
+        renderSelection();
         renderGrid();
+    }
+    function renderSelection() {
+        grid.classList.toggle('selecting', selecting);
+        multiple.hidden = selecting;
+        batchBar.replaceChildren();
+        if (selecting && book) {
+            const items = book.items.filter(item => selection.has(item.id));
+            batchBar.append(selectionBar(items, editing, action, batch, downloads, select));
+        }
     }
     async function editGroup() {
         const name = input('分组名称', group);
@@ -470,12 +545,15 @@ export function openGallery(importing = false, incoming) {
         renderGrid();
     }
     function addMenu() {
-        const panel = modal(root, '添加图片', 'sheet');
-        const choice = (title, work) => panel.append(button(title, () => { panel.close(); work(); }));
-        choice('从本地选择', () => choose(accept, true, receive));
-        choice('从画图图库选择', () => run(async () => add(await pickSource(root, true))));
-        choice('从助手工作区选择', () => run(async () => add(await pickSource(root, false))));
-        choice('粘贴图片', () => run(async () => {
+        const panel = modal(root, addLabel, 'sheet menu');
+        addSources(panel, () => panel.close());
+    }
+    function addSources(container, onChoose) {
+        const choice = (name, title, work) => container.append(tool(name, title, () => { onChoose?.(); work(); }));
+        choice('folder', '本地图片', () => choose(accept, true, receive));
+        choice('library', '画图记录', () => run(async () => add(await pickSource(root, true))));
+        choice('storage', '助手工作区', () => run(async () => add(await pickSource(root, false))));
+        choice('paste', '粘贴图片', () => run(async () => {
             if (!navigator.clipboard?.read) throw new Error('请直接在图库中粘贴图片。');
             const records = [];
             for (const item of await navigator.clipboard.read()) {
@@ -487,27 +565,29 @@ export function openGallery(importing = false, incoming) {
         }));
     }
     function more() {
-        const panel = modal(root, '图库操作', 'sheet');
-        function entry(text, work) {
-            panel.append(button(text, () => { panel.close(); run(work); }));
+        const panel = modal(root, '图库操作', 'sheet menu');
+        panel.append(el('small', 'summary', tools.title));
+        function entry(name, text, work) {
+            panel.append(tool(name, text, () => { panel.close(); run(work); }));
         }
-        if (book?.local.device) entry('保存到酒馆', saveToServer);
+        if (book) entry('share', editing ? '发布作品' : '导出资源包', publish);
+        if (book?.local.device) entry('storage', '保存到酒馆', saveToServer);
         if (editing) {
-            if (book && !same(owner.link.keys, book.items.map(item => item.key))) entry('同步角色卡引用', attach);
-            if (book) entry('复制为独立图库', async () => {
+            if (book && !same(owner.link.keys, book.items.map(item => item.key))) entry('swap', '同步角色卡引用', attach);
+            if (book) entry('library', '复制为独立图库', async () => {
                 if (await form(root, '为当前角色复制一份图库？', [], '复制并关联', '其他角色仍使用原图库。')) {
                     await change(() => {}, { fork: true });
                 }
             });
         }
         if (book) {
-            entry('复制给 AI', async () => {
+            entry('copy', '复制给 AI', async () => {
                 const sample = book.items[0] && references(book.items[0].key);
                 await copy(['角色卡图库（分组 · 引用名）', ...book.items.map(item => (item.group || '未分组') + ' · ' + item.key),
                     sample?.html, sample?.background, sample?.js].filter(Boolean).join('\n'));
                 message('已复制图片目录和用法');
             });
-            entry('检查图片', async () => {
+            entry('select', '检查图片', async () => {
                 check = await checkBook(book, editing ? owner.link : null, true, controller.signal, progress);
                 renderTools();
                 renderGrid();
@@ -532,6 +612,9 @@ export function openGallery(importing = false, incoming) {
     }
     function renderTools() {
         tools.replaceChildren();
+        actions.replaceChildren();
+        notices.replaceChildren();
+        renderSelection();
         groups.dataset.scroll = String(groups.querySelector('.tabs')?.scrollLeft ?? 0);
         groups.replaceChildren();
         for (const rows of issues()) {
@@ -539,45 +622,45 @@ export function openGallery(importing = false, incoming) {
                 && (book || !rows.some(row => row.local.pending?.avatar && row.local.pending.avatar === owner?.avatar))) continue;
             const conflict = !singleDraft(rows);
             const label = conflict ? '有多份修改' : '有未完成的保存';
-            tools.append(row(el('span', 'warn grow', '「' + rows[0].title + '」' + label), button(conflict ? '查看差异' : '继续处理', () => review(rows))));
+            notices.append(row(el('span', 'warn grow', '「' + rows[0].title + '」' + label), button(conflict ? '查看差异' : '继续处理', () => review(rows))));
         }
-        title.textContent = (editing || !book ? owner?.name : book.title) || '选择作品';
-        batchBar.replaceChildren();
-        if (selecting && book) {
-            const items = book.items.filter(item => selection.has(item.id));
-            batchBar.append(selectionBar(items, editing, action, batch, downloads, select));
+        const name = (editing || !book ? owner?.name : book.title) || '选择作品';
+        titleText.textContent = name;
+        title.title = name;
+        tools.append(el('strong', '', name));
+        tools.title = name;
+        if (book) {
+            const release = !book.local.published ? '尚未发布' : 'v' + book.version + (book.local.published === fingerprint(book) ? '' : ' · 有修改');
+            const storage = check.missing.length ? '图片缺失' : book.items.every(item => places.tavern.has(item.digest)) ? '酒馆' : book.local.server ? '待同步' : '本机';
+            const summary = [book.items.length + ' 张', sizeText(totalBytes(book.items)), release, storage].join(' · ');
+            tools.append(el('small', '', summary));
+            tools.title += ' · ' + summary;
         }
-        {
-            const info = el('div', 'grow');
-            info.append(el('strong', '', (editing || !book ? owner?.name : book.title) || '选择作品'));
-            if (book) {
-                const release = !book.local.published ? '尚未发布' : 'v' + book.version + (book.local.published === fingerprint(book) ? '' : ' · 有修改');
-                info.append(el('small', '', book.items.length + ' 张 · ' + sizeText(totalBytes(book.items)) + ' · ' + release + ' · ' + (check.missing.length ? '图片缺失' : book.items.every(item => places.tavern.has(item.digest)) ? '酒馆' : book.local.server ? '待同步' : '本机')));
-            }
-            const bar = row(info);
-            if (editing) bar.append(button('＋ 添加图片', addMenu, 'primary'));
-            else if (book && owner && !owner.link) bar.append(action('关联当前角色', attach));
-            if (book && !selecting) bar.append(button('批量管理', () => select('none')));
-            if (book) bar.append(action(editing ? '发布作品' : '导出资源包', publish));
-            if (editing || book) bar.append(button('更多', more));
-            tools.append(bar);
-        }
+        if (editing && book) actions.append(tool('plus', addLabel, addMenu, 'add'));
+        else if (book && owner && !owner.link) actions.append(action('关联当前角色', attach));
+        if (book) actions.append(tool('more', '更多', more, 'icon quiet'));
         if (!check.ready) {
-            if (!book && damaged.has(owner?.link?.id)) tools.append(el('p', 'warn', '当前图库清单损坏，请从备份恢复。'));
+            if (!book && damaged.has(owner?.link?.id)) notices.append(el('p', 'warn', '当前图库清单损坏，请从备份恢复。'));
             else {
                 const reason = !check.installed ? MISSING : [check.outdated ? '请更新资源包' : '', check.missing.length ? '缺少：' + check.missing.join('、') : ''].filter(Boolean).join(' · ');
-                tools.append(row(el('span', 'warn grow', reason), button(noticeMissing, book && !editing ? pickPackage : repair)));
+                notices.append(row(el('span', 'warn grow', reason), button(noticeMissing, book && !editing ? pickPackage : repair)));
             }
         }
         if (book) {
             const tabs = el('div', 'tabs');
             const tabScroll = Number(groups.dataset.scroll);
-            for (const folder of ['', ...book.groups]) tabs.append(button(folder || '全部', () => {
-                group = folder;
-                grid.scrollTop = 0;
-                renderTools();
-                renderGrid();
-            }, group === folder ? 'active' : ''));
+            for (const folder of ['', ...book.groups]) {
+                const tab = button(folder || '全部', () => {
+                    group = folder;
+                    grid.scrollTop = 0;
+                    renderTools();
+                    renderGrid();
+                    groups.querySelector('.active[aria-pressed]')?.focus();
+                }, group === folder ? 'active' : '');
+                tab.setAttribute('aria-pressed', String(group === folder));
+                tab.title = folder || '全部';
+                tabs.append(tab);
+            }
             if (editing) {
                 for (const [index, tab] of [...tabs.children].entries()) {
                     if (!index) continue;
@@ -590,10 +673,12 @@ export function openGallery(importing = false, incoming) {
                         if (items.length) run(() => batch(items, 'move', destination));
                     };
                 }
-                if (group) tabs.append(action('管理分组', editGroup));
+                if (group) tabs.append(tool('edit', '管理分组', () => run(editGroup), 'quiet'));
             }
-            if (editing) tabs.append(action('＋ 分组', createGroup));
-            groups.append(tabs, query, filterBy, sort, size);
+            if (editing) tabs.append(tool('plus', '分组', () => run(createGroup), 'quiet'));
+            updateDisplay();
+            if (editing || book.groups.length) groups.append(tabs);
+            groups.append(controls);
             tabs.scrollLeft = tabScroll;
         }
     }
@@ -623,9 +708,23 @@ export function openGallery(importing = false, incoming) {
         filtered = items;
         if (!items.length) {
             const empty = el('div', 'empty');
-            empty.append(el('strong', '', !owner && !book ? '选择角色或导入资源包' : filter ? '找不到匹配的图片' : '这里还没有图片'));
-            if (editing && !filter) empty.append(el('span', '', '拖入或粘贴图片'), button('选择图片', () => choose(accept, true, receive), 'primary'));
-            if (!book) empty.append(owner?.link ? button(noticeMissing, repair) : button(importLabel, pickPackage));
+            const searching = filter || filterBy.selectedIndex > 0;
+            if (searching) {
+                empty.append(icon('search'), el('strong', '', '找不到匹配的图片'), button('清除搜索和筛选', () => {
+                    query.value = '';
+                    filterBy.value = 'all';
+                    updateDisplay();
+                    updateResults();
+                }));
+            } else if (editing && check.ready) {
+                const sources = el('div', 'quick-add');
+                addSources(sources);
+                empty.append(el('strong', '', addLabel), sources, el('span', '', '也可以拖入或粘贴图片'));
+            } else if (!owner && !book) {
+                empty.append(icon('library'), el('strong', '', '选择角色或导入资源包'), tool('import', importLabel, pickPackage));
+            } else if (check.ready) {
+                empty.append(icon('library'), el('strong', '', '这里还没有图片'));
+            }
             grid.append(empty);
         }
         for (const [index, item] of items.slice(0, loaded).entries()) {
@@ -640,14 +739,18 @@ export function openGallery(importing = false, incoming) {
             if (!missing) thumbs.artwork(img, book, item);
             else delete img.dataset.galleryId;
             const view = tile.querySelector('.view') ?? button('', null, 'view');
-            const tick = tile.querySelector('.tick') ?? button('✓', null, 'tick');
+            const tick = tile.querySelector('.tick') ?? tool('tick', '', null, 'tick icon');
             const caption = view.querySelector('span') ?? el('span');
             const status = view.querySelector('small') ?? el('small');
             caption.textContent = fileName(item);
-            status.className = missing ? 'warn' : '';
-            status.textContent = [missing ? '缺失' : saved(item) ? '酒馆' : book.local.server ? '待同步' : '本机',
+            const details = [missing ? '缺失' : saved(item) ? '酒馆' : book.local.server ? '待同步' : '本机',
                 history(item) ? '历史 ' + history(item) : '', item.animated ? '动图' : '',
                 dirty(item) ? '有修改' : ''].filter(Boolean).join(' · ');
+            view.title = caption.textContent + ' · ' + details;
+            view.setAttribute('aria-label', view.title);
+            status.className = missing ? 'warn' : '';
+            status.textContent = missing ? '缺失' : item.animated ? '动图' : '';
+            if (missing) img.removeAttribute('title');
             if (!view.children.length) {
                 view.append(img, caption, status);
                 tile.append(view, tick);
@@ -657,7 +760,7 @@ export function openGallery(importing = false, incoming) {
                 if (selection.has(id)) selection.delete(id); else selection.add(id);
                 tile.classList.toggle('active', selection.has(id));
                 tick.setAttribute('aria-pressed', String(selection.has(id)));
-                renderTools();
+                renderSelection();
             };
             const show = () => preview(root, book, items, index, editing, (entry, operation) => {
                 if (book !== displayed) {
@@ -679,7 +782,7 @@ export function openGallery(importing = false, incoming) {
             }, places);
             let timer, held = false;
             view.onclick = event => {
-                if (held || event.target.title && !img.hasAttribute('src')) { held = false; return; }
+                if (held || event.target === img && img.title && !img.hasAttribute('src')) { held = false; return; }
                 if (selecting) toggle(); else show();
             };
             view.draggable = editing;

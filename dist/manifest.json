@@ -1,8 +1,8 @@
 {
-  "buildId": "bd813ebfa461d702836b",
+  "buildId": "9dc996a8351ebccd21ac",
   "entries": {
     "apps/assistant": {
-      "file": "apps/assistant-BbnZqFmE.js",
+      "file": "apps/assistant-B4nk3wWD.js",
       "css": []
     },
     "apps/debug-panel": {
@@ -102,7 +102,7 @@
     }
   },
   "resources": {
-    "apps/assistant-BbnZqFmE.js": {
+    "apps/assistant-B4nk3wWD.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/build-assets-CzCSC94G.js",
@@ -142,7 +142,7 @@
         "shared/display-Df9mIvKS.js",
         "shared/assistant-contract-CkbNsshy.js",
         "shared/model-retry-CLlzMGaC.js",
-        "shared/host-tool-error-D56PmZxz.js",
+        "shared/host-tool-error-DzzDNsq4.js",
         "shared/contract-CsRAcYTY.js",
         "shared/image-tools-BGagCdo6.js",
         "shared/web-results-Dj5TmeS5.js",
@@ -411,7 +411,7 @@
         "shared/host-request-headers-B0Lsctxz.js",
         "shared/tool-result-contract-Bs-oNKlO.js",
         "shared/summary-request-BEoNm-YG.js",
-        "shared/assistant-BTPgg3CE.js",
+        "shared/assistant-BSf4LSB1.js",
         "shared/workspace-repository-kazuMOV-.js",
         "shared/protocol-B-qCFtoG.js",
         "shared/vertex-config-1ty2Chil.js",
@@ -423,7 +423,7 @@
         "shared/protocol-DKBP4K0d.js",
         "shared/sillytavern-generation-state-B-nb3zPc.js",
         "shared/sheet-copy-Cg4mGTK5.js",
-        "shared/state3-DhsHF6GG.js",
+        "shared/state3-BVtdILMZ.js",
         "shared/after-ai-gate-D8nTgk4z.js",
         "shared/execution-BEDr38Au.js",
         "shared/catalog-DUirng2L.js",
@@ -482,7 +482,7 @@
       "dynamicImports": [
         "shared/gateway-B2V7p-nN.js",
         "shared/story-summary-OLCKvIJp.js",
-        "shared/assistant-BTPgg3CE.js",
+        "shared/assistant-BSf4LSB1.js",
         "shared/settings-repository-CTvdC8tL.js",
         "shared/provider-resolution-bStCLBD5.js",
         "shared/model-list-DuUQadIb.js",
@@ -1132,7 +1132,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/assistant-BTPgg3CE.js": {
+    "shared/assistant-BSf4LSB1.js": {
       "imports": [
         "shared/preload-helper-BdDHxvum.js",
         "shared/constants-RJ4jNr01.js",
@@ -1160,7 +1160,7 @@
         "shared/contract-CSJSPWJW.js",
         "shared/service-CE6cQtYb.js",
         "shared/assets-JBx8FfXs.js",
-        "shared/host-tool-error-D56PmZxz.js",
+        "shared/host-tool-error-DzzDNsq4.js",
         "shared/image-tools-BGagCdo6.js"
       ],
       "dynamicImports": [
@@ -1177,7 +1177,7 @@
         "shared/host-DjewXAhx.js",
         "shared/paths-5VtTviau.js",
         "shared/copy-CfrKV2gv.js",
-        "shared/state3-DhsHF6GG.js"
+        "shared/state3-BVtdILMZ.js"
       ],
       "css": []
     },
@@ -1193,9 +1193,9 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/assistant-CXTFbpOB.js": {
+    "shared/assistant-C4qkAIwS.js": {
       "imports": [
-        "shared/assistant-BTPgg3CE.js"
+        "shared/assistant-BSf4LSB1.js"
       ],
       "dynamicImports": [],
       "css": []
@@ -2150,7 +2150,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/host-tool-error-D56PmZxz.js": {
+    "shared/host-tool-error-DzzDNsq4.js": {
       "imports": [
         "shared/abort-utils-C76zWFGO.js",
         "shared/settings-CN8mGin1.js",
@@ -3369,14 +3369,7 @@
       "dynamicImports": [],
       "css": []
     },
-    "shared/state3-B1ns2HUV.js": {
-      "imports": [
-        "shared/state3-DhsHF6GG.js"
-      ],
-      "dynamicImports": [],
-      "css": []
-    },
-    "shared/state3-DhsHF6GG.js": {
+    "shared/state3-BVtdILMZ.js": {
       "imports": [
         "shared/rolldown-runtime-W-g5d7YK.js",
         "shared/preload-helper-BdDHxvum.js",
@@ -3412,8 +3405,15 @@
       ],
       "dynamicImports": [
         "shared/module-ES6BEMUI-CYMnblO_.js",
-        "shared/assistant-BTPgg3CE.js"
+        "shared/assistant-BSf4LSB1.js"
       ],
+      "css": []
+    },
+    "shared/state3-sZlhGWI4.js": {
+      "imports": [
+        "shared/state3-BVtdILMZ.js"
+      ],
+      "dynamicImports": [],
       "css": []
     },
     "shared/storage-file-D8iZBOvK.js": {
