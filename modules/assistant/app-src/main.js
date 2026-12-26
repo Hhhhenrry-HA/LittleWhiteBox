@@ -1664,7 +1664,7 @@ function bindEvents(root) {
 
     const chat = root.querySelector('#xb-assistant-chat');
     chat.addEventListener('click', event => {
-        if (!event.target.closest('summary, button[aria-expanded]')) return;
+        if (event.target.closest('.xb-assistant-process') || !event.target.closest('summary, button[aria-expanded]')) return;
         // A user opening a disclosure is reading at this position, even at the old bottom.
         state.autoScroll = false;
         requestAnimationFrame(() => {
