@@ -9,7 +9,7 @@
 ## 启用功能
 
 1. 打开 **扩展设置 → 小白X**，确认 `启用小白X` 已勾选。
-2. 在[模型服务](assistant.md#api-配置)中添加模型，选好主模型。需要联网时，单独保存联网服务。
+2. 在[模型服务](assistant.md#api-配置)中添加模型，并选定要使用的模型。需要联网时，单独保存联网服务。
 3. 在脚本里用 `window.xiaobaixAgent`。
 
 ## 查看配置状态
@@ -41,11 +41,11 @@ try {
 
 | 参数 | 说明 |
 | --- | --- |
-| `modelId` | 可省略，使用打开会话时的主模型。指定时传 `getStatus().models` 中的本地 `id`，同名模型按供应商区分。 |
+| `modelId` | 可省略，使用打开会话时选定的模型。指定时传 `getStatus().models` 中的本地 `id`，同名模型按供应商区分。 |
 | `signal` | 取消整个会话 |
 
 - 所选 API 未配置时会直接报错，不会切到其他 API。
-- 旧参数 `api` 已移除。以前使用主模型的脚本可直接调用 `openSession()`。需要固定模型时，把用户选中的 `id` 传给 `openSession({ modelId })` 和 `previewWireTools(task, { modelId })`。不要传远端模型名。
+- 旧参数 `api` 已移除。以前不传模型参数的脚本可直接调用 `openSession()`。需要固定模型时，把用户选中的 `id` 传给 `openSession({ modelId })` 和 `previewWireTools(task, { modelId })`。不要传远端模型名。
 - 建立会话时会记下当时的整套配置。之后改设置只影响新会话，不会在工具循环中途换模型。
 - 会话不保存聊天记录，每次 `chat` 都要传入完整历史。
 - 一个会话同一时间只能有一次请求；多个会话可以并行。
@@ -182,7 +182,7 @@ async function executeTool(name, args, signal) {
 
 ### `AGENT_NOT_CONFIGURED`
 
-没有选主模型，或指定模型已被删除。重新读取 `getStatus().models`，请用户重新选择。旧版的 `api` 参数会触发 `AGENT_INVALID_INPUT`。
+没有选可用模型，或指定模型已被删除。重新读取 `getStatus().models`，请用户重新选择。旧版的 `api` 参数会触发 `AGENT_INVALID_INPUT`。
 
 ### `web.configured` 是 `false`
 

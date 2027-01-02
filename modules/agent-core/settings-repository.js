@@ -1,5 +1,5 @@
 import { normalizeWebSettings } from './web/settings.js';
-import { MODEL_COPY, findModel } from './models.js';
+import { ASSISTANT_CHAT_SCOPE, MODEL_COPY, findModel } from './models.js';
 import { migrateAssistantPermission, upgradeAgentSettings } from './settings-migration.js';
 import { matchesConfigSave, normalizeAgentSettings, normalizeService } from './config.js';
 
@@ -90,7 +90,7 @@ export function mergeSharedAgentSettings(current = {}, patch = {}, options = {})
     if (patch.selection) {
         const { scope, modelId } = patch.selection;
         if (!scope || (modelId !== null && !findModel(next, modelId))) throw new Error(MODEL_COPY.missing);
-        if (scope === 'main') {
+        if (scope === 'main' || scope === ASSISTANT_CHAT_SCOPE) {
             if (!modelId) throw new Error(MODEL_COPY.missing);
             next.mainModelId = modelId;
         } else if (modelId === null) delete next.selections[scope];

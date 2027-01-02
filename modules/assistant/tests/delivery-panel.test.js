@@ -74,7 +74,7 @@ test('unreadable preferences leave the shell available and require explicit rese
 });
 
 // Opening management must not commit a selection or silently change the billing target.
-test('compression can open management, pin a smaller model, then resume following main', t => {
+test('compression can open management and switch to another selected model', t => {
     const { root, get, openApi } = mount({ load: () => ({}), save: assert.fail });
     const doc = root.ownerDocument;
     installSelectValue(t, doc.defaultView);
@@ -97,10 +97,15 @@ test('compression can open management, pin a smaller model, then resume followin
     assert.deepEqual(changes, []);
     get('#xb-assistant-api-close').click();
     select.click();
-    doc.querySelectorAll('dialog [aria-pressed]')[2].click();
+    doc.querySelectorAll('dialog [aria-pressed]')[1].click();
     config.selections.compaction = config.services[1].models[0].id;
     panel.refresh();
     select.click();
-    doc.querySelector('dialog [aria-pressed]').click();
-    assert.deepEqual(changes, [{ scope: 'compaction', modelId: config.selections.compaction }, { scope: 'compaction', modelId: null }]);
+    assert.equal([...doc.querySelectorAll('dialog button')].some(button => button.textContent.includes('跟随主模型')), false);
+    [...doc.querySelectorAll('dialog [aria-pressed]')]
+        .find(button => button.getAttribute('aria-pressed') === 'false').click();
+    assert.deepEqual(changes, [
+        { scope: 'compaction', modelId: config.selections.compaction },
+        { scope: 'compaction', modelId: config.services[0].models[0].id },
+    ]);
 });

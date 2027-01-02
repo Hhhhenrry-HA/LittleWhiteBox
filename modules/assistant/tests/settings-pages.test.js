@@ -410,8 +410,8 @@ for (const persisted of [true, false]) {
 }
 
 // Billing: a delegate choice must target the right supplier even for identical
-// model names, and never move the main or compression recipient.
-test('pinning and unpinning a delegate leaves both other recipients intact', t => {
+// model names, and never move the conversation or compression recipient.
+test('choosing a delegate model leaves both other recipients intact', t => {
     const { field, get, finish, state, pending } = mount(t);
     field('settings-toggle').click();
     field('delegate-summary').click();
@@ -421,9 +421,12 @@ test('pinning and unpinning a delegate leaves both other recipients intact', t =
     assert.equal(state.config.mainModelId, 'a1');
     assert.deepEqual(state.config.selections, { compaction: 'b1', assistantDelegate: 'b1' });
     field('delegate-summary').click();
-    get('.xb-model-chooser [aria-pressed]').click();
+    assert.equal([...get('.xb-model-chooser').querySelectorAll('button')]
+        .some(button => button.textContent.includes('跟随主模型')), false);
+    get('.xb-model-chooser [aria-pressed="false"]').click();
+    assert.deepEqual(pending().payload, { selection: { scope: 'assistantDelegate', modelId: 'a1' } });
     finish();
-    assert.deepEqual(state.config.selections, { compaction: 'b1' });
+    assert.deepEqual(state.config.selections, { compaction: 'b1', assistantDelegate: 'a1' });
     assert.equal(state.config.mainModelId, 'a1');
 });
 

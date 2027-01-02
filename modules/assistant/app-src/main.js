@@ -71,7 +71,7 @@ import { bindDeliveryPanel } from '../plugins/delivery/panel.js';
 import { deliverySettingsForRun, loadDeliverySettings, saveDeliverySettings } from '../plugins/delivery/settings.js';
 import { deliveredText } from '../plugins/delivery/history.js';
 import { bindApiPopover } from './ui/api-entry.js';
-import { findModel, MODEL_COPY } from '../../agent-core/models.js';
+import { ASSISTANT_CHAT_SCOPE, ASSISTANT_DELEGATE_SCOPE, findModel, MODEL_COPY, selectedModelId } from '../../agent-core/models.js';
 import { bindContextMeter, renderContextMeter } from './ui/context-meter.js';
 import { buildAppMarkup as buildAssistantAppMarkup } from './ui/app-shell.js';
 import { createChatUi } from './ui/chat-ui.js';
@@ -1039,7 +1039,8 @@ const {
 
 let conversationReasoning;
 function currentReasoning(config) {
-    if (conversationReasoning && (conversationReasoning.session !== state.assistantSessionId || conversationReasoning.id !== config?.mainModelId)) {
+    if (conversationReasoning && (conversationReasoning.session !== state.assistantSessionId
+        || conversationReasoning.id !== selectedModelId(config, ASSISTANT_CHAT_SCOPE))) {
         conversationReasoning = undefined;
     }
     return conversationReasoning?.value;
@@ -1048,7 +1049,7 @@ function getActiveProviderConfig(options = {}) {
     const config = settingsPanel.getSavedConfig();
     if (options.scope) return resolveActiveProviderConfig(config, options);
     return { ...resolveActiveProviderConfig(config, { allowEmpty: true, reasoning: currentReasoning(config) }),
-        modelId: config?.mainModelId };
+        modelId: selectedModelId(config, ASSISTANT_CHAT_SCOPE) };
 }
 
 function isRuntimeImageEnabled(options = {}) {
@@ -1058,8 +1059,8 @@ function isRuntimeImageEnabled(options = {}) {
 // The composer uses saved settings, never an unsaved supplier draft.
 function getApiSummary() {
     const config = settingsPanel.getSavedConfig();
-    const entry = findModel(config, config?.mainModelId);
-    return { config, presetName: entry?.service.name || MODEL_COPY.main, provider: entry?.service.provider,
+    const entry = findModel(config, selectedModelId(config, ASSISTANT_CHAT_SCOPE));
+    return { config, presetName: entry?.service.name || MODEL_COPY.assistantChat, provider: entry?.service.provider,
         model: entry?.model.model || '', displayName: entry?.model.displayName,
         maxTokens: entry?.model.maxTokens, reasoning: currentReasoning(config) ?? entry?.model.reasoning };
 }
@@ -1156,7 +1157,7 @@ const runtime = createAssistantRuntime({
     createAdapter,
     getToolDefinitions: getEnabledToolDefinitions,
     getActiveProviderConfig,
-    getDelegateProviderConfig: () => getActiveProviderConfig({ scope: 'assistantDelegate' }),
+    getDelegateProviderConfig: () => getActiveProviderConfig({ scope: ASSISTANT_DELEGATE_SCOPE }),
     getCompactionProviderConfig: () => resolveCompactionProviderConfig(settingsPanel.getSavedConfig()),
     getSystemPrompt: getInjectedSystemPrompt,
     isImageInputEnabled: isRuntimeImageEnabled,
@@ -1356,7 +1357,7 @@ function runContextStatsUpdateForRender() {
 
 function scheduleContextStatsUpdateForRender() {
     const elapsed = Date.now() - lastContextStatsRenderAt;
-    const modelId = state.activeRun?.providerConfig?.modelId ?? state.config?.mainModelId;
+    const modelId = state.activeRun?.providerConfig?.modelId ?? selectedModelId(state.config, ASSISTANT_CHAT_SCOPE);
     if (state.contextStats.modelId !== modelId || elapsed >= CONTEXT_STATS_RENDER_THROTTLE_MS) {
         if (contextStatsRenderTimer) {
             clearTimeout(contextStatsRenderTimer);
@@ -1488,7 +1489,8 @@ function bindEvents(root) {
         choose: settingsPanel.choose,
         manage: () => openApiPopover(),
         setReasoning(value) {
-            conversationReasoning = { value, session: state.assistantSessionId, id: state.config.mainModelId };
+            conversationReasoning = { value, session: state.assistantSessionId,
+                id: selectedModelId(state.config, ASSISTANT_CHAT_SCOPE) };
             render();
         },
     });

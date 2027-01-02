@@ -1,5 +1,5 @@
 import { getProviderLabel } from '../../../agent-core/provider-resolution.js';
-import { findModel } from '../../../agent-core/models.js';
+import { ASSISTANT_CHAT_SCOPE, findModel, selectedModelId } from '../../../agent-core/models.js';
 import { openModelChooser } from '../../../agent-core/ui/model-chooser.js';
 import { COMPOSER_COPY as C } from './composer-copy.js';
 import { updateProtocolMark } from './protocol-mark.js';
@@ -51,14 +51,14 @@ export function bindModelPicker(root, { read, choose, manage, setReasoning, disa
             return;
         }
         close(true);
-        openModelChooser(trigger, config, 'main', { choose, manage });
+        openModelChooser(trigger, config, ASSISTANT_CHAT_SCOPE, { choose, manage });
     }
     function offerFirstChoice(previous, savedService) {
         if (!savedService?.models.length || hasModels(previous) || trigger.disabled) return;
         const { config } = read();
         const page = root.querySelector('#xb-assistant-api-popover [data-services]');
         if (!page.closest('[hidden]') && findModel(config, savedService.models[0].id)
-            && !findModel(config, config.mainModelId)) openModels();
+            && !findModel(config, selectedModelId(config, ASSISTANT_CHAT_SCOPE))) openModels();
     }
     function show() {
         const data = read();

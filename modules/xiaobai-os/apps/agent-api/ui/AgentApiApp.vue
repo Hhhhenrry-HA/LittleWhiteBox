@@ -163,7 +163,7 @@ function applyClientState(next: AgentApiClientState): void {
 async function testConnection(): Promise<void> {
     if (!canTestConnection.value) {return;}
     // A late result only updates the test for the settings it started with.
-    connection.value = { status: 'testing', message: '正在测试执行模型…' };
+    connection.value = { status: 'testing', message: '正在测试连接…' };
     const test = connection.value;
     try {
         const providerConfig = resolveOsAgentProvider(panelState.config);
@@ -200,7 +200,7 @@ onBeforeUnmount(() => {
         <div class="agent-api-scroll">
             <div class="agent-api-content">
                 <header class="agent-api-header">
-                    <h1>API 设置</h1>
+                    <h1>模型设置</h1>
                 </header>
 
                 <section v-if="clientState.status === 'loading'" class="agent-api-state" aria-live="polite">
@@ -212,12 +212,12 @@ onBeforeUnmount(() => {
                     <button type="button" @click="reloadConfig()">重新加载</button>
                 </section>
 
-                <section v-show="configReady" class="agent-api-panel xb-agent-settings-surface" aria-label="API 设置">
+                <section v-show="configReady" class="agent-api-panel xb-agent-settings-surface" aria-label="模型设置">
                     <div ref="panelRoot" />
                     <div class="agent-api-connection" :class="`is-${connection.status}`">
-                        <p aria-live="polite">{{ connection.message || '连接尚未测试' }}</p>
+                        <p aria-live="polite">{{ connection.message || '尚未测试连接' }}</p>
                         <button type="button" :disabled="!canTestConnection" @click="testConnection">
-                            {{ connectionBusy ? '测试中…' : '测试执行模型' }}
+                            {{ connectionBusy ? '测试中…' : '测试连接' }}
                         </button>
                     </div>
                 </section>

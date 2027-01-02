@@ -6,6 +6,7 @@ import { DEFAULT_MODEL_LIST_AUTH } from './model-list-auth.js';
 import { normalizeVertexConfig } from './vertex-config.js';
 import { COMPACTION_PERCENTAGES, DEFAULT_CONTEXT_WINDOW, normalizeMaxTokens } from './model-fields.js';
 import { upgradeAgentSettings } from './settings-migration.js';
+import { ASSISTANT_CHAT_SCOPE } from './models.js';
 
 export * from './model-fields.js';
 export { AGENT_SETTINGS_CONFIG_VERSION } from './settings-migration.js';
@@ -55,7 +56,7 @@ export function matchesConfigSave(saved, patch) {
     }
     if (patch.selection) {
         const { scope, modelId } = patch.selection;
-        if (scope === 'main') return saved.mainModelId === modelId;
+        if (scope === 'main' || scope === ASSISTANT_CHAT_SCOPE) return saved.mainModelId === modelId;
         return modelId === null ? !Object.hasOwn(saved.selections, scope) : saved.selections[scope] === modelId;
     }
     return Object.entries(patch).every(([key, value]) => saved[key] === value);

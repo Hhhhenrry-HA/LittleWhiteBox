@@ -1,63 +1,81 @@
 .agent-api-app {
-    --bg-primary: #0d1117;
-    --bg-secondary: #161b22;
-    --bg-tertiary: #21262d;
-    --bg-input: rgba(0, 0, 0, .25);
-    --text-primary: #e6edf3;
-    --text-secondary: #8b949e;
-    --text-muted: #484f58;
-    --border: rgba(255, 255, 255, .1);
-    --border-focus: rgba(212, 165, 116, .5);
-    --accent: #d4a574;
-    --accent-soft: rgba(212, 165, 116, .15);
-    --success: #3fb950;
-    --danger: #f85149;
-    --warning: #d29922;
+    --bg-primary: var(--xiaobai-os-screen, #f5f7fb);
+    --bg-secondary: var(--xiaobai-os-surface, #fff);
+    --bg-tertiary: color-mix(in srgb, var(--bg-primary) 72%, var(--bg-secondary));
+    --bg-input: var(--bg-primary);
+    --text-primary: var(--xiaobai-os-ink, #202c40);
+    --text-secondary: var(--xiaobai-os-muted, #58677c);
+    --text-muted: color-mix(in srgb, var(--text-secondary) 72%, transparent);
+    --border: var(--xiaobai-os-divider, #dbe2ed);
+    --border-focus: color-mix(in srgb, var(--accent) 56%, transparent);
+    --accent: var(--xiaobai-os-accent, #3567b5);
+    --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+    --success: #247755;
+    --danger: #b64049;
+    --warning: #94651d;
+    --xb-assistant-surface: var(--bg-secondary);
+    --xb-assistant-text: var(--text-primary);
+    --xb-assistant-text-soft: var(--text-secondary);
+    --xb-assistant-accent-strong: var(--accent);
+    display: flex;
+    flex-direction: column;
     height: 100%;
+    min-height: 0;
+    box-sizing: border-box;
     color: var(--text-primary);
     background: var(--bg-primary);
-    color-scheme: dark;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color-scheme: light;
+    font-family: inherit;
     font-size: 14px;
     line-height: 1.5;
     overflow: hidden;
 }
 
 .agent-api-scroll {
+    flex: 1;
+    min-height: 0;
     height: 100%;
-    padding: calc(var(--os-status-height, 42px) + 14px) 24px max(32px, env(safe-area-inset-bottom));
+    padding: calc(var(--os-status-height, 42px) + 12px) 18px max(28px, env(safe-area-inset-bottom));
     overflow: hidden auto;
-    scrollbar-color: var(--border-focus) transparent;
+    scrollbar-color: var(--border) transparent;
 }
 
-.xiaobai-os-shell:not(.theme-dark) .agent-api-app {
-    --bg-primary: #f5f7fb; --bg-secondary: #fff; --bg-tertiary: #edf1f7; --bg-input: #fff;
-    --text-primary: #202c40; --text-secondary: #58677c; --text-muted: #67778c;
-    --border: #dbe2ed; --border-focus: #6c91cc; --accent: #3567b5; --accent-soft: #e7effb;
-    --success: #247755; --danger: #b64049; --warning: #94651d; color-scheme: light;
+.xiaobai-os-shell.theme-dark .agent-api-app {
+    --bg-primary: var(--xiaobai-os-screen, #101318);
+    --bg-secondary: var(--xiaobai-os-surface, #191c22);
+    --bg-tertiary: color-mix(in srgb, var(--bg-secondary) 82%, var(--bg-primary));
+    --bg-input: var(--bg-primary);
+    --text-primary: var(--xiaobai-os-ink, #f2f4f8);
+    --text-secondary: var(--xiaobai-os-muted, #a2adba);
+    --text-muted: color-mix(in srgb, var(--text-secondary) 72%, transparent);
+    --border: var(--xiaobai-os-divider, rgba(255, 255, 255, .1));
+    --success: #58dda0;
+    --danger: #ff8b91;
+    --warning: #e5b76b;
+    color-scheme: dark;
 }
 
 .agent-api-content {
     width: 100%;
-    max-width: 800px;
+    max-width: 760px;
     margin: 0 auto;
 }
 
 @container os-stage (min-width: 900px) {
-    .agent-api-content { max-width: 1000px; }
+    .agent-api-content { max-width: 860px; }
     .agent-api-panel .xb-assistant-config-page { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; align-items: start; }
     .agent-api-panel .xb-assistant-preset-row, .agent-api-panel .xb-assistant-config-note, .agent-api-panel .xb-assistant-inline-status { grid-column: 1 / -1; }
     .agent-api-panel .xb-assistant-temperature-row { grid-template-columns: minmax(0, 1fr) auto; }
 }
 
 .agent-api-header {
-    margin-bottom: 20px;
+    margin: 0 2px 14px;
 }
 
 .agent-api-header h1 {
     margin: 0 0 4px;
-    font-size: 20px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 700;
     line-height: 1.5;
 }
 
@@ -69,6 +87,68 @@
 
 .agent-api-panel [hidden] {
     display: none !important;
+}
+
+.agent-api-panel .xb-assistant-config {
+    gap: 10px;
+}
+
+.agent-api-panel .xb-assistant-config-fields {
+    padding: 4px 16px 10px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: 0 8px 26px rgba(15, 24, 40, .06);
+}
+
+.xiaobai-os-shell.theme-dark .agent-api-panel .xb-assistant-config-fields {
+    box-shadow: 0 8px 26px rgba(0, 0, 0, .18);
+}
+
+.agent-api-panel .xb-model-services {
+    gap: 0;
+}
+
+.agent-api-panel .xb-model-line {
+    min-height: 54px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.agent-api-panel .xb-model-line > span {
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.agent-api-panel .xb-model-line > button {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
+    font-weight: 650;
+}
+
+.agent-api-panel .xb-model-services > details {
+    border-top: 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.agent-api-panel .xb-model-services > details:last-child {
+    border-bottom: 0;
+}
+
+.agent-api-panel .xb-model-services > details > summary {
+    min-height: 48px;
+    color: var(--text-primary);
+}
+
+.agent-api-panel .xb-assistant-config-page {
+    padding: 2px 0 10px;
+}
+
+.agent-api-panel .xb-assistant-config-page,
+.agent-api-panel .xb-model-services .xb-service-grid:not([hidden]) {
+    gap: 10px;
 }
 
 .agent-api-state {
@@ -131,11 +211,9 @@
     align-items: center;
     justify-content: space-between;
     gap: 14px;
-    margin-top: 16px;
-    padding: 20px;
-    background: var(--bg-secondary);
-    border: 1px solid var(--border);
-    border-radius: 12px;
+    margin-top: 10px;
+    padding: 8px 4px 0;
+    border-top: 1px solid var(--border);
 }
 
 .agent-api-connection p {
@@ -170,8 +248,8 @@
 
 @media (max-width: 560px) {
     .agent-api-scroll {
-        padding-right: 16px;
-        padding-left: 16px;
+        padding-right: 12px;
+        padding-left: 12px;
     }
 
     .agent-api-state,

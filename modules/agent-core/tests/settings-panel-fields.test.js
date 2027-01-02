@@ -73,6 +73,30 @@ function fixture(t, overrides = {}, savedOk = true, markupOptions = {}, pullMode
     };
 }
 
+test('model selection pages do not offer an inherited option', t => {
+    fixture(t, {}, true, { executionScope: 'xiaobai-os' });
+    const trigger = document.querySelector('[data-model-scope="xiaobai-os"]');
+    assert.ok(trigger);
+    assert.equal(trigger.parentElement.querySelector('span').textContent, '小白 OS 模型');
+    assert.equal(trigger.textContent.includes('跟随主模型'), false);
+    trigger.click();
+    const dialog = document.querySelector('.xb-model-chooser');
+    assert.ok(dialog);
+    assert.equal([...dialog.querySelectorAll('button')].some(button => button.textContent.includes('跟随主模型')), false);
+    dialog.close();
+});
+
+test('assistant chat role uses the legacy conversation storage field', t => {
+    const h = fixture(t);
+    const trigger = document.querySelector('[data-model-scope="assistantChat"]');
+    assert.ok(trigger);
+    assert.equal(trigger.textContent, '助手聊天模型');
+    const modelId = h.original.services[1].models[0].id;
+    h.panel.choose({ selection: { scope: 'assistantChat', modelId } });
+    assert.deepEqual(h.submitted(), { selection: { scope: 'assistantChat', modelId } });
+    assert.equal(h.stored().mainModelId, modelId);
+});
+
 test('switching between saved models isolates context, vision, output and sampling across a reload', t => {
     const h = fixture(t);
     h.field('main', 'add-model').click();

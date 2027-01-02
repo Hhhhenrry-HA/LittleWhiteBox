@@ -1,11 +1,11 @@
-import { findModel, selectedModelId, MODEL_COPY } from '../../../agent-core/models.js';
+import { ASSISTANT_CHAT_SCOPE, findModel, selectedModelId, MODEL_COPY } from '../../../agent-core/models.js';
 import { choiceLabel, openModelChooser } from '../../../agent-core/ui/model-chooser.js';
 import { COMPACTION_PERCENTAGES } from '../../../agent-core/config.js';
 import { chromeIcon } from './chrome-icons.js';
 import { COMPOSER_COPY as C } from './composer-copy.js';
 
 const COPY = Object.freeze({
-    warning: '压缩模型的上下文小于主模型，超出时将自动分块压缩，可能增加耗时并影响总结质量，建议更换压缩模型。',
+    warning: '压缩模型的上下文小于当前对话模型，超出时将自动分块压缩，可能增加耗时并影响总结质量，建议更换压缩模型。',
     auto: '自动压缩',
     recommended: '推荐',
     off: '关闭',
@@ -76,14 +76,14 @@ export function bindCompactionPanel(root, { getConfig, choose, openApi, disabled
     });
     function refresh() {
         const config = getConfig();
-        const main = findModel(config, config?.mainModelId);
+        const conversationModel = findModel(config, selectedModelId(config, ASSISTANT_CHAT_SCOPE));
         const target = findModel(config, selectedModelId(config, 'compaction'));
         select.textContent = choiceLabel(config, 'compaction');
-        warning.hidden = !(target && main && target.model.contextWindow < main.model.contextWindow);
+        warning.hidden = !(target && conversationModel && target.model.contextWindow < conversationModel.model.contextWindow);
         warning.textContent = warning.hidden ? '' : COPY.warning;
         percent.value = String(config?.compactionPercent ?? '');
         select.disabled = percent.disabled = disabled();
-        compact.disabled = select.disabled || !target || !main;
+        compact.disabled = select.disabled || !target || !conversationModel;
         if (pending && (compact.disabled || pending !== config)) reset();
     }
     function manage() {

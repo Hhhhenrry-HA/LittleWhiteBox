@@ -1,12 +1,17 @@
+export const ASSISTANT_CHAT_SCOPE = 'assistantChat';
+export const ASSISTANT_DELEGATE_SCOPE = 'assistantDelegate';
+
 export const MODEL_COPY = Object.freeze({
-    choose: '选择模型', missing: '模型不可用，请重新选择。', follow: '跟随主模型', manage: '模型管理', close: '关闭',
-    search: '搜索供应商或模型', empty: '尚未添加模型', noMatch: '没有匹配的模型', execution: '执行模型',
-    main: '主模型', assistantDelegate: '分身模型', ebook: '创作模型', ebookReview: '审稿模型',
+    choose: '选择模型', missing: '模型不可用，请重新选择。', manage: '模型管理', close: '关闭',
+    search: '搜索供应商或模型', empty: '尚未添加模型', noMatch: '没有匹配的模型', execution: '功能模型',
+    assistantChat: '助手聊天模型', assistantDelegate: '分身模型', compaction: '压缩模型',
+    ebook: '创作模型', ebookReview: '审稿模型', draw: '场景 Agent 模型', 'story-summary': '剧情总结模型',
+    'xiaobai-os': '小白 OS 模型', variables2: '变量 2.0 模型', variables3: '变量 3.0 模型',
+    tavern: '对话模型', tavernMaintenance: '后台维护模型',
     services: '模型服务', addService: '新增供应商', newService: '新供应商', deleteService: '删除供应商',
     connection: '连接设置', addModel: '手动添加模型', fetchModels: '获取模型列表',
     editModel: '编辑模型', deleteModel: '删除模型', modelCount: count => count + ' 个模型',
     confirmRemoval: ({ displayName, model }) => '从供应商移除“' + (displayName ? displayName + ' · ' + model : model) + '”？保存配置后生效。',
-    tavern: '对话模型', tavernMaintenance: '后台维护模型', compaction: '压缩模型',
     stale: '供应商已在其他页面更改，请重新打开后编辑。',
     missingName: '请填写供应商名称。', missingId: '请填写模型 ID。', duplicateId: '该供应商已有这个模型。',
     savedService: '供应商已保存', deletedService: '供应商已删除', savedModel: '模型选择已保存',
@@ -15,7 +20,8 @@ export const MODEL_COPY = Object.freeze({
 });
 
 export function selectedModelId(config, scope) {
-    return scope && scope !== 'main' && Object.hasOwn(config?.selections ?? {}, scope)
+    if (scope === ASSISTANT_CHAT_SCOPE || scope === 'main') return config?.mainModelId ?? '';
+    return scope && Object.hasOwn(config?.selections ?? {}, scope)
         ? config.selections[scope] : config?.mainModelId ?? '';
 }
 

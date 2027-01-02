@@ -1,4 +1,4 @@
-import { MODEL_COPY as C, findModel } from '../../../agent-core/models.js';
+import { ASSISTANT_DELEGATE_SCOPE, MODEL_COPY as C, findModel, selectedModelId } from '../../../agent-core/models.js';
 import { WEB_SETTINGS_COPY, resolveWebProvider } from '../../../agent-core/web/settings.js';
 import { buildWebSettingsMarkup } from '../../../agent-core/ui/web-settings.js';
 import { choiceLabel, openModelChooser } from '../../../agent-core/ui/model-chooser.js';
@@ -7,7 +7,7 @@ import { serviceBrowserMarkup } from './service-browser.js';
 import { SETTINGS_COPY } from './settings-menu.js';
 
 const COPY = { providers: count => count + ' 家供应商', unconfigured: '未配置' };
-const DELEGATE = 'assistantDelegate';
+const DELEGATE = ASSISTANT_DELEGATE_SCOPE;
 
 function entry(name, icon, title, body = '') {
     return `<div class="xb-assistant-${name}-entry" ${body ? '' : 'data-settings-home'}>
@@ -51,10 +51,9 @@ export function renderApiSummary(root, state) {
     const web = resolveWebProvider(config);
     status('web', web.apiKey ? web.label : web.label + ' · ' + COPY.unconfigured);
     const delegate = root.querySelector('#xb-assistant-delegate-summary');
-    const selected = findModel(config, config.selections[DELEGATE]);
+    const selected = findModel(config, selectedModelId(config, DELEGATE));
     delegate.title = choiceLabel(config, DELEGATE);
-    status('delegate', selected ? selected.model.displayName || selected.model.model
-        : Object.hasOwn(config.selections, DELEGATE) ? delegate.title : C.follow);
+    status('delegate', selected ? selected.model.displayName || selected.model.model : delegate.title);
 }
 
 export function bindApiPopover(root, bindPopover, settingsPanel) {

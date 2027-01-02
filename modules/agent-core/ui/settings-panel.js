@@ -2,7 +2,7 @@ import { DEFAULT_MODEL_LIST_AUTH } from '../model-list-auth.js';
 import { pullServiceModels } from '../model-list.js';
 export { pullModelsForProvider } from '../model-list.js';
 import { matchesConfigSave, normalizeAgentConfig, normalizeMaxTokens, normalizeModel, normalizeService } from '../config.js';
-import { connectionFor, selectedModelId, findModel, MODEL_COPY } from '../models.js';
+import { ASSISTANT_CHAT_SCOPE, ASSISTANT_DELEGATE_SCOPE, connectionFor, selectedModelId, findModel, MODEL_COPY } from '../models.js';
 import { openModelChooser, choiceLabel } from './model-chooser.js';
 import { openModelBatch } from './model-batch.js';
 import { TOOL_MODE_OPTIONS, getProviderLabel, isToolModeProvider, normalizeTemperature } from '../provider-resolution.js';
@@ -113,7 +113,7 @@ export function createAgentSettingsPanel(deps = {}) {
     }
     function ensureDraft() {
         const config = getSavedConfig();
-        const entry = findModel(config, config.mainModelId);
+        const entry = findModel(config, selectedModelId(config, ASSISTANT_CHAT_SCOPE));
         return state.configDraft ??= draftFor(entry?.service || config.services[0], entry?.model.id);
     }
     function formPreset() {
@@ -215,7 +215,7 @@ export function createAgentSettingsPanel(deps = {}) {
     }
     function imagePolicy(role) {
         const config = getSavedConfig();
-        const entry = findModel(config, selectedModelId(config, role === 'delegate' ? 'assistantDelegate' : 'main'));
+        const entry = findModel(config, selectedModelId(config, role === 'delegate' ? ASSISTANT_DELEGATE_SCOPE : ASSISTANT_CHAT_SCOPE));
         if (!entry) return { recipient: null, enabled: false };
         return { recipient: imageRecipient(entry.model.id, connectionFor(entry)), enabled: entry.model.imageInput };
     }

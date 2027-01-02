@@ -5,7 +5,7 @@ import { buildVertexSettingsMarkup } from './vertex-settings.js';
 import { buildApiKeyInput, connectionFieldPrefix } from './connection-fields.js';
 import { getDirectProvider, getProviderLabel, PROVIDER_OPTIONS } from '../provider-resolution.js';
 import { AGENT_IMAGE_INPUT_COPY, AGENT_PERMISSION_MODE_LABEL } from '../config.js';
-import { MODEL_COPY } from '../models.js';
+import { ASSISTANT_CHAT_SCOPE, MODEL_COPY } from '../models.js';
 import { extensionFolderPath } from '../../../core/constants.js';
 
 function escapeHtml(text = '') {
@@ -298,7 +298,7 @@ export function buildServiceFooter({ inlineErrors = false } = {}) {
 export function buildAgentSettingsPanelMarkup(options = {}) {
     const { executionScope, showInlineToast = true, showAssistantPermissions = false, showWebSettings = true,
         configSave = {}, configLoadError = '', inlineToastText = '', isBusy = false } = options;
-    const scopes = options.scopes ?? [executionScope || 'main'];
+    const scopes = options.scopes ?? [executionScope || ASSISTANT_CHAT_SCOPE];
     const normalizedLoadError = String(configLoadError || '').trim();
     const disabled = normalizedLoadError || isBusy || configSave.status === 'saving' ? 'disabled' : '';
     const assistantPermissionMarkup = showAssistantPermissions ? `

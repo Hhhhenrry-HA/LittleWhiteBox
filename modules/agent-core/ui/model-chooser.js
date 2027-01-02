@@ -2,15 +2,13 @@ import { findModel, selectedModelId, modelLabel, MODEL_COPY as C } from '../mode
 import { getProviderLabel } from '../provider-resolution.js';
 
 export function choiceLabel(config, scope) {
-    const fixed = scope === 'main' || Object.hasOwn(config?.selections ?? {}, scope);
     const id = selectedModelId(config, scope);
     const model = findModel(config, id);
-    const name = model ? modelLabel(model) : id ? C.missing : C.choose;
-    return fixed ? name : C.follow + ' · ' + name;
+    return model ? modelLabel(model) : id ? C.missing : C.choose;
 }
 
 // A single picker for composer, compaction, and the feature settings pages.
-// Only a local ID crosses the picker boundary; null explicitly resumes following.
+// Only a local ID crosses the picker boundary.
 export function openModelChooser(anchor, config, scope, { choose, manage }) {
     const doc = anchor.ownerDocument;
     const make = (tag, label) => {
@@ -37,7 +35,7 @@ export function openModelChooser(anchor, config, scope, { choose, manage }) {
         });
         return button;
     };
-    const current = scope === 'main' ? config.mainModelId : config.selections[scope] ?? null;
+    const current = selectedModelId(config, scope);
     function option(id, label, info) {
         const button = action(label, () => { if (id !== current) choose({ selection: { scope, modelId: id } }); });
         if (info && info !== label) button.append(make('small', info));
@@ -47,7 +45,6 @@ export function openModelChooser(anchor, config, scope, { choose, manage }) {
     function filter() {
         const search = query.value.trim().toLowerCase();
         list.replaceChildren();
-        if (scope !== 'main' && !search) list.append(option(null, C.follow, modelLabel(findModel(config, config.mainModelId))));
         let hasModels = false;
         for (const service of config.services) {
             const matches = service.models.filter(m => m.model && [service.name, m.model, m.displayName].some(s => s.toLowerCase().includes(search)));
