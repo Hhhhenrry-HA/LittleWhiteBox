@@ -90,7 +90,7 @@ test('assistant chat role uses the legacy conversation storage field', t => {
     const h = fixture(t);
     const trigger = document.querySelector('[data-model-scope="assistantChat"]');
     assert.ok(trigger);
-    assert.equal(trigger.textContent, '助手聊天模型');
+    assert.equal(trigger.parentElement.querySelector('span').textContent, '助手聊天模型');
     const modelId = h.original.services[1].models[0].id;
     h.panel.choose({ selection: { scope: 'assistantChat', modelId } });
     assert.deepEqual(h.submitted(), { selection: { scope: 'assistantChat', modelId } });
